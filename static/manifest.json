@@ -1,0 +1,11 @@
+{
+  "name": "play.snapshot.show — ARENA 09",
+  "short_name": "Arena 09",
+  "start_url": ".",
+  "display": "fullscreen",
+  "background_color": "#080a0d",
+  "theme_color": "#080a0d",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
