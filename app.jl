@@ -18,14 +18,14 @@ register_snap_host_extension!()
 const BASE_PATH = String(rstrip(get(ENV, "SNAPSHOT_BASE_PATH", ""), '/'))
 const ASSET_PREFIX = isempty(BASE_PATH) ? "" : BASE_PATH
 
-const HEAD_EXTRA = """<meta name="description" content="play.snapshot.show — Browser arena FPS powered by pure Julia WasmGC simulation and WebGPU rendering powered by pure Julia WasmGC simulation and WebGPU rendering.">
+const HEAD_EXTRA = """<meta name="description" content="play.snapshot.show — Browser arena FPS powered by pure Julia WasmGC simulation and WebGPU HDR rendering.">
     <meta name="theme-color" content="#0a0c0e">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <link rel="manifest" href="$(ASSET_PREFIX)/manifest.json">
     <link rel="icon" type="image/svg+xml" href="$(ASSET_PREFIX)/icon.svg">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Michroma&family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Inter:wght@400;500;600;700&family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="$(ASSET_PREFIX)/styles.css">
     <script>(function(){document.documentElement.setAttribute('data-theme','dark');})();</script>"""
 

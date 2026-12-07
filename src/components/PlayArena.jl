@@ -6,18 +6,18 @@ function _mw2_item(action::String, label::String; active::Bool=false, badge::Str
         :class => active ? "mw2-item is-active" : "mw2-item",
         Symbol("data-act") => action,
         Span(:class => "mi-txt", label),
+        Span(:class => "mi-chev", "▸"),
         Span(:class => "mi-badge", badge),
-        Span(:class => "mi-slash", "//"),
     )
 end
 
 @island function PlayArena()
-    ready, set_ready = create_signal(Int32(2))
+    ready, set_ready = create_signal(Int32(3))
 
     Div(
         :class => "snap-stage",
         Symbol("data-snap-arena") => "1",
-        Symbol("data-snap-build") => "m5-oilyard-v2",
+        Symbol("data-snap-build") => "m6-hyperreal-v1",
 
         # Full-viewport WebGPU / WebGL2 3D Arena Canvas
         Canvas(
@@ -31,11 +31,8 @@ end
         # Subtle top-right Xbox 360 version & engine status (matches 1.0.557.0 placement!)
         Div(
             :class => "mw2-version-bar",
-            Span(:class => "ver-code", "1.0.100"),
-            Span(:class => "ver-sep", "•"),
-            Span(:class => "ver-backend", Symbol("data-snap-backend") => "1", "WebGPU • WasmGC"),
-            Span(:class => "ver-sep", "•"),
             Span(:class => "ver-perf", Symbol("data-snap-perf") => "1", "120 FPS"),
+            Span(:class => "sr-only", Symbol("data-snap-backend") => "1", "WebGPU HDR • WasmGC"),
         ),
 
         # =====================================================================
@@ -46,10 +43,10 @@ end
             Symbol("data-screen") => "TITLE",
             Div(
                 :class => "title-center",
-                Div(:class => "title-pre", "PLAY.SNAPSHOT.SHOW"),
-                Div(
-                    :class => "mw2-logo-lockup is-large",
-                    Span(:class => "logo-main", "SNAPSHOT"),
+                                Div(
+                    :class => "snap-brand-lockup is-large",
+                    RawHtml("""<svg class="snap-svg-mark" viewBox="0 0 100 100" fill="none" aria-hidden="true"><g transform="translate(-3 0)"><rect x="18" y="15" width="50" height="50" rx="9" fill="#FBF8F1" stroke="#1c1814" stroke-width="5"/><rect x="28" y="25" width="50" height="50" rx="9" fill="#FBF8F1" stroke="#1c1814" stroke-width="5"/><rect x="38" y="35" width="50" height="50" rx="9" fill="#9a8fcf" stroke="#1c1814" stroke-width="5"/><circle cx="63" cy="60" r="9" fill="#FBF8F1"/></g></svg>"""),
+                    RawHtml("""<span class="snap-wordmark" aria-label="play.snapshot"><span class="wm-play">play<span class="wm-dot">.</span></span><span class="wm-snap">snap</span><span class="wm-shot">sh<svg class="wm-reticle" viewBox="0 0 28 28" fill="none" aria-hidden="true"><circle cx="14" cy="14" r="8.2" stroke="currentColor" stroke-width="2.6"/><line x1="14" y1="1.5" x2="14" y2="6.2" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><line x1="14" y1="21.8" x2="14" y2="26.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><line x1="1.5" y1="14" x2="6.2" y2="14" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><line x1="21.8" y1="14" x2="26.5" y2="14" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><circle cx="14" cy="14" r="2.2" fill="#cf9f56"/></svg>t</span></span>"""),
                 ),
                 Div(:class => "press-start", "PRESS START  /  CLICK TO ENTER"),
             ),
@@ -74,13 +71,14 @@ end
                     _mw2_item("main-options", "OPTIONS"),
                     _mw2_item("back-title", "MAIN MENU"),
                 ),
-                Div(:class => "mw2-esrb-left", "Online interactions powered by Julia WasmGC."),
+                Div(:class => "mw2-esrb-left", "Pure-Julia WasmGC • WebGPU HDR • 120 FPS"),
             ),
             Div(
                 :class => "mw2-main-right",
                 Div(
-                    :class => "mw2-logo-lockup",
-                    Span(:class => "logo-main", "SNAPSHOT"),
+                    :class => "snap-brand-lockup",
+                    RawHtml("""<svg class="snap-svg-mark" viewBox="0 0 100 100" fill="none" aria-hidden="true"><g transform="translate(-3 0)"><rect x="18" y="15" width="50" height="50" rx="9" fill="#FBF8F1" stroke="#1c1814" stroke-width="5"/><rect x="28" y="25" width="50" height="50" rx="9" fill="#FBF8F1" stroke="#1c1814" stroke-width="5"/><rect x="38" y="35" width="50" height="50" rx="9" fill="#9a8fcf" stroke="#1c1814" stroke-width="5"/><circle cx="63" cy="60" r="9" fill="#FBF8F1"/></g></svg>"""),
+                    RawHtml("""<span class="snap-wordmark" aria-label="play.snapshot"><span class="wm-play">play<span class="wm-dot">.</span></span><span class="wm-snap">snap</span><span class="wm-shot">sh<svg class="wm-reticle" viewBox="0 0 28 28" fill="none" aria-hidden="true"><circle cx="14" cy="14" r="8.2" stroke="currentColor" stroke-width="2.6"/><line x1="14" y1="1.5" x2="14" y2="6.2" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><line x1="14" y1="21.8" x2="14" y2="26.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><line x1="1.5" y1="14" x2="6.2" y2="14" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><line x1="21.8" y1="14" x2="26.5" y2="14" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><circle cx="14" cy="14" r="2.2" fill="#cf9f56"/></svg>t</span></span>"""),
                 ),
             ),
         ),
@@ -93,7 +91,7 @@ end
             Symbol("data-screen") => "LOBBY",
             Div(
                 :class => "mw2-left-col",
-                Div(:class => "mw2-col-header", "FREE-FOR-ALL"),
+                Div(:class => "mw2-col-header", Symbol("data-lobby-title") => "1", "FREE-FOR-ALL"),
                 Div(:class => "mw2-lobby-status", Symbol("data-lobby-countdown") => "1", "MATCH STARTING IN 0:10"),
                 Div(
                     :class => "mw2-menu-list is-compact",
@@ -278,13 +276,13 @@ end
                 Div(
                     :class => "mw2-menu-list",
                     Button(:type => "button", :class => "mw2-item is-active", Symbol("data-spawn-class") => "custom",
-                        Span(:class => "mi-txt", "CUSTOM CLASS 1"), Span(:class => "mi-badge", "A"), Span(:class => "mi-slash", "//")),
+                        Span(:class => "mi-txt", "CUSTOM CLASS 1"), Span(:class => "mi-chev", "▸"), Span(:class => "mi-badge", "A")),
                     Button(:type => "button", :class => "mw2-item", Symbol("data-spawn-class") => "assault",
-                        Span(:class => "mi-txt", "FIRST RECON (M4)"), Span(:class => "mi-badge", "A"), Span(:class => "mi-slash", "//")),
+                        Span(:class => "mi-txt", "FIRST RECON (M4)"), Span(:class => "mi-chev", "▸"), Span(:class => "mi-badge", "A")),
                     Button(:type => "button", :class => "mw2-item", Symbol("data-spawn-class") => "sniper",
-                        Span(:class => "mi-txt", "OVERWATCH (SNIPER)"), Span(:class => "mi-badge", "A"), Span(:class => "mi-slash", "//")),
+                        Span(:class => "mi-txt", "OVERWATCH (SNIPER)"), Span(:class => "mi-chev", "▸"), Span(:class => "mi-badge", "A")),
                     Button(:type => "button", :class => "mw2-item", Symbol("data-spawn-class") => "smg",
-                        Span(:class => "mi-txt", "BREACHER (UMP-45)"), Span(:class => "mi-badge", "A"), Span(:class => "mi-slash", "//")),
+                        Span(:class => "mi-txt", "BREACHER (UMP-45)"), Span(:class => "mi-chev", "▸"), Span(:class => "mi-badge", "A")),
                 ),
                 Div(
                     :class => "mw2-back-row",
@@ -420,12 +418,12 @@ end
                 Div(
                     :class => "mw2-menu-list",
                     Button(:type => "button", :class => "mw2-item is-active", Symbol("data-snap-resume") => "1",
-                        Span(:class => "mi-txt", "RESUME GAME"), Span(:class => "mi-badge", "A"), Span(:class => "mi-slash", "//")),
+                        Span(:class => "mi-txt", "RESUME GAME"), Span(:class => "mi-chev", "▸"), Span(:class => "mi-badge", "A")),
                     Button(:type => "button", :class => "mw2-item", Symbol("data-snap-change-class") => "1",
-                        Span(:class => "mi-txt", "CHOOSE CLASS"), Span(:class => "mi-badge", "A"), Span(:class => "mi-slash", "//")),
+                        Span(:class => "mi-txt", "CHOOSE CLASS"), Span(:class => "mi-chev", "▸"), Span(:class => "mi-badge", "A")),
                     Div(:class => "mw2-hr"),
                     Button(:type => "button", :class => "mw2-item", Symbol("data-snap-menu") => "1",
-                        Span(:class => "mi-txt", "END GAME"), Span(:class => "mi-badge", "A"), Span(:class => "mi-slash", "//")),
+                        Span(:class => "mi-txt", "END GAME"), Span(:class => "mi-chev", "▸"), Span(:class => "mi-badge", "A")),
                 ),
             ),
         ),
@@ -442,7 +440,7 @@ end
                 Div(
                     :class => "mw2-menu-list",
                     Button(:type => "button", :class => "mw2-item is-active", Symbol("data-snap-redeploy") => "1",
-                        Span(:class => "mi-txt", "RETURN TO LOBBY"), Span(:class => "mi-badge", "A"), Span(:class => "mi-slash", "//")),
+                        Span(:class => "mi-txt", "RETURN TO LOBBY"), Span(:class => "mi-chev", "▸"), Span(:class => "mi-badge", "A")),
                 ),
             ),
         ),

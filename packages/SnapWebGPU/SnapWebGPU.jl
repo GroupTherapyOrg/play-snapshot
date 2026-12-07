@@ -413,14 +413,17 @@ struct Uniforms {
   viewProj      : mat4x4<f32>,
   invViewProj   : mat4x4<f32>,
   lightViewProj : mat4x4<f32>,
-  camPos        : vec4<f32>,
-  sunDir        : vec4<f32>,
-  fogColor      : vec4<f32>,
-  muzzleLight   : vec4<f32>,
+  camPos        : vec4<f32>,  // xyz = eye, w = timeSec
+  sunDir        : vec4<f32>,  // xyz = normalized sun dir, w = shadowBias
+  fogColor      : vec4<f32>,  // rgb = fog/horizon color
+  muzzleLight   : vec4<f32>,  // xyz = muzzle world pos, w = intensity
 };
 @group(0) @binding(0) var<uniform> u : Uniforms;
-@group(0) @binding(1) var shadowMap  : texture_depth_2d;
+@group(0) @binding(1) var shadowMap : texture_depth_2d;
 @group(0) @binding(2) var shadowSamp : sampler_comparison;
+@group(0) @binding(3) var texAlb : texture_2d_array<f32>;
+@group(0) @binding(4) var texNrm : texture_2d_array<f32>;
+@group(0) @binding(5) var pbrSamp : sampler;
 
 struct VSIn {
   @location(0) pos     : vec3<f32>,
@@ -439,7 +442,7 @@ struct VSOut {
   @location(4) localPos : vec3<f32>,
 };
 
-fn instTransform(pos: vec3<f32>, norm: vec3<f32>, iPosYaw: vec4<f32>, iSclPit: vec4<f32>) -> array<vec3<f32>, 2> {
+fn instTransform(pos : vec3<f32>, norm : vec3<f32>, iPosYaw : vec4<f32>, iSclPit : vec4<f32>) -> array<vec3<f32>, 2> {
   let s = pos * iSclPit.xyz;
   let pitch = iSclPit.w;
   let yaw = iPosYaw.w;
@@ -452,14 +455,14 @@ fn instTransform(pos: vec3<f32>, norm: vec3<f32>, iPosYaw: vec4<f32>, iSclPit: v
   return array<vec3<f32>, 2>(p2 + iPosYaw.xyz, normalize(n2));
 }
 
-// ---- PASS 1: DIRECTIONAL SHADOW MAP ----
+// ---- PASS 1: 2048x2048 DIRECTIONAL SUN SHADOW MAP ----
 @vertex
 fn vs_shadow(inp : VSIn) -> @builtin(position) vec4<f32> {
   let xf = instTransform(inp.pos, inp.norm, inp.iPosYaw, inp.iSclPit);
   return u.lightViewProj * vec4<f32>(xf[0], 1.0);
 }
 
-// ---- PASS 2A: 2009 DESERT SKYBOX + SUN GLARE + DISTANT MESAS ----
+// ---- PASS 2A: PROCEDURAL LINEAR HDR DESERT SKYBOX + SUN + MIE SCATTERING ----
 struct SkyOut {
   @builtin(position) pos : vec4<f32>,
   @location(0) ndc : vec2<f32>,
@@ -515,52 +518,45 @@ fn fs_sky(inp : SkyOut) -> @location(0) vec4<f32> {
   let L = normalize(u.sunDir.xyz);
   let up = clamp(dir.y, -0.3, 1.0);
 
-  // Authentic 2009 desert sky: dusty steel-blue zenith -> warm sandy ochre horizon
-  let zenith  = vec3<f32>(0.24, 0.38, 0.52);
-  let midSky  = vec3<f32>(0.58, 0.62, 0.64);
-  let horizon = vec3<f32>(0.88, 0.76, 0.57);
-  let ground  = vec3<f32>(0.52, 0.43, 0.31);
+  // Linear HDR sunlit arid desert sky: deep azure zenith -> warm sunlit sand haze horizon
+  let zenith  = vec3<f32>(0.10, 0.24, 0.48);
+  let midSky  = vec3<f32>(0.36, 0.45, 0.52);
+  let horizon = vec3<f32>(0.82, 0.66, 0.46);
+  let ground  = vec3<f32>(0.38, 0.30, 0.20);
 
-  var col = mix(horizon, midSky, smoothstep(0.0, 0.28, max(up, 0.0)));
-  col = mix(col, zenith, smoothstep(0.22, 0.85, max(up, 0.0)));
+  var col = mix(horizon, midSky, smoothstep(0.0, 0.24, max(up, 0.0)));
+  col = mix(col, zenith, smoothstep(0.18, 0.82, max(up, 0.0)));
   if (up < 0.0) { col = mix(horizon, ground, smoothstep(0.0, -0.22, up)); }
 
-  // High desert wispy clouds
+  // High altitude sunlit desert cirrus clouds
   if (dir.y > 0.03) {
-    let cuv = dir.xz / (dir.y + 0.18) * 1.15 + vec2<f32>(u.camPos.w * 0.008, -u.camPos.w * 0.003);
-    let cl = smoothstep(0.50, 0.78, fbm2(cuv * 1.8));
+    let cuv = dir.xz / (dir.y + 0.16) * 1.15 + vec2<f32>(u.camPos.w * 0.006, -u.camPos.w * 0.002);
+    let cl = smoothstep(0.48, 0.78, fbm2(cuv * 1.9));
     let cFade = smoothstep(0.03, 0.20, dir.y) * (1.0 - smoothstep(0.55, 0.95, dir.y));
-    let sunLit = mix(vec3<f32>(0.80, 0.74, 0.65), vec3<f32>(1.18, 1.05, 0.86), pow(max(dot(dir, L), 0.0), 2.0));
-    col = mix(col, sunLit, cl * cFade * 0.42);
+    let sunLit = mix(vec3<f32>(0.68, 0.62, 0.54), vec3<f32>(1.45, 1.24, 0.96), pow(max(dot(dir, L), 0.0), 2.5));
+    col = mix(col, sunLit, cl * cFade * 0.46);
   }
 
-  // Blazing desert sun disk + Mie atmospheric scattering halo
+  // Blazing linear HDR desert sun disk + Mie atmospheric scattering halo (blooms in PASS 4!)
   let sunCos = max(dot(dir, L), 0.0);
-  let mie = pow(sunCos, 6.0) * 0.34 + pow(sunCos, 48.0) * 0.65;
-  let disk = smoothstep(0.9982, 0.9994, sunCos) * 2.4;
-  col += vec3<f32>(1.15, 0.94, 0.66) * mie + vec3<f32>(1.4, 1.25, 0.95) * disk;
+  let mie = pow(sunCos, 5.0) * 0.28 + pow(sunCos, 36.0) * 0.75;
+  let disk = smoothstep(0.9985, 0.9995, sunCos) * 4.2;
+  col += vec3<f32>(1.15, 0.88, 0.58) * mie + vec3<f32>(1.8, 1.55, 1.15) * disk;
 
-  // Seamless 360-degree distant desert mesas on the horizon (periodic xz sampling)
+  // Far hazy mountain range behind our 3D Blender desert mesas
   let hdir = normalize(vec2<f32>(dir.x, dir.z) + vec2<f32>(0.0001));
-  let m1 = fbm2(hdir * 2.6 + vec2<f32>(4.0, 1.2));
-  let mesaH = 0.018 + clamp(m1 - 0.32, 0.0, 0.48) * 0.22;
-  let mesaH2 = 0.010 + clamp(fbm2(hdir * 5.2 + vec2<f32>(11.0, 3.7)) - 0.38, 0.0, 0.42) * 0.14;
+  let m1 = fbm2(hdir * 2.8 + vec2<f32>(4.0, 1.2));
+  let mesaH = 0.022 + clamp(m1 - 0.34, 0.0, 0.45) * 0.19;
   if (dir.y < mesaH && dir.y > -0.15) {
     let ridge = smoothstep(mesaH, mesaH - 0.006, dir.y);
-    let mesaCol = mix(vec3<f32>(0.64, 0.54, 0.42), vec3<f32>(0.48, 0.39, 0.30), smoothstep(mesaH, 0.0, dir.y));
-    col = mix(col, mesaCol, ridge * 0.85);
-  }
-  if (dir.y < mesaH2 && dir.y > -0.15) {
-    let ridge2 = smoothstep(mesaH2, mesaH2 - 0.004, dir.y);
-    col = mix(col, vec3<f32>(0.44, 0.36, 0.28), ridge2 * 0.9);
+    let mesaCol = mix(vec3<f32>(0.62, 0.50, 0.37), vec3<f32>(0.42, 0.33, 0.24), smoothstep(mesaH, 0.0, dir.y));
+    col = mix(col, mesaCol, ridge * 0.78);
   }
 
-  // ACES filmic tone map
-  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   return vec4<f32>(col, 1.0);
 }
 
-// ---- PASS 2B / 2C: PBR + PCF SHADOWS + TRI-PLANAR BUMP ----
+// ---- PASS 2B / 2C: UNITY-HDRP PBR + 512x512 TRI-PLANAR NORMAL MAPS + 16-TAP VOGEL SHADOWS ----
 @vertex
 fn vs_main(inp : VSIn) -> VSOut {
   var out : VSOut;
@@ -574,132 +570,176 @@ fn vs_main(inp : VSIn) -> VSOut {
   return out;
 }
 
-fn sampleShadowPCF(wp : vec3<f32>, N : vec3<f32>, ndl : f32) -> f32 {
-  let normalOff = N * (0.045 + (1.0 - ndl) * 0.055);
+fn ign(p : vec2<f32>) -> f32 {
+  return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+fn sampleShadowVogel(wp : vec3<f32>, N : vec3<f32>, ndl : f32, fragXY : vec2<f32>) -> f32 {
+  let normalOff = N * (0.042 + (1.0 - ndl) * 0.055);
   let lp = u.lightViewProj * vec4<f32>(wp + normalOff, 1.0);
   let ndc = lp.xyz / lp.w;
   let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
   let z = ndc.z;
   let inBounds = uv.x >= 0.002 && uv.x <= 0.998 && uv.y >= 0.002 && uv.y <= 0.998 && z >= 0.0 && z <= 1.0;
   let texel = 1.0 / 2048.0;
+  let rotAng = ign(fragXY) * 6.2831853;
+  let radius = 2.6 * texel;
   var vis = 0.0;
-  for (var dy = -1; dy <= 1; dy++) {
-    for (var dx = -1; dx <= 1; dx++) {
-      let off = vec2<f32>(f32(dx), f32(dy)) * texel * 1.35;
-      vis += textureSampleCompareLevel(shadowMap, shadowSamp, clamp(uv + off, vec2<f32>(0.0), vec2<f32>(1.0)), z - 0.0008);
-    }
+  for (var i = 0; i < 16; i++) {
+    let fi = f32(i);
+    let r = sqrt((fi + 0.5) / 16.0) * radius;
+    let th = fi * 2.3999632 + rotAng;
+    let off = vec2<f32>(cos(th), sin(th)) * r;
+    vis += textureSampleCompareLevel(shadowMap, shadowSamp, clamp(uv + off, vec2<f32>(0.0), vec2<f32>(1.0)), z - 0.00075);
   }
-  return select(1.0, vis / 9.0, inBounds);
+  return select(1.0, vis * 0.0625, inBounds);
+}
+
+struct PBRSample {
+  albedo    : vec3<f32>,
+  microAO   : f32,
+  worldNorm : vec3<f32>,
+  roughness : f32,
+  metallic  : f32,
+};
+
+fn sampleTriplanarPBR(
+  p : vec3<f32>,
+  dp_dx : vec3<f32>,
+  dp_dy : vec3<f32>,
+  N : vec3<f32>,
+  layer : i32,
+  scale : f32,
+  normStrength : f32
+) -> PBRSample {
+  var bw = pow(abs(N), vec3<f32>(5.0));
+  bw = bw / (bw.x + bw.y + bw.z + 0.0001);
+
+  let uvX = p.zy * scale; let dxX = dp_dx.zy * scale; let dyX = dp_dy.zy * scale;
+  let uvY = p.xz * scale; let dxY = dp_dx.xz * scale; let dyY = dp_dy.xz * scale;
+  let uvZ = p.xy * scale; let dxZ = dp_dx.xy * scale; let dyZ = dp_dy.xy * scale;
+
+  let aX = textureSampleGrad(texAlb, pbrSamp, uvX, layer, dxX, dyX);
+  let aY = textureSampleGrad(texAlb, pbrSamp, uvY, layer, dxY, dyY);
+  let aZ = textureSampleGrad(texAlb, pbrSamp, uvZ, layer, dxZ, dyZ);
+
+  let nX = textureSampleGrad(texNrm, pbrSamp, uvX, layer, dxX, dyX);
+  let nY = textureSampleGrad(texNrm, pbrSamp, uvY, layer, dxY, dyY);
+  let nZ = textureSampleGrad(texNrm, pbrSamp, uvZ, layer, dxZ, dyZ);
+
+  let alb = aX * bw.x + aY * bw.y + aZ * bw.z;
+  let rm  = nX.zw * bw.x + nY.zw * bw.y + nZ.zw * bw.z;
+
+  // Whiteout tangent-to-world normal blending across all 3 tri-planar axes
+  let tX = (nX.xy * 2.0 - 1.0) * normStrength;
+  let tY = (nY.xy * 2.0 - 1.0) * normStrength;
+  let tZ = (nZ.xy * 2.0 - 1.0) * normStrength;
+
+  let wNX = vec3<f32>(N.x, N.y + tX.y, N.z + tX.x);
+  let wNY = vec3<f32>(N.x + tY.x, N.y, N.z + tY.y);
+  let wNZ = vec3<f32>(N.x + tZ.x, N.y + tZ.y, N.z);
+  let blendedN = normalize(wNX * bw.x + wNY * bw.y + wNZ * bw.z);
+
+  var out : PBRSample;
+  out.albedo = alb.rgb;
+  out.microAO = alb.a;
+  out.worldNorm = blendedN;
+  out.roughness = clamp(rm.x, 0.06, 0.98);
+  out.metallic = clamp(rm.y, 0.0, 1.0);
+  return out;
 }
 
 fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
+  // Compute screen-space derivatives in uniform control flow BEFORE any branch!
+  let wp = inp.worldPos;
+  let lp = inp.localPos;
+  let dwp_dx = dpdx(wp);
+  let dwp_dy = dpdy(wp);
+  let dlp_dx = dpdx(lp);
+  let dlp_dy = dpdy(lp);
+
   if (inp.matId >= 19.5) {
-    // Emissive (tracers, muzzle flash, glowing reticle, visors)
-    let em = inp.color * 1.45;
-    let tm = (em * (2.51 * em + 0.03)) / (em * (2.43 * em + 0.59) + 0.14);
-    return vec4<f32>(tm, 1.0);
+    // True linear HDR emissive (triggers optical bloom in PASS 4!)
+    return vec4<f32>(pow(max(inp.color, vec3<f32>(0.0)), vec3<f32>(1.8)) * 2.8, 1.0);
   }
 
-  var N = normalize(inp.worldNorm);
+  let Ngeom = normalize(inp.worldNorm);
   let L = normalize(u.sunDir.xyz);
-  let V = normalize(u.camPos.xyz - inp.worldPos);
-  let wp = inp.worldPos;
+  let V = normalize(u.camPos.xyz - wp);
   let m = i32(inp.matId + 0.5);
 
-  var base = inp.color;
-  var roughness = 0.74;
-  var metallic = 0.04;
-  var bump = vec3<f32>(0.0);
+  // Convert vertex sRGB color to linear radiance space
+  let vLin = pow(max(inp.color, vec3<f32>(0.001)), vec3<f32>(2.2));
 
-  if (m == 1) {
-    // Sun-baked desert sand & dusty oil-yard gravel
-    let nMacro = fbm2(wp.xz * 0.18);
-    let nFine  = vnoise2(wp.xz * 2.8);
-    let ripple = sin(wp.x * 5.2 + wp.z * 2.4 + nMacro * 3.5);
-    let grit   = vnoise2(wp.xz * 14.0);
-    let patchDark = smoothstep(0.32, 0.72, fbm2(wp.xz * 0.075 + vec2<f32>(3.1, 7.4)));
-    base = mix(base * 0.80, base * 1.16, nMacro) * (0.86 + 0.18 * patchDark);
-    base *= (0.94 + grit * 0.10 + ripple * 0.03);
-    // Subtle dark oil stains near center refinery
-    let centerDist = length(wp.xz);
-    let oilPatch = smoothstep(10.0, 2.5, centerDist) * smoothstep(0.45, 0.78, fbm2(wp.xz * 0.35 + vec2<f32>(11.0, 2.0)));
-    base = mix(base, vec3<f32>(0.18, 0.16, 0.14), oilPatch * 0.52);
-    roughness = mix(0.88, 0.38, oilPatch * 0.65);
-    bump = vec3<f32>(cos(wp.x * 5.2 + wp.z * 2.4) * 0.06 + (nFine - 0.5) * 0.08, 0.0, (grit - 0.5) * 0.08);
+  // Map SnapSim/Blender material ID -> 512x512 baked PBR texture array layer & world scale
+  var layer = 1;
+  var uvScale = 0.45;
+  var normStr = 0.72;
+  var useLocal = false;
+  if (m == 1) { layer = 0; uvScale = 0.30; normStr = 0.85; }
+  else if (m == 2) { layer = 1; uvScale = 0.38; normStr = 0.78; }
+  else if (m == 3 || m == 6 || m == 8) { layer = 2; uvScale = 0.48; normStr = 0.75; }
+  else if (m == 4) { layer = 3; uvScale = 0.72; normStr = 0.58; }
+  else if (m == 5) { layer = 4; uvScale = 0.55; normStr = 0.75; }
+  else if (m == 10) { layer = 5; uvScale = 2.60; normStr = 0.55; useLocal = true; }
+  else if (m == 11) { layer = 6; uvScale = 2.80; normStr = 0.78; useLocal = true; }
+  else if (m == 12 || m == 13) { layer = 7; uvScale = 2.20; normStr = 0.30; useLocal = true; }
+
+  let sampleP  = select(wp, lp, useLocal);
+  let sampleDx = select(dwp_dx, dlp_dx, useLocal);
+  let sampleDy = select(dwp_dy, dlp_dy, useLocal);
+  let pbr = sampleTriplanarPBR(sampleP, sampleDx, sampleDy, Ngeom, layer, uvScale, normStr);
+
+  // Combine vertex-baked weathering color with 512x512 linear PBR micro-detail albedo!
+  let texLin = pow(max(pbr.albedo, vec3<f32>(0.01)), vec3<f32>(2.2));
+  var base = vLin * (texLin * 2.15);
+  var roughness = pbr.roughness;
+  var metallic = pbr.metallic;
+  var N = pbr.worldNorm;
+
+  // Material-specific physical refinements
+  if (m == 4) {
+    // Hazard stripes use texture RGB directly blended with vertex AO
+    base = texLin * (0.45 + 0.65 * vLin);
+  } else if (m == 1) {
+    // Extra macro desert sand dunes & fine sparkling quartz micro-roughness
+    let macroSand = fbm2(wp.xz * 0.085 + vec2<f32>(1.3, 4.7));
+    base *= (0.84 + 0.32 * macroSand);
+    roughness = clamp(roughness * 0.96, 0.68, 0.96);
+    metallic = 0.0;
   } else if (m == 2) {
-    // Weathered poured concrete walls & blast barriers
-    let faceUV = select(vec2<f32>(wp.x, wp.y), vec2<f32>(wp.z, wp.y), abs(N.x) > 0.5);
-    let panelX = abs(fract(faceUV.x * 0.33) - 0.5);
-    let panelY = abs(fract(faceUV.y * 0.55) - 0.5);
-    let seam = smoothstep(0.465, 0.495, max(panelX, panelY));
-    let grunge = fbm2(faceUV * 0.75 + vec2<f32>(2.3, 5.1));
-    let stucco = vnoise2(faceUV * 7.5);
-    let dirtFoot = 1.0 - smoothstep(0.0, 1.35, wp.y) * 0.28;
-    let dustTop  = smoothstep(0.65, 0.95, N.y) * 0.14;
-    base = base * (0.82 + grunge * 0.32) * (1.0 - seam * 0.24) * (1.0 - (1.0 - dirtFoot) * 0.55);
-    base = mix(base, vec3<f32>(0.72, 0.64, 0.50), dustTop);
-    roughness = 0.84 - stucco * 0.10;
-    bump = vec3<f32>((stucco - 0.5) * 0.10, (grunge - 0.5) * 0.08, (stucco - 0.5) * 0.10);
+    // Subtle dust accumulation on top concrete faces + base grime
+    let dustTop = smoothstep(0.68, 0.96, Ngeom.y) * 0.22;
+    base = mix(base, vec3<f32>(0.42, 0.33, 0.21), dustTop);
+    metallic = 0.0;
   } else if (m == 3 || m == 6 || m == 8) {
-    // Corrugated steel shipping containers & olive military crates with rust edge wear
-    let axis = select(wp.x, wp.z, abs(N.x) > 0.5);
-    let ribPhase = axis * 15.0;
-    let rib = sin(ribPhase);
-    let ribD = cos(ribPhase) * 0.22;
-    let rustN = fbm2(vec2<f32>(axis * 0.9, wp.y * 1.1) + vec2<f32>(4.2, 1.9));
-    let rustMask = smoothstep(0.56, 0.78, rustN);
-    let rustCol = vec3<f32>(0.34, 0.16, 0.08);
-    base = mix(base * (0.90 + rib * 0.12), rustCol, rustMask * 0.62);
-    // Subtle dark panel weld lines
-    let weld = smoothstep(0.47, 0.495, abs(fract(wp.y * 0.7) - 0.5));
-    base *= (1.0 - weld * 0.22);
-    metallic = mix(0.52, 0.18, rustMask);
-    roughness = mix(0.42, 0.82, rustMask);
-    bump = select(vec3<f32>(ribD, 0.0, 0.0), vec3<f32>(0.0, 0.0, ribD), abs(N.x) > 0.5);
-  } else if (m == 4) {
-    // Worn yellow/black diagonal industrial hazard trim
-    let stripe = fract((wp.x + wp.z + wp.y) * 1.45);
-    let scratch = fbm2((wp.xz + wp.xy) * 2.4);
-    if (stripe > 0.5) { base = vec3<f32>(0.09, 0.10, 0.11); }
-    else { base = vec3<f32>(0.88, 0.66, 0.13); }
-    base = mix(base, vec3<f32>(0.38, 0.36, 0.33), smoothstep(0.68, 0.85, scratch) * 0.45);
-    metallic = 0.28;
-    roughness = 0.46;
-  } else if (m == 5) {
-    // Galvanized refinery steel girders & diamond-plate catwalks
-    let puv = select(wp.xz, vec2<f32>(wp.x + wp.z, wp.y), abs(N.y) < 0.5);
-    let plate = fbm2(puv * 1.4);
-    let rivet = smoothstep(0.44, 0.49, max(abs(fract(puv.x * 2.0) - 0.5), abs(fract(puv.y * 2.0) - 0.5)));
-    let grate = sin(puv.x * 24.0) * sin(puv.y * 24.0) * 0.06;
-    base = base * (0.85 + plate * 0.30 + grate - rivet * 0.18);
-    metallic = 0.76;
-    roughness = 0.34 + plate * 0.16;
-    bump = vec3<f32>(grate * 1.6, 0.0, grate * 1.6);
+    // Corrugated painted containers & rusted oil pipes: weathered satin metal + pitted rust
+    let rustPatch = smoothstep(0.50, 0.76, fbm2(wp.xz * 0.45 + vec2<f32>(wp.y * 0.7, 2.1)));
+    base = mix(base, vec3<f32>(0.24, 0.085, 0.035), rustPatch * 0.45);
+    roughness = mix(0.46, 0.86, rustPatch);
+    metallic = mix(0.48, 0.14, rustPatch);
   } else if (m == 10) {
-    // Parkerized gunmetal & weapon aluminum
-    let brush = vnoise2(inp.localPos.xy * 18.0 + inp.localPos.zy * 12.0);
-    let edgeWear = smoothstep(0.84, 0.99, max(abs(inp.localPos.x), max(abs(inp.localPos.y), abs(inp.localPos.z))));
-    base = mix(base * (0.90 + brush * 0.18), base + vec3<f32>(0.18, 0.19, 0.21), edgeWear * 0.55);
-    metallic = 0.84;
-    roughness = 0.26 + brush * 0.10;
+    // Parkerized brushed weapon steel
+    base = vLin * (0.68 + 0.75 * texLin);
+    metallic = 0.82;
+    roughness = clamp(roughness * 0.72, 0.18, 0.42);
   } else if (m == 11) {
-    // Tactical matte polymer / desert camo cloth
-    let camo = fbm2(inp.localPos.xy * 5.0 + inp.localPos.zy * 5.0);
-    let stip = vnoise2(inp.localPos.xz * 26.0);
-    base = base * (0.86 + camo * 0.28 + (stip - 0.5) * 0.08);
-    metallic = 0.05;
-    roughness = 0.78;
+    // Ripstop tactical fabric & matte polymer
+    base = vLin * (0.72 + 0.68 * texLin);
+    metallic = 0.02;
+    roughness = clamp(0.76 + (roughness - 0.5) * 0.3, 0.65, 0.94);
   } else if (m == 12) {
-    // Brushed brass / metallic accents
-    metallic = 0.92;
-    roughness = 0.22;
+    // Brushed brass / chrome accents
+    metallic = 0.94;
+    roughness = 0.20;
   } else if (m == 13) {
-    // Subtle cyan/emerald coated reflex optic glass
-    metallic = 0.15;
-    roughness = 0.08;
+    // Smoked ballistic goggle lens / armored observation glass (mirror-like Fresnel specular!)
+    base = vec3<f32>(0.015, 0.024, 0.032);
+    metallic = 0.12;
+    roughness = 0.06;
+    N = Ngeom;
   }
 
-  N = normalize(N + bump);
   let H = normalize(L + V);
   let ndl = max(dot(N, L), 0.0);
   let ndv = max(dot(N, V), 0.001);
@@ -709,7 +749,7 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   // Cook-Torrance GGX PBR BRDF
   let F0 = mix(vec3<f32>(0.04), base, metallic);
   let F  = F0 + (1.0 - F0) * pow(1.0 - hdv, 5.0);
-  let a  = max(roughness * roughness, 0.04);
+  let a  = max(roughness * roughness, 0.025);
   let a2 = a * a;
   let denom = (ndh * ndh * (a2 - 1.0) + 1.0);
   let D  = a2 / (3.14159265 * denom * denom + 0.0001);
@@ -720,45 +760,50 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
 
   var shadow = 1.0;
   if (useShadow) {
-    shadow = sampleShadowPCF(wp, N, ndl);
+    shadow = sampleShadowVogel(wp, Ngeom, max(dot(Ngeom, L), 0.0), inp.clipPos.xy);
   }
 
-  let sunCol = vec3<f32>(2.45, 2.16, 1.72);
+  // Blazing high-noon desert sunlight in true linear HDR!
+  let sunCol = vec3<f32>(3.85, 3.30, 2.55);
   let direct = (kD * base / 3.14159265 + spec) * sunCol * ndl * shadow;
 
-  // Desert hemisphere IBL (azure-grey sky + warm sunlit sand bounce + metallic specular env)
+  // Multi-bounce Desert Hemisphere IBL (crisp azure sky dome + hot sunlit sand bounce + skybox specular!)
   let hemi = N.y * 0.5 + 0.5;
-  let skyCol  = vec3<f32>(0.42, 0.52, 0.62);
-  let sandCol = vec3<f32>(0.54, 0.42, 0.28);
-  let envDiff = mix(sandCol, skyCol, hemi) * 0.62 * (1.0 - metallic * 0.65);
+  let skyCol  = vec3<f32>(0.34, 0.48, 0.68);
+  let sandCol = vec3<f32>(0.48, 0.34, 0.20);
+  let envDiff = mix(sandCol, skyCol, hemi) * 0.58 * (1.0 - metallic * 0.72);
   let R = reflect(-V, N);
-  let rHemi = R.y * 0.5 + 0.5;
-  let envSpec = mix(sandCol * 0.9, skyCol * 1.25, rHemi) * F * (1.0 - roughness * 0.72) * 0.65;
-  let groundAO = select(1.0, clamp(0.72 + wp.y * 0.18, 0.72, 1.0), useShadow);
-  var col = (base * envDiff + envSpec) * groundAO + direct;
+  let rHemi = smoothstep(-0.25, 0.55, R.y);
+  let rSun = pow(max(dot(R, L), 0.0), mix(42.0, 4.0, roughness)) * (1.0 - roughness) * 1.4;
+  let envSpecCol = mix(sandCol * 0.85, skyCol * 1.45, rHemi) + vec3<f32>(1.2, 0.98, 0.72) * rSun * shadow;
+  let envSpec = envSpecCol * F * (1.0 - roughness * 0.75) * 0.72;
+
+  // Micro-AO from 512x512 texture + smooth ground contact AO
+  let microAO = mix(0.68, 1.05, pbr.microAO);
+  let groundAO = select(1.0, clamp(0.76 + wp.y * 0.16, 0.76, 1.0), useShadow);
+  // Subtle sunlit grazing rim light for crisp operator & rifle silhouette pop
+  let rim = pow(1.0 - ndv, 3.2) * (0.28 + 0.72 * max(dot(Ngeom, L), 0.0)) * select(0.14, 0.06, useShadow && m < 10);
+  var col = (base * envDiff + envSpec) * (microAO * groundAO) + direct + vec3<f32>(0.95, 0.82, 0.62) * rim * (0.35 + 0.65 * shadow);
 
   // Dynamic Muzzle Flash Point Light
   if (u.muzzleLight.w > 0.01) {
     let mVec = u.muzzleLight.xyz - wp;
     let mDist = length(mVec);
-    let mAtten = u.muzzleLight.w / (1.0 + mDist * mDist * 0.42);
+    let mAtten = u.muzzleLight.w / (1.0 + mDist * mDist * 0.38);
     let mNdl = max(dot(N, mVec / max(mDist, 0.001)), 0.0);
-    col += (kD * base + F * 0.45) * vec3<f32>(2.6, 1.55, 0.55) * mNdl * mAtten;
+    col += (kD * base + F * 0.55) * vec3<f32>(3.8, 2.0, 0.65) * mNdl * mAtten;
   }
 
-  // Height-aware 2009 dusty desert atmospheric fog (skip on viewmodel)
+  // Height-aware arid desert atmospheric perspective (keeps mid-range crystal clear, blends distant mesas softly!)
   if (useShadow) {
     let dist = length(u.camPos.xyz - wp);
-    let heightAtten = exp(-max(wp.y, 0.0) * 0.055);
-    let fogT = clamp((dist - 14.0) / 62.0, 0.0, 0.68) * (0.55 + 0.45 * heightAtten);
-    // Warm sunlit in-scattering toward sun
-    let sunScatter = pow(max(dot(-V, L), 0.0), 5.0) * 0.25;
-    let fogCol = u.fogColor.rgb + vec3<f32>(0.24, 0.18, 0.08) * sunScatter;
-    col = mix(col, fogCol, fogT);
+    let heightAtten = exp(-max(wp.y, 0.0) * 0.045);
+    let fogT = clamp((dist - 18.0) / 96.0, 0.0, 0.64) * (0.50 + 0.50 * heightAtten);
+    let sunScatter = pow(max(dot(-V, L), 0.0), 4.0) * 0.32;
+    let fogLin = pow(u.fogColor.rgb, vec3<f32>(2.2)) + vec3<f32>(0.36, 0.25, 0.12) * sunScatter;
+    col = mix(col, fogLin, fogT);
   }
 
-  // ACES filmic tone map + crisp 2009 contrast
-  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   return vec4<f32>(col, 1.0);
 }
 
@@ -772,7 +817,7 @@ fn fs_viewmodel(inp : VSOut) -> @location(0) vec4<f32> {
   return shadePBR(inp, false);
 }
 
-// ---- BLENDER .snapmesh INDEXED MESH PIPELINE (Weapons, Operators, Map Props + Real Shadows!) ----
+// ---- BLENDER .snapmesh INDEXED MESH PIPELINE (Weapons, Operators, Architectural Oil-Yard!) ----
 struct MeshUniforms {
   modelMat  : mat4x4<f32>,
   tintFlash : vec4<f32>,
@@ -804,6 +849,74 @@ fn vs_mesh(inp : MeshVSIn) -> VSOut {
   out.matId     = select(inp.colMat.w, 20.0, fl > 0.5);
   out.localPos  = inp.pos;
   return out;
+}
+
+// ---- PASS 4: FULL-SCREEN HDR BLOOM + UNSHARP-MASK SHARPENING + ACES + LINEAR->sRGB GAMMA ----
+@group(0) @binding(0) var hdrTex : texture_2d<f32>;
+@group(0) @binding(1) var postSamp : sampler;
+
+struct PostOut {
+  @builtin(position) pos : vec4<f32>,
+  @location(0) uv : vec2<f32>,
+};
+
+@vertex
+fn vs_post(@builtin(vertex_index) vid : u32) -> PostOut {
+  var p = array<vec2<f32>, 3>(
+    vec2<f32>(-1.0, -1.0),
+    vec2<f32>( 3.0, -1.0),
+    vec2<f32>(-1.0,  3.0)
+  );
+  var out : PostOut;
+  out.pos = vec4<f32>(p[vid], 0.0, 1.0);
+  out.uv  = vec2<f32>(p[vid].x * 0.5 + 0.5, 0.5 - p[vid].y * 0.5);
+  return out;
+}
+
+fn bloomTap(uv : vec2<f32>) -> vec3<f32> {
+  let c = textureSampleLevel(hdrTex, postSamp, uv, 0.0).rgb;
+  let lum = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+  let knee = smoothstep(0.95, 1.85, lum);
+  return c * knee;
+}
+
+@fragment
+fn fs_post(inp : PostOut) -> @location(0) vec4<f32> {
+  let dims = vec2<f32>(textureDimensions(hdrTex));
+  let px = 1.0 / max(dims, vec2<f32>(1.0));
+  let uv = inp.uv;
+
+  let center = textureSampleLevel(hdrTex, postSamp, uv, 0.0).rgb;
+  // Subtle micro-contrast unsharp mask (brings out 512x512 concrete pores, corrugated ribs & rifle rails!)
+  let nU = textureSampleLevel(hdrTex, postSamp, uv + vec2<f32>(0.0, -px.y), 0.0).rgb;
+  let nD = textureSampleLevel(hdrTex, postSamp, uv + vec2<f32>(0.0,  px.y), 0.0).rgb;
+  let nL = textureSampleLevel(hdrTex, postSamp, uv + vec2<f32>(-px.x, 0.0), 0.0).rgb;
+  let nR = textureSampleLevel(hdrTex, postSamp, uv + vec2<f32>( px.x, 0.0), 0.0).rgb;
+  let blur4 = (nU + nD + nL + nR) * 0.25;
+  var col = max(vec3<f32>(0.0), center + (center - blur4) * 0.24);
+
+  // Dual-ring optical HDR bloom (sun halo, emissive flares, tracers, specular steel glints!)
+  var blm = vec3<f32>(0.0);
+  for (var i = 0; i < 6; i++) {
+    let a = f32(i) * 1.0471976;
+    let d1 = vec2<f32>(cos(a), sin(a)) * px * 3.0;
+    let d2 = vec2<f32>(cos(a + 0.5236), sin(a + 0.5236)) * px * 7.5;
+    blm += bloomTap(uv + d1) * 0.11 + bloomTap(uv + d2) * 0.075;
+  }
+  col += blm * 0.34;
+
+  // Exposure + ACES Filmic Tone Mapping
+  col *= 1.08;
+  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+
+  // Subtle cinema optical vignette
+  let vc = uv * 2.0 - 1.0;
+  let vig = 1.0 - dot(vc, vc) * 0.11;
+  col *= clamp(vig, 0.80, 1.0);
+
+  // Proper Linear -> sRGB Gamma Encoding (eliminates dark/muddy crushed shadows!)
+  col = pow(clamp(col, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
+  return vec4<f32>(col, 1.0);
 }
 `;
 
@@ -1157,6 +1270,7 @@ window.__tw_ext.SnapEngine = function(el, io){
   let strikeJetT = 0.0, strikeBlastDone = 0;
   let gpuBindGroup = null, gpuShadowBindGroup = null, gpuVtxBuf = null;
   let gpuInstBuf = null, gpuVmInstBuf = null, gpuDepthTex = null, gpuShadowTex = null;
+  let gpuHdrTex = null, gpuPostPipeline = null, gpuPostBgl = null, gpuPostBindGroup = null, gpuPostSamp = null;
   let gpuDepthW = 0, gpuDepthH = 0;
   let gl = null, glProg = null, glVao = null, glInstBuf = null;
   let glLocVP = null, glLocCam = null, glLocSun = null, glLocFog = null;
@@ -1345,11 +1459,21 @@ window.__tw_ext.SnapEngine = function(el, io){
                 { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
               ],
             });
+            const hdrFormat = 'rgba16float';
             const mainBgl = device.createBindGroupLayout({
               entries: [
                 { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
                 { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
                 { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
+                { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+                { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+                { binding: 5, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+              ],
+            });
+            const postBgl = device.createBindGroupLayout({
+              entries: [
+                { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+                { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
               ],
             });
 
@@ -1366,7 +1490,7 @@ window.__tw_ext.SnapEngine = function(el, io){
             const skyPipeline = device.createRenderPipeline({
               layout: device.createPipelineLayout({ bindGroupLayouts: [shadowBgl] }),
               vertex: { module, entryPoint: 'vs_sky' },
-              fragment: { module, entryPoint: 'fs_sky', targets: [{ format }] },
+              fragment: { module, entryPoint: 'fs_sky', targets: [{ format: hdrFormat }] },
               primitive: { topology: 'triangle-list', cullMode: 'none' },
               depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
             });
@@ -1374,7 +1498,7 @@ window.__tw_ext.SnapEngine = function(el, io){
             const pipeline = device.createRenderPipeline({
               layout: device.createPipelineLayout({ bindGroupLayouts: [mainBgl] }),
               vertex: { module, entryPoint: 'vs_main', buffers: instBuffersLayout },
-              fragment: { module, entryPoint: 'fs_main', targets: [{ format }] },
+              fragment: { module, entryPoint: 'fs_main', targets: [{ format: hdrFormat }] },
               primitive: { topology: 'triangle-list', cullMode: 'back' },
               depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
             });
@@ -1382,9 +1506,16 @@ window.__tw_ext.SnapEngine = function(el, io){
             const vmPipeline = device.createRenderPipeline({
               layout: device.createPipelineLayout({ bindGroupLayouts: [mainBgl] }),
               vertex: { module, entryPoint: 'vs_main', buffers: instBuffersLayout },
-              fragment: { module, entryPoint: 'fs_viewmodel', targets: [{ format }] },
+              fragment: { module, entryPoint: 'fs_viewmodel', targets: [{ format: hdrFormat }] },
               primitive: { topology: 'triangle-list', cullMode: 'back' },
               depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+            });
+
+            const postPipeline = device.createRenderPipeline({
+              layout: device.createPipelineLayout({ bindGroupLayouts: [postBgl] }),
+              vertex: { module, entryPoint: 'vs_post' },
+              fragment: { module, entryPoint: 'fs_post', targets: [{ format }] },
+              primitive: { topology: 'triangle-list', cullMode: 'none' },
             });
 
             const uBuf = device.createBuffer({ size: 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -1402,6 +1533,77 @@ window.__tw_ext.SnapEngine = function(el, io){
               compare: 'less', magFilter: 'linear', minFilter: 'linear',
             });
 
+            // 8-Layer 512x512 Photorealistic PBR Texture Arrays (5 Mip Levels + 16x Anisotropic Filtering!)
+            const PBR_SIZE = 512, PBR_LAYERS = 8, PBR_MIPS = 5;
+            const pbrAlbTex = device.createTexture({
+              size: [PBR_SIZE, PBR_SIZE, PBR_LAYERS],
+              mipLevelCount: PBR_MIPS,
+              format: 'rgba8unorm',
+              usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+            });
+            const pbrNrmTex = device.createTexture({
+              size: [PBR_SIZE, PBR_SIZE, PBR_LAYERS],
+              mipLevelCount: PBR_MIPS,
+              format: 'rgba8unorm',
+              usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+            });
+            const pbrSamp = device.createSampler({
+              addressModeU: 'repeat', addressModeV: 'repeat',
+              magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
+              maxAnisotropy: 16,
+            });
+            const postSamp = device.createSampler({
+              addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
+              magFilter: 'linear', minFilter: 'linear',
+            });
+
+            // Upload instant neutral fallback texels across all mips so Frame 0 renders cleanly before PNGs arrive
+            for (let mip = 0; mip < PBR_MIPS; mip++){
+              const ms = PBR_SIZE >> mip;
+              const albInit = new Uint8Array(ms * ms * 4);
+              const nrmInit = new Uint8Array(ms * ms * 4);
+              for (let p = 0; p < ms * ms * 4; p += 4){
+                albInit[p] = 178; albInit[p+1] = 178; albInit[p+2] = 178; albInit[p+3] = 255;
+                nrmInit[p] = 128; nrmInit[p+1] = 128; nrmInit[p+2] = 190; nrmInit[p+3] = 12;
+              }
+              for (let ly = 0; ly < PBR_LAYERS; ly++){
+                device.queue.writeTexture({ texture: pbrAlbTex, mipLevel: mip, origin: [0,0,ly] }, albInit, { bytesPerRow: ms * 4, rowsPerImage: ms }, [ms, ms, 1]);
+                device.queue.writeTexture({ texture: pbrNrmTex, mipLevel: mip, origin: [0,0,ly] }, nrmInit, { bytesPerRow: ms * 4, rowsPerImage: ms }, [ms, ms, 1]);
+              }
+            }
+
+            // Stream all 16 baked 512x512 PBR PNGs in parallel + generate smooth 5-level mip chain!
+            const loadPbrLayer = async (tex, layerIdx, url)=>{
+              try {
+                const resp = await fetch(url);
+                if (!resp.ok) return;
+                const blob = await resp.blob();
+                const bmp = await createImageBitmap(blob);
+                for (let mip = 0; mip < PBR_MIPS; mip++){
+                  const ms = PBR_SIZE >> mip;
+                  const c2 = document.createElement('canvas');
+                  c2.width = ms; c2.height = ms;
+                  const ctx2 = c2.getContext('2d');
+                  ctx2.imageSmoothingEnabled = true;
+                  ctx2.imageSmoothingQuality = 'high';
+                  ctx2.drawImage(bmp, 0, 0, ms, ms);
+                  const imgData = ctx2.getImageData(0, 0, ms, ms).data;
+                  device.queue.writeTexture(
+                    { texture: tex, mipLevel: mip, origin: [0, 0, layerIdx] },
+                    imgData,
+                    { bytesPerRow: ms * 4, rowsPerImage: ms },
+                    [ms, ms, 1]
+                  );
+                }
+                bmp.close();
+                window.__snapTexturesLoaded = (window.__snapTexturesLoaded || 0) + 1;
+              } catch (e) { console.warn('[SnapPBR] tex load error:', url, e); }
+            };
+            for (let ly = 0; ly < PBR_LAYERS; ly++){
+              loadPbrLayer(pbrAlbTex, ly, `/assets/textures/layer_${ly}_alb.png`);
+              loadPbrLayer(pbrNrmTex, ly, `/assets/textures/layer_${ly}_nrm.png`);
+            }
+
             const shadowBg = device.createBindGroup({
               layout: shadowBgl,
               entries: [{ binding: 0, resource: { buffer: uBuf } }],
@@ -1412,10 +1614,13 @@ window.__tw_ext.SnapEngine = function(el, io){
                 { binding: 0, resource: { buffer: uBuf } },
                 { binding: 1, resource: shadowTex.createView() },
                 { binding: 2, resource: shadowSamp },
+                { binding: 3, resource: pbrAlbTex.createView({ dimension: '2d-array' }) },
+                { binding: 4, resource: pbrNrmTex.createView({ dimension: '2d-array' }) },
+                { binding: 5, resource: pbrSamp },
               ],
             });
 
-            // Blender .snapmesh indexed pipelines (Weapons, Articulated Operators & 12-Zone Oil-Yard Props)
+            // Blender .snapmesh indexed pipelines (Weapons, Organic Operators & Full Architectural Oil-Yard)
             const meshBgl = device.createBindGroupLayout({
               entries: [
                 { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 80 } },
@@ -1441,14 +1646,14 @@ window.__tw_ext.SnapEngine = function(el, io){
             const meshWorldPipeline = device.createRenderPipeline({
               layout: device.createPipelineLayout({ bindGroupLayouts: [mainBgl, meshBgl] }),
               vertex: { module, entryPoint: 'vs_mesh', buffers: meshVtxBuffers },
-              fragment: { module, entryPoint: 'fs_main', targets: [{ format }] },
+              fragment: { module, entryPoint: 'fs_main', targets: [{ format: hdrFormat }] },
               primitive: { topology: 'triangle-list', cullMode: 'back' },
               depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
             });
             const meshVmPipeline = device.createRenderPipeline({
               layout: device.createPipelineLayout({ bindGroupLayouts: [mainBgl, meshBgl] }),
               vertex: { module, entryPoint: 'vs_mesh', buffers: meshVtxBuffers },
-              fragment: { module, entryPoint: 'fs_viewmodel', targets: [{ format }] },
+              fragment: { module, entryPoint: 'fs_viewmodel', targets: [{ format: hdrFormat }] },
               primitive: { topology: 'triangle-list', cullMode: 'back' },
               depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
             });
@@ -1462,10 +1667,11 @@ window.__tw_ext.SnapEngine = function(el, io){
             gpuShadowPipeline = shadowPipeline; gpuSkyPipeline = skyPipeline; gpuVmPipeline = vmPipeline;
             gpuMeshShadowPipeline = meshShadowPipeline; gpuMeshWorldPipeline = meshWorldPipeline;
             gpuMeshVmPipeline = meshVmPipeline; gpuMeshUniformBuf = mUBuf; gpuMeshBindGroup = mBg;
+            gpuPostPipeline = postPipeline; gpuPostBgl = postBgl; gpuPostSamp = postSamp;
             gpuUniformBuf = uBuf; gpuVtxBuf = vBuf; gpuInstBuf = iBuf; gpuVmInstBuf = vmBuf;
             gpuShadowTex = shadowTex; gpuBindGroup = bg; gpuShadowBindGroup = shadowBg;
             gpuBackend = 'WebGPU';
-            const b = q('[data-snap-backend]'); if (b) b.textContent = 'WebGPU PBR • WasmGC';
+            const b = q('[data-snap-backend]'); if (b) b.textContent = 'WebGPU HDR • WasmGC';
 
             // Async load all 6 headless-Blender .snapmesh binary assets (weapons + operators + oilyard landmarks)
             const loadSnapMesh = async (url, onLoaded)=>{
@@ -1542,7 +1748,22 @@ window.__tw_ext.SnapEngine = function(el, io){
     if (canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
     if (gpuDevice && (gpuDepthW !== w || gpuDepthH !== h)){
       if (gpuDepthTex) gpuDepthTex.destroy();
+      if (gpuHdrTex) gpuHdrTex.destroy();
       gpuDepthTex = gpuDevice.createTexture({ size: [w, h], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT });
+      gpuHdrTex = gpuDevice.createTexture({
+        size: [w, h],
+        format: 'rgba16float',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      if (gpuPostBgl && gpuPostSamp){
+        gpuPostBindGroup = gpuDevice.createBindGroup({
+          layout: gpuPostBgl,
+          entries: [
+            { binding: 0, resource: gpuHdrTex.createView() },
+            { binding: 1, resource: gpuPostSamp },
+          ],
+        });
+      }
       gpuDepthW = w; gpuDepthH = h;
     }
   }
@@ -1574,13 +1795,14 @@ window.__tw_ext.SnapEngine = function(el, io){
       worldMeshDraws.push({ slot: 0, mesh: worldMeshes.oilyard });
     }
 
-    // 1. World geometry brushes (shadow casters; skip mat=7 ladder triggers & mat=9 prop colliders once Blender props load!)
-    for (let i = 0; i < brushes.length; i++){
-      const b = brushes[i];
-      if (b.mat === 7) continue;
-      if (b.mat === 9 && hasWorldProps) continue;
-      const c = matColor(b.mat);
-      pushInst(b.cx, b.cy, b.cz, 0, b.hx, b.hy, b.hz, 0, c[0], c[1], c[2], b.mat);
+    // 1. World geometry brushes (fallback only while 80k-tri Blender architectural world streams in!)
+    if (!hasWorldProps){
+      for (let i = 0; i < brushes.length; i++){
+        const b = brushes[i];
+        if (b.mat === 7 || b.mat === 9) continue;
+        const c = matColor(b.mat);
+        pushInst(b.cx, b.cy, b.cz, 0, b.hx, b.hy, b.hz, 0, c[0], c[1], c[2], b.mat);
+      }
     }
 
     // 2. Detailed Articulated Tactical Operators (Blender .snapmesh shadow casters, or cube fallback while streaming)
@@ -1688,7 +1910,7 @@ window.__tw_ext.SnapEngine = function(el, io){
       const dm = desertMotes[i];
       const mx = ((dm.x + timeSec * dm.vx + 22) % 44) - 22;
       const my = dm.y + Math.sin(timeSec * 0.9 + dm.phase) * 0.25;
-      pushInst(mx, my, dm.z, timeSec * 0.5, 0.018, 0.018, 0.018, 0, 0.96, 0.88, 0.70, 20.0);
+      pushInst(mx, my, dm.z, timeSec * 0.5, 0.008, 0.008, 0.008, 0, 0.82, 0.72, 0.54, 1.0);
     }
 
     // 5. High-Detail Multi-Part First-Person Viewmodel + Tactical Gloved Hands (dedicated depth-cleared pass!)
@@ -1816,7 +2038,7 @@ window.__tw_ext.SnapEngine = function(el, io){
     const fogR = 0.78, fogG = 0.68, fogB = 0.53;
 
     if (gpuDevice && gpuCtx && gpuPipeline && gpuDepthTex && gpuShadowTex){
-      const proj = mat4Perspective(vFovRad, aspect, 0.06, 220.0, true);
+      const proj = mat4Perspective(vFovRad, aspect, 0.06, 320.0, true);
       const vp = mat4Mul(proj, view);
       const invVP = mat4Invert(vp);
 
@@ -1915,8 +2137,9 @@ window.__tw_ext.SnapEngine = function(el, io){
         sPass.end();
       }
 
-      // PASS 2: Desert Skybox + Shadow-Mapped PBR World (Brushes + Blender Oil-Yard Props + Articulated Bots!)
-      const colorView = gpuCtx.getCurrentTexture().createView();
+      // PASS 2: Linear HDR Desert Skybox + Shadow-Mapped PBR World -> rgba16float HDR Target
+      const swapView  = gpuCtx.getCurrentTexture().createView();
+      const colorView = gpuHdrTex ? gpuHdrTex.createView() : swapView;
       const depthView = gpuDepthTex.createView();
       const pass = enc.beginRenderPass({
         colorAttachments: [{ view: colorView, loadOp: 'clear', storeOp: 'store', clearValue: { r: fogR, g: fogG, b: fogB, a: 1.0 } }],
@@ -1970,6 +2193,17 @@ window.__tw_ext.SnapEngine = function(el, io){
         vmPass.end();
       }
 
+      // PASS 4: Full-Screen HDR Bloom + Unsharp-Mask Sharpening + ACES + Linear->sRGB Gamma!
+      if (gpuPostPipeline && gpuPostBindGroup){
+        const postPass = enc.beginRenderPass({
+          colorAttachments: [{ view: swapView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+        });
+        postPass.setPipeline(gpuPostPipeline);
+        postPass.setBindGroup(0, gpuPostBindGroup);
+        postPass.draw(3, 1, 0, 0);
+        postPass.end();
+      }
+
       gpuDevice.queue.submit([enc.finish()]);
     } else if (gl && glProg){
       const proj = mat4Perspective(vFovRad, aspect, 0.08, 160.0, false);
@@ -1994,67 +2228,88 @@ window.__tw_ext.SnapEngine = function(el, io){
     }
   }
 
-  // Authentic frosted-green/slate translucent MW2 Xbox 360 minimap
+  // Authentic MW2 rotating player-centric tactical UAV radar (player fixed center facing UP!)
   function renderRadar(){
     if (!radarCtx || !radarCanvas) return;
     const W = radarCanvas.width, H = radarCanvas.height;
     const cx = W * 0.5, cy = H * 0.5;
-    const scale = W / 48.0;
+    const scale = W / 36.0;
     radarCtx.clearRect(0, 0, W, H);
-    radarCtx.fillStyle = 'rgba(130, 152, 148, 0.34)';
+    radarCtx.fillStyle = 'rgba(26, 23, 19, 0.62)';
     radarCtx.fillRect(0, 0, W, H);
 
-    // Fine tactical scanlines
-    radarCtx.fillStyle = 'rgba(18, 28, 26, 0.14)';
-    for (let y = 0; y < H; y += 4) radarCtx.fillRect(0, y, W, 1);
+    // Subtle tactical grid & scanlines
+    radarCtx.fillStyle = 'rgba(242, 236, 225, 0.05)';
+    for (let y = 0; y < H; y += 5) radarCtx.fillRect(0, y, W, 1);
 
-    // Map geometry silhouettes
-    radarCtx.fillStyle = 'rgba(235, 245, 240, 0.32)';
-    radarCtx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
-    radarCtx.lineWidth = 1;
+    // Rotate & translate world geometry around player position & look yaw (-yaw aligns forward to -Y UP!)
+    radarCtx.save();
+    radarCtx.translate(cx, cy);
+    radarCtx.rotate(-frameState.yaw);
+    radarCtx.translate(-frameState.px * scale, -frameState.pz * scale);
+
+    // Compound perimeter outline
+    radarCtx.strokeStyle = 'rgba(242, 236, 225, 0.45)';
+    radarCtx.lineWidth = 1.2;
+    radarCtx.strokeRect(-20.2 * scale, -20.2 * scale, 40.4 * scale, 40.4 * scale);
+
+    // Map architecture silhouettes
+    radarCtx.fillStyle = 'rgba(242, 236, 225, 0.24)';
+    radarCtx.strokeStyle = 'rgba(242, 236, 225, 0.42)';
+    radarCtx.lineWidth = 0.9;
     for (let i = 1; i < brushes.length; i++){
       const b = brushes[i];
       if (b.cy > 4.2 || b.mat === 7) continue;
-      const rx = cx + (b.cx - b.hx) * scale;
-      const ry = cy + (b.cz - b.hz) * scale;
+      const rx = (b.cx - b.hx) * scale;
+      const ry = (b.cz - b.hz) * scale;
       const rw = b.hx * 2 * scale, rh = b.hz * 2 * scale;
       radarCtx.fillRect(rx, ry, rw, rh);
       radarCtx.strokeRect(rx, ry, rw, rh);
     }
 
-    if (hudState.uavT > 0){
-      const sweep = ((performance.now() * 0.0011) % 1) * W;
-      radarCtx.fillStyle = 'rgba(134, 239, 172, 0.25)';
-      radarCtx.fillRect(sweep - 3, 0, 6, H);
-    }
-
-    // Hostile red dots (MW2 glowing red ping)
+    // Hostile red dots (rotated cleanly into player-forward frame!)
     for (let i = 0; i < bots.length; i++){
       const bt = bots[i];
       if (!bt.alive) continue;
       const dist = Math.hypot(bt.x - frameState.px, bt.z - frameState.pz);
-      if (hudState.uavT > 0 || dist < 13.5){
-        const bx = cx + bt.x * scale, by = cy + bt.z * scale;
-        radarCtx.fillStyle = 'rgba(255, 59, 48, 0.35)';
-        radarCtx.beginPath(); radarCtx.arc(bx, by, 6.5, 0, Math.PI * 2); radarCtx.fill();
-        radarCtx.fillStyle = '#ff3b30';
-        radarCtx.beginPath(); radarCtx.arc(bx, by, 3.2, 0, Math.PI * 2); radarCtx.fill();
+      if (hudState.uavT > 0 || dist < 14.5){
+        const bx = bt.x * scale, by = bt.z * scale;
+        radarCtx.fillStyle = 'rgba(255, 68, 58, 0.34)';
+        radarCtx.beginPath(); radarCtx.arc(bx, by, 6.2, 0, Math.PI * 2); radarCtx.fill();
+        radarCtx.fillStyle = '#ff443a';
+        radarCtx.beginPath(); radarCtx.arc(bx, by, 3.0, 0, Math.PI * 2); radarCtx.fill();
       }
     }
+    radarCtx.restore();
 
-    // Iconic MW2 yellow-outlined hollow player chevron
-    const px = cx + frameState.px * scale, py = cy + frameState.pz * scale;
+    // Active UAV radar sweep pulse line
+    if (hudState.uavT > 0){
+      const sweep = ((performance.now() * 0.0011) % 1) * W;
+      radarCtx.fillStyle = 'rgba(207, 159, 86, 0.28)';
+      radarCtx.fillRect(sweep - 2.5, 0, 5, H);
+    }
+
+    // Rotating North compass pip on rim
+    const nAng = -frameState.yaw - Math.PI * 0.5;
+    const nx = cx + Math.cos(nAng) * (W * 0.43);
+    const ny = cy + Math.sin(nAng) * (H * 0.43);
+    radarCtx.fillStyle = 'rgba(207, 159, 86, 0.92)';
+    radarCtx.font = '700 9px "JetBrains Mono", monospace';
+    radarCtx.textAlign = 'center';
+    radarCtx.textBaseline = 'middle';
+    radarCtx.fillText('N', Math.max(8, Math.min(W - 8, nx)), Math.max(9, Math.min(H - 9, ny)));
+
+    // Iconic MW2 yellow player chevron — ALWAYS fixed dead-center pointing straight UP!
     radarCtx.save();
-    radarCtx.translate(px, py);
-    radarCtx.rotate(frameState.yaw);
-    radarCtx.fillStyle = '#fef08a';
-    radarCtx.strokeStyle = '#141712';
+    radarCtx.translate(cx, cy);
+    radarCtx.fillStyle = '#f6d365';
+    radarCtx.strokeStyle = '#141210';
     radarCtx.lineWidth = 1.4;
     radarCtx.beginPath();
     radarCtx.moveTo(0, -7);
-    radarCtx.lineTo(5.5, 5);
+    radarCtx.lineTo(5.2, 5);
     radarCtx.lineTo(0, 2.2);
-    radarCtx.lineTo(-5.5, 5);
+    radarCtx.lineTo(-5.2, 5);
     radarCtx.closePath();
     radarCtx.fill();
     radarCtx.stroke();
@@ -2431,10 +2686,10 @@ window.__tw_ext.SnapEngine = function(el, io){
     let pad = null;
     for (let i = 0; i < pads.length; i++){ if (pads[i] && pads[i].connected){ pad = pads[i]; break; } }
     if (!pad){
-      gamepadConnected = false;
+      if (gamepadConnected){ gamepadConnected = false; document.body.classList.remove('has-gamepad'); }
       return { mf:0, mr:0, dy:0, dp:0, jump:0, sprint:0, fire:0, ads:0, reload:0, usingPad:false };
     }
-    gamepadConnected = true;
+    if (!gamepadConnected){ gamepadConnected = true; document.body.classList.add('has-gamepad'); }
     gamepadName = pad.id || 'XBOX 360 CONTROLLER';
 
     const dz = 0.14;
@@ -2589,9 +2844,44 @@ window.__tw_ext.SnapEngine = function(el, io){
     initRenderer();
     setScreen('TITLE');
 
-    // Hover sound on all MW2 menu buttons
-    qa('.mw2-item, .cac-choice, .opt-row').forEach(btn => {
+    // Strictly SINGLE active item per menu list (eliminates duplicate active bars / A badges!)
+    const setActiveItem = (btn)=>{
+      const list = btn && btn.closest('.mw2-menu-list');
+      if (!list) return;
+      list.querySelectorAll('.mw2-item.is-active').forEach(el => el.classList.remove('is-active'));
+      btn.classList.add('is-active');
+    };
+    qa('.mw2-item').forEach(btn => {
+      btn.addEventListener('mouseenter', ()=>{ setActiveItem(btn); audio.playUiHover(); });
+      btn.addEventListener('focus',      ()=>{ setActiveItem(btn); });
+    });
+    qa('.cac-choice, .opt-row').forEach(btn => {
       btn.addEventListener('mouseenter', ()=> audio.playUiHover());
+    });
+    // Keyboard ArrowUp / ArrowDown / Enter / Escape menu navigation
+    window.addEventListener('keydown', (ev)=>{
+      if (uiScreen === 'PLAYING') return;
+      if (uiScreen === 'TITLE' && (ev.code === 'Enter' || ev.code === 'Space')){
+        ev.preventDefault(); audio.ensure(); audio.playUiSelect(); setScreen('MAIN'); return;
+      }
+      const scr = q(`[data-screen="${uiScreen}"]`);
+      if (!scr) return;
+      const items = Array.from(scr.querySelectorAll('.mw2-menu-list .mw2-item'));
+      if (!items.length) return;
+      let idx = items.findIndex(el => el.classList.contains('is-active'));
+      if (idx < 0) idx = 0;
+      if (ev.code === 'ArrowDown' || ev.code === 'KeyS'){
+        ev.preventDefault();
+        setActiveItem(items[(idx + 1) % items.length]);
+        audio.playUiHover();
+      } else if (ev.code === 'ArrowUp' || ev.code === 'KeyW'){
+        ev.preventDefault();
+        setActiveItem(items[(idx - 1 + items.length) % items.length]);
+        audio.playUiHover();
+      } else if (ev.code === 'Enter' || ev.code === 'Space'){
+        ev.preventDefault();
+        items[idx].click();
+      }
     });
 
     // Title Screen -> Main Menu
@@ -2604,8 +2894,14 @@ window.__tw_ext.SnapEngine = function(el, io){
 
     // Main Menu Actions
     const bindClick = (sel, fn)=>{ const n = q(sel); if (n) n.addEventListener('click', (ev)=>{ ev.preventDefault(); audio.ensure(); audio.playUiSelect(); fn(); }); };
-    bindClick('[data-act="play-online"]',  ()=> setScreen('LOBBY'));
-    bindClick('[data-act="private-match"]',()=> setScreen('CHOOSE_CLASS'));
+    bindClick('[data-act="play-online"]',  ()=>{
+      const lt = q('[data-lobby-title]'); if (lt) lt.textContent = 'FREE-FOR-ALL';
+      setScreen('LOBBY');
+    });
+    bindClick('[data-act="private-match"]',()=>{
+      const lt = q('[data-lobby-title]'); if (lt) lt.textContent = 'PRIVATE MATCH • FREE-FOR-ALL';
+      setScreen('LOBBY');
+    });
     bindClick('[data-act="main-cac"]',     ()=>{ prevUiBeforeSub = 'MAIN'; setScreen('CLASS'); });
     bindClick('[data-act="main-options"]', ()=>{ prevUiBeforeSub = 'MAIN'; setScreen('OPTIONS'); });
     bindClick('[data-act="back-title"]',   ()=> setScreen('TITLE'));

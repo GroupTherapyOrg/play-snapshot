@@ -1,6 +1,8 @@
 """
-snapmesh_export.py — Shared headless Blender 5.3+ bmesh builder & binary .snapmesh v1 exporter.
-100% clean-room procedural asset pipeline for SNAPSHOT (play.snapshot.show).
+snapmesh_export.py — Shared headless Blender 5.3+ bmesh/modifier sculpting & binary .snapmesh v1 exporter.
+Supports Catmull-Clark Subdivision Surfaces (SUBSURF), 3D fractal/cloth displacement, organic multi-ring
+anatomical lofts, sculpted terrain/rocks, and per-vertex baked weathering + crevice AO.
+100% clean-room procedural asset pipeline for PLAY.SNAPSHOT (play.snapshot.show).
 
 Binary format (.snapmesh v1):
   Header (16 bytes):
@@ -11,24 +13,57 @@ Binary format (.snapmesh v1):
   Vertices (vcount * 40 bytes, 10 x float32):
     pos[3]  : x (right), y (up), z (forward)
     norm[3] : smooth/beveled unit normal
-    col[3]  : RGB albedo * baked ambient occlusion
-    matId   : material ID (10=gunmetal, 11=polymer/fabric, 12=brass/steel, 13=optic glass, 20=emissive, 1..6=world)
+    col[3]  : RGB albedo * baked ambient occlusion & weathering
+    matId   : material ID (1=sand, 2=concrete, 3=rust/red, 4=hazard, 5=steel, 6=olive, 8=blue,
+                           10=gunmetal, 11=cloth/polymer, 12=brass/chrome, 13=optic glass, 20=emissive)
   Indices (icount * 4 bytes, uint32)
 """
 
 import math
 import struct
+import bpy
 import bmesh
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, noise
+
+
+def _apply_blender_subsurf(bm, levels=2):
+    """Run true Blender Catmull-Clark SUBSURF modifier via evaluated depsgraph."""
+    if levels <= 0:
+        return bm
+    mesh = bpy.data.meshes.new("_snap_tmp_subsurf")
+    bm.to_mesh(mesh)
+    bm.free()
+
+    obj = bpy.data.objects.new("_snap_tmp_obj", mesh)
+    bpy.context.collection.objects.link(obj)
+    mod = obj.modifiers.new(name="Subsurf", type='SUBSURF')
+    mod.levels = levels
+    mod.render_levels = levels
+    mod.subdivision_type = 'CATMULL_CLARK'
+
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    eval_obj = obj.evaluated_get(depsgraph)
+    eval_mesh = eval_obj.to_mesh()
+
+    bm_out = bmesh.new()
+    bm_out.from_mesh(eval_mesh)
+    eval_obj.to_mesh_clear()
+
+    bpy.data.objects.remove(obj, do_unlink=True)
+    bpy.data.meshes.remove(mesh, do_unlink=True)
+    return bm_out
 
 
 class SnapMeshBuilder:
-    def __init__(self):
-        self.parts = []  # list of (bm, color_rgb, mat_id, smooth_angle_deg)
+    def __init__(self, world_ao_mode=False):
+        # list of (bm, color_or_fn, mat_id, smooth_angle_deg)
+        self.parts = []
+        self.world_ao_mode = world_ao_mode
 
     def _finalize_bm(self, bm, color, mat_id, smooth_deg=35.0):
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        self.parts.append((bm, tuple(color), float(mat_id), float(smooth_deg)))
+        col = color if callable(color) else tuple(color)
+        self.parts.append((bm, col, float(mat_id), float(smooth_deg)))
 
     def add_box(self, center, half_size, color, mat_id=10, bevel=0.0, segments=2, rot_xyz=(0.0, 0.0, 0.0), smooth_deg=35.0):
         bm = bmesh.new()
@@ -53,6 +88,143 @@ class SnapMeshBuilder:
         bmesh.ops.translate(bm, vec=Vector(center), verts=bm.verts)
         self._finalize_bm(bm, color, mat_id, smooth_deg)
 
+    def add_subsurf_box(self, center, half_size, color, mat_id=11, levels=2, rot_xyz=(0.0, 0.0, 0.0),
+                        crease_amp=0.0, crease_freq=10.0, smooth_deg=85.0):
+        """True Catmull-Clark subdivided organic pillow/plate/sandbag with optional cloth/dent displacement."""
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=2.0)
+        sx, sy, sz = half_size
+        # Add edge loops before Catmull-Clark so shape holds taut silhouette instead of collapsing to a ball
+        bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=1, use_grid_fill=True)
+        bmesh.ops.scale(bm, vec=(sx, sy, sz), verts=bm.verts)
+        bm = _apply_blender_subsurf(bm, levels=levels)
+        bm.normal_update()
+        if crease_amp > 0.0:
+            for v in bm.verts:
+                p = v.co * crease_freq
+                n_val = noise.noise(p) + 0.45 * noise.noise(p * 2.3 + Vector((3.1, 1.7, 5.4)))
+                v.co += v.normal * (n_val * crease_amp)
+        rx, ry, rz = rot_xyz
+        if rx or ry or rz:
+            mat = Matrix.Rotation(rz, 4, 'Z') @ Matrix.Rotation(ry, 4, 'Y') @ Matrix.Rotation(rx, 4, 'X')
+            bmesh.ops.transform(bm, matrix=mat, verts=bm.verts)
+        bmesh.ops.translate(bm, vec=Vector(center), verts=bm.verts)
+        self._finalize_bm(bm, color, mat_id, smooth_deg)
+
+    def add_organic_loft(self, rings, segs=18, color=(0.5, 0.45, 0.36), mat_id=11,
+                         cap_start=True, cap_end=True, subsurf_levels=1,
+                         cloth_amp=0.0, cloth_freq=14.0, fold_axis=1, smooth_deg=88.0):
+        """
+        True organic sculpted anatomical/garment loft through 3D cross-section rings.
+        Each ring: (center_xyz, rx, rz, rot_xyz[, profile_fn])
+          profile_fn(theta) -> (scale_r, dx, dz) for natural muscle, jawline, clavicle, ribcage, boot contour!
+        Applies Catmull-Clark SUBSURF + realistic directional cloth crease & micro-wrinkle displacement.
+        """
+        bm = bmesh.new()
+        ring_verts = []
+        for r_spec in rings:
+            c = Vector(r_spec[0])
+            rx = float(r_spec[1])
+            rz = float(r_spec[2])
+            rot = r_spec[3] if len(r_spec) > 3 and r_spec[3] is not None else (0.0, 0.0, 0.0)
+            prof = r_spec[4] if len(r_spec) > 4 else None
+            rmat = Matrix.Rotation(rot[2], 4, 'Z') @ Matrix.Rotation(rot[1], 4, 'Y') @ Matrix.Rotation(rot[0], 4, 'X')
+            rv = []
+            for i in range(segs):
+                th = 2.0 * math.pi * i / segs
+                sr = 1.0
+                dx = 0.0
+                dz = 0.0
+                if prof is not None:
+                    res = prof(th)
+                    if isinstance(res, tuple):
+                        sr, dx, dz = res
+                    else:
+                        sr = float(res)
+                local = Vector((math.cos(th) * rx * sr + dx, 0.0, math.sin(th) * rz * sr + dz))
+                world_p = c + (rmat @ local)
+                rv.append(bm.verts.new(world_p))
+            ring_verts.append(rv)
+
+        for ri in range(len(ring_verts) - 1):
+            r0 = ring_verts[ri]
+            r1 = ring_verts[ri + 1]
+            for i in range(segs):
+                j = (i + 1) % segs
+                bm.faces.new((r0[i], r0[j], r1[j], r1[i]))
+
+        if cap_start and len(ring_verts) >= 2:
+            c0 = sum((v.co for v in ring_verts[0]), Vector((0, 0, 0))) / segs
+            vc0 = bm.verts.new(c0)
+            for i in range(segs):
+                j = (i + 1) % segs
+                bm.faces.new((ring_verts[0][j], ring_verts[0][i], vc0))
+        if cap_end and len(ring_verts) >= 2:
+            c1 = sum((v.co for v in ring_verts[-1]), Vector((0, 0, 0))) / segs
+            vc1 = bm.verts.new(c1)
+            for i in range(segs):
+                j = (i + 1) % segs
+                bm.faces.new((ring_verts[-1][i], ring_verts[-1][j], vc1))
+
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        if subsurf_levels > 0:
+            bm = _apply_blender_subsurf(bm, levels=subsurf_levels)
+        bm.normal_update()
+
+        if cloth_amp > 0.0:
+            for v in bm.verts:
+                p = v.co * cloth_freq
+                # Anisotropic fabric wrinkles (horizontal folds at joints + subtle organic weave turbulence)
+                p_fold = Vector((p.x * 0.55, p.y * 1.85, p.z * 0.55)) if fold_axis == 1 else p
+                wrinkle = noise.noise(p_fold) * 0.72 + noise.noise(p * 1.9 + Vector((4.2, 2.1, 7.3))) * 0.28
+                v.co += v.normal * (wrinkle * cloth_amp)
+            bm.normal_update()
+
+        self._finalize_bm(bm, color, mat_id, smooth_deg)
+
+    def add_sculpted_rock(self, center, radii, color, mat_id=1, seed=0.0, subdiv=3, crag=0.32, smooth_deg=72.0):
+        """Eroded desert sandstone boulder / outcrop via subdivided icosphere + multi-octave ridged fracture noise."""
+        bm = bmesh.new()
+        bmesh.ops.create_icosphere(bm, subdivisions=subdiv, radius=1.0)
+        sx, sy, sz = radii
+        off = Vector((seed * 13.7, seed * 7.3, seed * 19.1))
+        for v in bm.verts:
+            d = v.co.normalized()
+            n1 = noise.noise(d * 1.65 + off)
+            n2 = 1.0 - abs(noise.noise(d * 3.8 + off * 1.7))  # Sharp desert sandstone strata ridge
+            n3 = noise.noise(d * 7.5 - off)
+            disp = 1.0 + crag * (0.55 * n1 + 0.35 * (n2 - 0.5) + 0.18 * n3)
+            # Slightly flatten underside so rock sits naturally embedded in sand
+            y_val = v.co.y * sy * disp
+            if y_val < -sy * 0.35:
+                y_val = -sy * 0.35 + (y_val + sy * 0.35) * 0.25
+            v.co = Vector((v.co.x * sx * disp, y_val, v.co.z * sz * disp)) + Vector(center)
+        self._finalize_bm(bm, color, mat_id, smooth_deg)
+
+    def add_terrain_grid(self, nx, nz, x0, x1, z0, z1, height_fn, color_fn, mat_id=1, smooth_deg=85.0):
+        """Subdivided sculpted desert terrain / dunes / distant mesas with per-vertex weathering colors."""
+        bm = bmesh.new()
+        grid = []
+        for iz in range(nz + 1):
+            tz = iz / nz
+            z = z0 + (z1 - z0) * tz
+            row = []
+            for ix in range(nx + 1):
+                tx = ix / nx
+                x = x0 + (x1 - x0) * tx
+                y = float(height_fn(x, z))
+                row.append(bm.verts.new((x, y, z)))
+            grid.append(row)
+        for iz in range(nz):
+            for ix in range(nx):
+                v00 = grid[iz][ix]
+                v10 = grid[iz][ix + 1]
+                v11 = grid[iz + 1][ix + 1]
+                v01 = grid[iz + 1][ix]
+                # Ensure upward +Y normal
+                bm.faces.new((v00, v01, v11, v10))
+        self._finalize_bm(bm, color_fn, mat_id, smooth_deg)
+
     def add_cyl(self, p0, p1, r0, r1=None, segs=16, color=(0.15, 0.16, 0.18), mat_id=10, cap_ends=True, smooth_deg=65.0):
         if r1 is None:
             r1 = r0
@@ -72,7 +244,6 @@ class SnapMeshBuilder:
             radius2=r1,
             depth=length,
         )
-        # create_cone is centered at origin along local Z (-length/2 .. +length/2)
         z_dir = axis.normalized()
         rot_q = Vector((0.0, 0.0, 1.0)).rotation_difference(z_dir)
         mat = Matrix.Translation((v0 + v1) * 0.5) @ rot_q.to_matrix().to_4x4()
@@ -144,11 +315,23 @@ class SnapMeshBuilder:
             )
         self._finalize_bm(bm, color, mat_id, smooth_deg)
 
+    def add_catenary(self, p0, p1, sag=0.45, radius=0.018, steps=12, segs=6, color=(0.12, 0.12, 0.13), mat_id=5):
+        """Natural hanging industrial power / guy cable following a true parabolic catenary curve."""
+        v0 = Vector(p0)
+        v1 = Vector(p1)
+        pts = []
+        for i in range(steps + 1):
+            t = i / steps
+            p = v0.lerp(v1, t)
+            p.y -= 4.0 * sag * t * (1.0 - t)
+            pts.append(p)
+        for i in range(steps):
+            self.add_cyl(pts[i], pts[i + 1], radius, radius, segs=segs, color=color, mat_id=mat_id, cap_ends=False, smooth_deg=70.0)
+
     def export(self, out_path):
         verts_out = []  # flat list of (px,py,pz, nx,ny,nz, r,g,b, matId)
         indices_out = []
 
-        # Compute overall bounding box for subtle baked vertical/crevice AO
         all_pts = []
         for (bm, _, _, _) in self.parts:
             for v in bm.verts:
@@ -159,9 +342,7 @@ class SnapMeshBuilder:
         max_y = max(p.y for p in all_pts)
         span_y = max(max_y - min_y, 1e-4)
 
-        for (bm, color, mat_id, smooth_deg) in self.parts:
-            # Split hard edges based on smooth_deg so beveled flat faces stay razor crisp
-            # while cylindrical barrels & organic gloves shade silky smooth!
+        for (bm, color_or_fn, mat_id, smooth_deg) in self.parts:
             rad = math.radians(smooth_deg)
             sharp_edges = [
                 e for e in bm.edges
@@ -175,7 +356,7 @@ class SnapMeshBuilder:
             bm.normal_update()
 
             base_idx = len(verts_out)
-            r0, g0, b0 = color
+            is_fn = callable(color_or_fn)
             is_emissive = mat_id >= 19.5
 
             for v in bm.verts:
@@ -184,27 +365,43 @@ class SnapMeshBuilder:
                     n = Vector((0.0, 1.0, 0.0))
                 else:
                     n = n.normalized()
+                if is_fn:
+                    r0, g0, b0 = color_or_fn(v.co, n)
+                else:
+                    r0, g0, b0 = color_or_fn
+
                 if is_emissive:
                     ao = 1.0
+                elif self.world_ao_mode:
+                    # Realistic architectural weathering + ground-contact ambient occlusion
+                    g_ao = 0.78 + 0.22 * min(1.0, max(0.0, v.co.y / 0.85))
+                    up_ao = 0.82 + 0.22 * (n.y * 0.5 + 0.5)
+                    # Low-frequency real weathering breakup so zero wall/roof ever looks flat
+                    w_n = noise.noise(v.co * 0.38 + Vector((1.7, 0.9, 3.3)))
+                    w_var = 0.91 + 0.14 * w_n
+                    ao = min(1.12, max(0.58, g_ao * up_ao * w_var))
                 else:
-                    # Subtle directional crevice & underside AO baked into vertex color
                     h_t = (v.co.y - min_y) / span_y
-                    up_ao = 0.80 + 0.22 * (n.y * 0.5 + 0.5)
-                    ao = min(1.08, max(0.62, (0.82 + 0.20 * h_t) * up_ao))
+                    up_ao = 0.78 + 0.24 * (n.y * 0.5 + 0.5)
+                    # Subtle organic surface variation on clothing/armor
+                    w_n = noise.noise(v.co * 8.5 + Vector((2.3, 1.1, 4.7)))
+                    ao = min(1.10, max(0.60, (0.82 + 0.20 * h_t) * up_ao * (0.95 + 0.07 * w_n)))
+
                 verts_out.append((
                     v.co.x, v.co.y, -v.co.z,
                     n.x, n.y, -n.z,
-                    r0 * ao, g0 * ao, b0 * ao, mat_id,
+                    min(1.0, max(0.0, r0 * ao)),
+                    min(1.0, max(0.0, g0 * ao)),
+                    min(1.0, max(0.0, b0 * ao)),
+                    mat_id,
                 ))
 
             for f in bm.faces:
                 if len(f.verts) != 3:
                     continue
                 i0, i1, i2 = f.verts[0].index, f.verts[1].index, f.verts[2].index
-                # Verify CCW winding matches face normal
                 v0, v1, v2 = f.verts[0].co, f.verts[1].co, f.verts[2].co
                 cross = (v1 - v0).cross(v2 - v0)
-                # Because we mirrored Z -> -Z, swap winding once more so outward faces stay strict CCW!
                 if cross.dot(f.normal) < 0.0:
                     indices_out.extend((base_idx + i0, base_idx + i1, base_idx + i2))
                 else:

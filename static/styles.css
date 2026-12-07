@@ -1,20 +1,31 @@
 /* play.snapshot.show — Authentic 2009 Xbox 360 MW2 UI/UX & HUD Styling */
 
 :root {
-  --font-wide: 'Michroma', 'Chakra Petch', sans-serif;
-  --font-cond: 'Rajdhani', 'Chakra Petch', sans-serif;
+  /* Authentic snapshot.show dark palette fused onto classic 2009 arena layout */
+  --font-wide: 'Bricolage Grotesque', 'Inter', sans-serif;
+  --font-cond: 'Rajdhani', 'Inter', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-  --mw2-green: #88f7a1;
-  --mw2-mint: #c6f6d5;
-  --mw2-gold: #f6c945;
-  --mw2-amber: rgba(217, 152, 22, 0.72);
-  --mw2-red: #dc2626;
+  --snap-base-100: #2a2620;
+  --snap-base-200: #1c1814;
+  --snap-base-300: #39322a;
+  --snap-ink:      #f2ece1;
+  --snap-primary:  #7b91cf;
+  --snap-violet:   #9a8fcf;
+  --snap-gold:     #cf9f56;
+  --snap-sage:     #66ad7b;
+  --snap-coral:    #d57f7f;
+  /* Legacy aliases mapped cleanly to snapshot.show theme */
+  --mw2-green: var(--snap-violet);
+  --mw2-mint:  #dfd8f6;
+  --mw2-gold:  var(--snap-gold);
+  --mw2-amber: rgba(207, 159, 86, 0.75);
+  --mw2-red:   var(--snap-coral);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body {
   width: 100%; height: 100%; overflow: hidden;
-  background: #0b0d0f; color: #f2f5f7;
+  background: var(--snap-base-200); color: var(--snap-ink);
   font-family: var(--font-cond);
   user-select: none; -webkit-user-select: none;
 }
@@ -24,26 +35,24 @@ html, body {
 .is-hidden { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
 
-/* Iconic 2009 Smoky Charcoal + Warm Golden-Amber Bottom-Left Glow Backdrop */
+/* Subtle Warm Snapshot Charcoal Edge Vignette — keeps the right 3D sunlit Oil-Yard crystal clear & vivid! */
 .mw2-backdrop {
   position: fixed; inset: 0; z-index: 10; pointer-events: none;
   background:
-    radial-gradient(ellipse 58% 48% at 14% 96%, rgba(212, 146, 18, 0.62) 0%, rgba(168, 114, 16, 0.24) 44%, transparent 74%),
-    radial-gradient(ellipse 75% 75% at 72% 35%, rgba(44, 52, 58, 0.42) 0%, rgba(18, 22, 26, 0.78) 100%),
-    linear-gradient(180deg, rgba(16, 20, 24, 0.62) 0%, rgba(20, 23, 25, 0.48) 55%, rgba(12, 13, 14, 0.72) 100%);
+    radial-gradient(ellipse 46% 42% at 12% 96%, rgba(207, 159, 86, 0.24) 0%, rgba(154, 143, 207, 0.08) 45%, transparent 72%),
+    linear-gradient(90deg, rgba(24, 20, 16, 0.62) 0%, rgba(24, 20, 16, 0.22) 38%, rgba(24, 20, 16, 0.04) 72%, rgba(24, 20, 16, 0.18) 100%);
 }
 
 /* Top-Right Version + Engine Tag (matches Xbox 360 1.0.557.0 placement) */
 .mw2-version-bar {
-  position: fixed; top: 14px; right: 20px; z-index: 45;
-  display: flex; align-items: center; gap: 7px;
-  font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.06em;
-  color: rgba(230, 238, 244, 0.72);
-  text-shadow: 0 1px 4px rgba(0,0,0,0.85);
+  position: fixed; top: 12px; right: 16px; z-index: 45;
+  display: inline-flex; align-items: center;
+  padding: 3px 9px; border-radius: 4px;
+  background: rgba(20, 17, 14, 0.56);
+  font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.04em;
+  color: rgba(251, 248, 241, 0.92);
   pointer-events: none;
 }
-.ver-sep { opacity: 0.35; }
-.ver-backend { color: var(--mw2-green); }
 
 /* Generic Full-Screen Menu Layer */
 .mw2-screen {
@@ -52,28 +61,35 @@ html, body {
 }
 
 /* ============================================================================
-   ICONIC TITLE LOCKUP (Emerald Glow Text + Gold-Outlined 09)
+   AUTHENTIC SNAPSHOT.SHOW BRAND LOCKUP (3-Frame Cascading Mark + Bricolage)
    ============================================================================ */
-.mw2-logo-lockup {
-  position: relative; display: inline-flex; align-items: center; justify-content: center;
-  padding: 18px 10px;
+.snap-brand-lockup {
+  display: inline-flex; align-items: center; gap: 12px;
+  padding: 0; background: none; border: none; box-shadow: none;
 }
-.logo-num {
-  position: absolute; right: -8px; top: 50%; transform: translateY(-52%);
-  font-family: var(--font-wide); font-size: 86px; font-weight: 700; line-height: 1;
-  color: transparent;
-  -webkit-text-stroke: 2px #eab308;
-  opacity: 0.85;
-  pointer-events: none;
+.snap-svg-mark { width: 32px; height: 32px; filter: drop-shadow(0 2px 8px rgba(0,0,0,0.65)); }
+.snap-brand-lockup.is-large .snap-svg-mark { width: 48px; height: 48px; }
+.snap-wordmark {
+  display: inline-flex; align-items: baseline;
+  font-family: var(--font-wide); font-size: 28px; font-weight: 700;
+  letter-spacing: -0.02em; color: #fbf8f1; line-height: 1;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.78), 0 1px 2px rgba(0, 0, 0, 0.92);
 }
-.logo-main {
-  position: relative; z-index: 2;
-  font-family: var(--font-wide); font-size: 26px; font-weight: 700;
-  letter-spacing: 0.24em; color: #f4fff7;
-  text-shadow: 0 0 14px rgba(74, 222, 128, 0.95), 0 0 32px rgba(34, 197, 94, 0.65), 0 2px 4px #000;
+.snap-brand-lockup.is-large .snap-wordmark { font-size: clamp(38px, 4.8vw, 60px); letter-spacing: -0.025em; }
+.snap-wordmark .wm-play { font-weight: 500; color: rgba(242, 236, 225, 0.72); }
+.snap-wordmark .wm-dot  { color: var(--snap-gold); }
+.snap-wordmark .wm-snap { font-weight: 700; color: #fbf8f1; }
+.snap-wordmark .wm-shot {
+  display: inline-flex; align-items: center;
+  font-weight: 700; color: #c7bee8;
 }
-.mw2-logo-lockup.is-large .logo-main { font-size: clamp(24px, 3.6vw, 44px); }
-.mw2-logo-lockup.is-large .logo-num { font-size: clamp(90px, 11vw, 138px); }
+.snap-wordmark .wm-reticle {
+  width: 0.68em; height: 0.68em;
+  margin: 0 0.015em;
+  transform: translateY(0.06em);
+  color: #fbf8f1;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.8));
+}
 
 /* SCREEN 0: TITLE SCREEN */
 .mw2-title-screen {
@@ -103,11 +119,11 @@ html, body {
    FULL-HEIGHT LEFT SMOKY GLASS COLUMN (EXACT XBOX 360 PROPORTIONS)
    ============================================================================ */
 .mw2-left-col {
-  width: 33vw; min-width: 330px; max-width: 460px;
+  width: 32vw; min-width: 320px; max-width: 440px;
   height: 100%;
   display: flex; flex-direction: column;
-  background: linear-gradient(180deg, rgba(16, 20, 24, 0.66) 0%, rgba(20, 24, 28, 0.56) 65%, rgba(16, 18, 18, 0.68) 100%);
-  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, rgba(28, 24, 20, 0.80) 0%, rgba(34, 29, 24, 0.74) 65%, rgba(24, 20, 16, 0.84) 100%);
+  border-right: 1px solid rgba(232, 225, 212, 0.16);
   position: relative; z-index: 5;
   padding-top: 34px;
 }
@@ -143,56 +159,59 @@ html, body {
   display: flex; flex-direction: column; gap: 2px;
 }
 
-/* SIGNATURE PURE-BLACK FULL-BLEED BAR WITH DIAGONAL DOUBLE-SLASH (//) CAP */
+/* CLASSIC FULL-BLEED SLANTED SELECTION BAR — STRICTLY SINGLE .is-active (ZERO DUPLICATE BADGES!) */
 .mw2-item {
   position: relative;
   width: 100%;
   display: flex; align-items: center; justify-content: flex-end; gap: 10px;
-  padding: 6px 18px 6px 24px;
+  padding: 7px 20px 7px 24px;
   background: transparent; border: none;
-  color: rgba(242, 246, 250, 0.92);
+  color: rgba(232, 225, 212, 0.86);
   font-family: var(--font-cond); font-size: 21px; font-weight: 600;
   letter-spacing: 0.06em; text-transform: uppercase;
   cursor: pointer;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
   transition: background 0.08s, color 0.08s;
 }
-.mw2-item .mi-badge, .mw2-item .mi-slash { display: none; }
+.mw2-item .mi-chev, .mw2-item .mi-badge { display: none; }
 
-.mw2-item:hover, .mw2-item.is-active {
-  background: #000000;
-  color: #ffffff;
+.mw2-item.is-active {
+  background: linear-gradient(90deg, rgba(20, 17, 14, 0.94) 0%, #14110e 100%);
+  color: #fbf8f1;
   width: calc(100% + 22px);
-  padding-right: 12px;
+  padding-right: 16px;
   clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
 }
-.mw2-item:hover::before, .mw2-item.is-active::before {
+.mw2-item.is-active::before {
   content: '';
-  position: absolute; left: 16%; top: 2px; bottom: 2px; width: 2px;
-  background: rgba(180, 195, 205, 0.45);
+  position: absolute; left: 16%; top: 3px; bottom: 3px; width: 2.5px;
+  background: rgba(232, 225, 212, 0.55);
 }
-.mw2-item:hover .mi-badge, .mw2-item.is-active .mi-badge {
+/* Desktop Mouse/Keyboard: crisp Snapshot Gold chevron on the single active row */
+.mw2-item.is-active .mi-chev {
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--snap-gold); font-size: 16px; font-weight: 700;
+}
+/* Controller Connected: swap chevron cleanly for tactile [A] badge on the single active row ONLY */
+body.has-gamepad .mw2-item.is-active .mi-chev { display: none; }
+body.has-gamepad .mw2-item.is-active .mi-badge {
   display: inline-flex; align-items: center; justify-content: center;
   width: 20px; height: 20px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #86efac, #16a34a 65%, #14532d 100%);
-  color: #052e16; font-family: var(--font-cond); font-size: 13px; font-weight: 800;
-  box-shadow: 0 0 8px rgba(34, 197, 94, 0.65);
-}
-.mw2-item:hover .mi-slash, .mw2-item.is-active .mi-slash {
-  display: inline-block;
-  font-family: var(--font-mono); font-size: 16px; font-weight: 700;
-  color: rgba(255, 255, 255, 0.65); letter-spacing: -2px;
-  margin-left: 2px;
+  background: radial-gradient(circle at 35% 30%, #a7f3d0, var(--snap-sage) 65%, #164e32 100%);
+  color: #08160c; font-family: var(--font-cond); font-size: 12px; font-weight: 800;
+  box-shadow: 0 0 8px rgba(102, 173, 123, 0.55);
 }
 
 .mw2-hr {
-  height: 1px; margin: 8px 18px 8px 26%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.24));
+  height: 1px; margin: 8px 20px 8px 26%;
+  background: linear-gradient(90deg, transparent, rgba(232, 225, 212, 0.24));
 }
 
 .mw2-esrb-left {
-  margin-top: auto; padding: 20px 24px 28px;
-  font-size: 12.5px; color: rgba(230, 236, 240, 0.78);
+  margin-top: auto; padding: 18px 22px 26px 28px;
+  text-align: right;
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em;
+  color: rgba(232, 225, 212, 0.62);
   text-shadow: 0 1px 4px #000;
 }
 
@@ -214,6 +233,7 @@ html, body {
   text-shadow: 0 1px 4px #000;
 }
 .mw2-back-btn:hover { color: var(--mw2-gold); }
+body:not(.has-gamepad) .xbox-b { display: none; }
 .xbox-b {
   display: inline-flex; align-items: center; justify-content: center;
   width: 22px; height: 22px; border-radius: 50%;
@@ -333,9 +353,11 @@ html, body {
   letter-spacing: 0.05em; cursor: pointer;
 }
 .cac-choice .mi-slash { display: none; }
-.cac-choice:hover, .cac-choice.is-active {
-  background: #000000; color: #ffffff;
-  width: calc(100% + 16px); padding-right: 10px;
+.cac-choice:hover { background: rgba(20, 17, 14, 0.48); color: #fbf8f1; }
+.cac-choice.is-active {
+  background: #14110e; color: #fbf8f1;
+  width: calc(100% + 16px); padding-right: 12px;
+  border-left: 2px solid var(--snap-gold);
   clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
 }
 .cac-choice.is-active .mi-slash {
@@ -356,7 +378,7 @@ html, body {
 .mw2-frosted-band {
   display: grid; grid-template-columns: 1.15fr 1fr; gap: 32px; align-items: center;
   padding: 28px 5vw 28px 36px;
-  background: linear-gradient(90deg, rgba(132, 152, 168, 0.42) 0%, rgba(162, 178, 192, 0.50) 55%, rgba(118, 138, 154, 0.44) 100%);
+  background: linear-gradient(90deg, rgba(42, 38, 32, 0.78) 0%, rgba(62, 56, 54, 0.72) 55%, rgba(36, 32, 28, 0.78) 100%);
   border-top: 1px solid rgba(255, 255, 255, 0.30);
   border-bottom: 1px solid rgba(0, 0, 0, 0.48);
   backdrop-filter: blur(10px);
@@ -387,8 +409,8 @@ html, body {
 }
 .stat-fill {
   height: 100%; width: 70%;
-  background: linear-gradient(90deg, #dcfce7 0%, #bbf7d0 100%);
-  box-shadow: 0 0 6px rgba(187, 247, 208, 0.7);
+  background: #e8e1d4;
+  box-shadow: 0 0 4px rgba(232, 225, 212, 0.45);
   transition: width 0.16s ease-out;
 }
 
@@ -421,7 +443,7 @@ html, body {
   font-family: var(--font-cond); font-size: 17px; font-weight: 600;
   letter-spacing: 0.05em; cursor: pointer;
 }
-.opt-row:hover { background: #000; color: #fff; }
+.opt-row:hover, .opt-row.is-active { background: #14110e; color: #fbf8f1; border-left: 2.5px solid var(--snap-gold); }
 .opt-v { color: var(--mw2-gold); font-weight: 700; }
 .opt-note-title { font-family: var(--font-wide); font-size: 13px; letter-spacing: 0.1em; color: #fff; }
 .opt-note-body { font-size: 15px; line-height: 1.45; color: #f1f5f9; }

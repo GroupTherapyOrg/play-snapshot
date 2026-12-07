@@ -48,42 +48,53 @@ def add_picatinny_rail(b, x, y, z0, z1, width=0.015, step=0.014, color=COL_GUNME
         b.add_box((x, y + 0.0042, zc), (width, 0.0022, step * 0.28), color, MAT_METAL, bevel=0.0006, segments=1)
 
 
+def _loft_sleeve(b, p0, p1, r0, r1, color, cloth_amp=0.0035):
+    from mathutils import Vector
+    v0, v1 = Vector(p0), Vector(p1)
+    t = (v1 - v0).normalized()
+    eul = Vector((0.0, 1.0, 0.0)).rotation_difference(t).to_euler('XYZ')
+    rot = (eul.x, eul.y, eul.z)
+    rings = []
+    for k in range(5):
+        f = k / 4.0
+        pos = v0.lerp(v1, f)
+        r = r0 + (r1 - r0) * f + math.sin(f * math.pi) * 0.004
+        rings.append(((pos.x, pos.y, pos.z), r, r * 0.94, rot))
+    b.add_organic_loft(rings, segs=14, color=color, mat_id=MAT_POLY, subsurf_levels=1, cloth_amp=cloth_amp, cloth_freq=34.0, smooth_deg=88.0)
+
+
 def add_tactical_hands(b, r_grip=(0.0, -0.072, -0.085), l_grip=(-0.012, -0.025, 0.185), right_arm_off=(0.06, -0.19, -0.26), left_arm_off=(-0.125, -0.165, -0.01)):
-    """Sculpted gloved hands, fingers, thumb, armored knuckles, wrist cuff, and desert combat sleeves."""
+    """Organic Catmull-Clark subdivided gloved hands, carbon-fiber knuckles, wrist watch & cloth-folded sleeves."""
     rx, ry, rz = r_grip
     lx, ly, lz = l_grip
 
     # --- RIGHT HAND (pistol grip + trigger finger) ---
-    b.add_box((rx + 0.016, ry + 0.005, rz - 0.004), (0.014, 0.032, 0.026), COL_GLOVE, MAT_POLY, bevel=0.006, segments=2)
-    b.add_box((rx + 0.024, ry + 0.012, rz + 0.008), (0.008, 0.022, 0.014), COL_KNUCKLE, MAT_METAL, bevel=0.003, segments=1)
-    # Curled fingers around front of pistol grip
+    b.add_subsurf_box((rx + 0.016, ry + 0.005, rz - 0.004), (0.015, 0.032, 0.027), COL_GLOVE, MAT_POLY, levels=2, crease_amp=0.0012)
+    b.add_subsurf_box((rx + 0.025, ry + 0.012, rz + 0.008), (0.007, 0.022, 0.014), COL_KNUCKLE, MAT_METAL, levels=1)
     for fi in range(3):
         fy = ry + 0.010 - fi * 0.016
-        b.add_cyl((rx + 0.018, fy, rz + 0.018), (rx - 0.018, fy, rz + 0.016), 0.0072, 0.0065, segs=10, color=COL_GLOVE, mat_id=MAT_POLY)
-    # Trigger finger resting along frame
-    b.add_cyl((rx + 0.022, ry + 0.026, rz + 0.005), (rx + 0.014, ry + 0.028, rz + 0.048), 0.0068, 0.0055, segs=10, color=COL_GLOVE, mat_id=MAT_POLY)
-    # Right thumb wrapping left of receiver
-    b.add_cyl((rx - 0.014, ry + 0.026, rz - 0.006), (rx - 0.024, ry + 0.034, rz + 0.018), 0.008, 0.0065, segs=10, color=COL_GLOVE, mat_id=MAT_POLY)
-    # Right wrist + Velcro cuff + combat forearm sleeve
+        b.add_cyl((rx + 0.018, fy, rz + 0.018), (rx - 0.018, fy, rz + 0.016), 0.0074, 0.0066, segs=12, color=COL_GLOVE, mat_id=MAT_POLY)
+    b.add_cyl((rx + 0.022, ry + 0.026, rz + 0.005), (rx + 0.014, ry + 0.028, rz + 0.048), 0.0068, 0.0055, segs=12, color=COL_GLOVE, mat_id=MAT_POLY)
+    b.add_cyl((rx - 0.014, ry + 0.026, rz - 0.006), (rx - 0.024, ry + 0.034, rz + 0.018), 0.008, 0.0065, segs=12, color=COL_GLOVE, mat_id=MAT_POLY)
     rw = (rx + 0.024, ry - 0.028, rz - 0.038)
-    b.add_cyl((rx + 0.016, ry - 0.004, rz - 0.016), rw, 0.026, 0.030, segs=12, color=COL_GLOVE, mat_id=MAT_POLY)
-    b.add_cyl(rw, (rw[0] + 0.008, rw[1] - 0.012, rw[2] - 0.022), 0.033, 0.035, segs=12, color=COL_CUFF, mat_id=MAT_POLY)
-    b.add_cyl((rw[0] + 0.006, rw[1] - 0.010, rw[2] - 0.018), right_arm_off, 0.036, 0.046, segs=14, color=COL_SLEEVE, mat_id=MAT_POLY)
+    _loft_sleeve(b, (rx + 0.016, ry - 0.004, rz - 0.016), rw, 0.026, 0.030, COL_GLOVE, cloth_amp=0.0015)
+    b.add_cyl(rw, (rw[0] + 0.008, rw[1] - 0.012, rw[2] - 0.022), 0.033, 0.035, segs=14, color=COL_CUFF, mat_id=MAT_POLY)
+    _loft_sleeve(b, (rw[0] + 0.006, rw[1] - 0.010, rw[2] - 0.018), right_arm_off, 0.036, 0.047, COL_SLEEVE, cloth_amp=0.0040)
 
     # --- LEFT SUPPORT HAND (cradling handguard / forend) ---
-    b.add_box((lx - 0.010, ly - 0.014, lz), (0.024, 0.016, 0.034), COL_GLOVE, MAT_POLY, bevel=0.007, segments=2)
-    b.add_box((lx - 0.026, ly - 0.008, lz + 0.004), (0.008, 0.012, 0.024), COL_KNUCKLE, MAT_METAL, bevel=0.003, segments=1)
-    # Fingers curling up right side of handguard
+    b.add_subsurf_box((lx - 0.010, ly - 0.014, lz), (0.025, 0.016, 0.035), COL_GLOVE, MAT_POLY, levels=2, crease_amp=0.0012)
+    b.add_subsurf_box((lx - 0.027, ly - 0.008, lz + 0.004), (0.007, 0.012, 0.024), COL_KNUCKLE, MAT_METAL, levels=1)
     for fi in range(4):
         fz = lz - 0.022 + fi * 0.015
-        b.add_cyl((lx + 0.014, ly - 0.016, fz), (lx + 0.024, ly + 0.008, fz), 0.0068, 0.0058, segs=10, color=COL_GLOVE, mat_id=MAT_POLY)
-    # Thumb resting along left rail
-    b.add_cyl((lx - 0.024, ly + 0.004, lz - 0.012), (lx - 0.024, ly + 0.018, lz + 0.028), 0.0082, 0.0068, segs=10, color=COL_GLOVE, mat_id=MAT_POLY)
-    # Left wrist + tactical watch/cuff + forearm sleeve
+        b.add_cyl((lx + 0.014, ly - 0.016, fz), (lx + 0.024, ly + 0.008, fz), 0.0068, 0.0058, segs=12, color=COL_GLOVE, mat_id=MAT_POLY)
+    b.add_cyl((lx - 0.024, ly + 0.004, lz - 0.012), (lx - 0.024, ly + 0.018, lz + 0.028), 0.0082, 0.0068, segs=12, color=COL_GLOVE, mat_id=MAT_POLY)
     lw = (lx - 0.034, ly - 0.036, lz - 0.044)
-    b.add_cyl((lx - 0.018, ly - 0.016, lz - 0.018), lw, 0.026, 0.030, segs=12, color=COL_GLOVE, mat_id=MAT_POLY)
-    b.add_cyl(lw, (lw[0] - 0.014, lw[1] - 0.014, lw[2] - 0.020), 0.033, 0.035, segs=12, color=COL_CUFF, mat_id=MAT_POLY)
-    b.add_cyl((lw[0] - 0.012, lw[1] - 0.012, lw[2] - 0.018), left_arm_off, 0.036, 0.048, segs=14, color=COL_SLEEVE, mat_id=MAT_POLY)
+    _loft_sleeve(b, (lx - 0.018, ly - 0.016, lz - 0.018), lw, 0.026, 0.030, COL_GLOVE, cloth_amp=0.0015)
+    # Tactical field watch on left wrist!
+    b.add_cyl(lw, (lw[0] - 0.014, lw[1] - 0.014, lw[2] - 0.020), 0.033, 0.035, segs=14, color=COL_CUFF, mat_id=MAT_POLY)
+    b.add_cyl((lw[0] - 0.005, lw[1] + 0.026, lw[2] - 0.005), (lw[0] - 0.005, lw[1] + 0.034, lw[2] - 0.005), 0.016, 0.015, segs=14, color=COL_KNUCKLE, mat_id=MAT_METAL)
+    b.add_cyl((lw[0] - 0.005, lw[1] + 0.033, lw[2] - 0.005), (lw[0] - 0.005, lw[1] + 0.036, lw[2] - 0.005), 0.013, 0.013, segs=14, color=(0.05, 0.08, 0.10), mat_id=MAT_GLASS)
+    _loft_sleeve(b, (lw[0] - 0.012, lw[1] - 0.012, lw[2] - 0.018), left_arm_off, 0.036, 0.049, COL_SLEEVE, cloth_amp=0.0040)
 
 
 def build_m4_carbine():
