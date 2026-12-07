@@ -1,5 +1,4 @@
-# SnapWebGPU.jl - Owned WebGPU (WGSL) + WebGL2 Fallback + Gamepad + WebAudio HostExtension
-# Bridges compiled Julia WasmGC SnapSim <-> browser WebGPU 3D renderer, input & HUD.
+# SnapWebGPU.jl - Owned WebGPU (WGSL) + WebGL2 + Xbox 360 MW2 UX/HUD + Gamepad + WebAudio HostExtension
 
 function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
     if !occursin("data-snap-arena", analysis.html)
@@ -8,7 +7,6 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
 
     p2 = Expr[
         quote
-            # Zero-JSON typed host imports for map, frame telemetry, bots & tracers
             @noinline _sh_push_brush(
                 idx::Int32,
                 cx::Float64, cy::Float64, cz::Float64,
@@ -26,28 +24,29 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 px::Float64, py::Float64, pz::Float64,
                 yaw::Float64, pitch::Float64, eye_h::Float64,
                 weapon::Int32, ads::Float64, recoil_p::Float64, recoil_k::Float64,
-                bob::Float64, sprinting::Int32, muzzle::Float64,
+                bob::Float64, sprinting::Int32, stance::Int32, muzzle::Float64,
                 hp::Float64, hurt::Float64, hurt_dir::Float64, respawn_t::Float64,
+                match_t::Float64,
             )::Cvoid = ccall(
                 (:set_frame, "snap_host"),
                 Cvoid,
-                (Int32, Float64, Float64, Float64, Float64, Float64, Float64, Int32, Float64, Float64, Float64, Float64, Int32, Float64, Float64, Float64, Float64, Float64),
-                mode, px, py, pz, yaw, pitch, eye_h, weapon, ads, recoil_p, recoil_k, bob, sprinting, muzzle, hp, hurt, hurt_dir, respawn_t,
+                (Int32, Float64, Float64, Float64, Float64, Float64, Float64, Int32, Float64, Float64, Float64, Float64, Int32, Int32, Float64, Float64, Float64, Float64, Float64, Float64),
+                mode, px, py, pz, yaw, pitch, eye_h, weapon, ads, recoil_p, recoil_k, bob, sprinting, stance, muzzle, hp, hurt, hurt_dir, respawn_t, match_t,
             )
 
             @noinline _sh_set_hud(
-                mag::Int32, res::Int32, reload_frac::Float64,
+                mag::Int32, mag_cap::Int32, res::Int32, reload_frac::Float64,
                 hit_t::Float64, hit_kind::Int32,
                 kills::Int32, deaths::Int32, score::Int32, streak::Int32, best_streak::Int32,
                 uav_ready::Int32, uav_t::Float64, strike_ready::Int32,
                 ev_shot::Int32, ev_hit::Int32, ev_reload::Int32, ev_hurt::Int32,
-                ev_streak::Int32, ev_kill_bot::Int32, ev_died::Int32, ev_step::Int32,
+                ev_streak::Int32, ev_kill_bot::Int32, ev_died::Int32, ev_step::Int32, ev_medal::Int32,
             )::Cvoid = ccall(
                 (:set_hud, "snap_host"),
                 Cvoid,
-                (Int32, Int32, Float64, Float64, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Float64, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32),
-                mag, res, reload_frac, hit_t, hit_kind, kills, deaths, score, streak, best_streak, uav_ready, uav_t, strike_ready,
-                ev_shot, ev_hit, ev_reload, ev_hurt, ev_streak, ev_kill_bot, ev_died, ev_step,
+                (Int32, Int32, Int32, Float64, Float64, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Float64, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32),
+                mag, mag_cap, res, reload_frac, hit_t, hit_kind, kills, deaths, score, streak, best_streak, uav_ready, uav_t, strike_ready,
+                ev_shot, ev_hit, ev_reload, ev_hurt, ev_streak, ev_kill_bot, ev_died, ev_step, ev_medal,
             )
 
             @noinline _sh_set_bot(
@@ -93,6 +92,15 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 return n
             end
 
+            Base.@ccallable "snap_set_loadout" function _snap_set_loadout(
+                weapon_id::Int32, perk1::Int32, perk2::Int32, perk3::Int32,
+            )::Int32
+                @noinline
+                st = _SNAP_STATE
+                Main.snap_set_loadout!(st, weapon_id, perk1, perk2, perk3)
+                return weapon_id
+            end
+
             Base.@ccallable "snap_start_match" function _snap_start_match(weapon_id::Int32)::Int32
                 @noinline
                 st = _SNAP_STATE
@@ -115,7 +123,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 look_dyaw::Float64,
                 look_dpitch::Float64,
                 btn_jump::Int32,
-                btn_crouch::Int32,
+                btn_stance::Int32,
                 btn_sprint::Int32,
                 btn_fire::Int32,
                 btn_ads::Int32,
@@ -136,7 +144,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 end
                 Main.snap_tick!(
                     st, dt, move_f, move_r, dy, dp,
-                    btn_jump, btn_crouch, btn_sprint, btn_fire, btn_ads, btn_reload,
+                    btn_jump, btn_stance, btn_sprint, btn_fire, btn_ads, btn_reload,
                     req_weapon, req_streak,
                 )
 
@@ -145,21 +153,23 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                     st.px, st.py, st.pz,
                     st.yaw, st.pitch, st.eye_h,
                     st.weapon, st.ads, st.recoil_pitch, st.recoil_kick,
-                    st.bob_phase, st.sprinting, st.muzzle_flash,
+                    st.bob_phase, st.sprinting, st.stance, st.muzzle_flash,
                     st.hp, st.hurt_flash, st.hurt_dir, st.respawn_timer,
+                    st.match_time,
                 )
 
                 widx = Int(st.weapon) + 1
                 @inbounds mag = st.ammo_mag[widx]
                 @inbounds res = st.ammo_res[widx]
+                mcap = Main.weap_mag_cap(st.weapon)
                 rfrac = st.reload_timer > 0.0 && st.reload_dur > 0.0 ? (1.0 - st.reload_timer / st.reload_dur) : 0.0
                 _sh_set_hud(
-                    mag, res, rfrac,
+                    mag, mcap, res, rfrac,
                     st.hit_timer, st.hit_kind,
                     st.kills, st.deaths, st.score, st.streak, st.best_streak,
                     st.uav_ready, st.uav_timer, st.strike_ready,
                     st.ev_shot, st.ev_hit, st.ev_reload, st.ev_hurt,
-                    st.ev_streak, st.ev_kill_bot, st.ev_player_died, st.ev_footstep,
+                    st.ev_streak, st.ev_kill_bot, st.ev_player_died, st.ev_footstep, st.ev_medal,
                 )
 
                 b = Int32(1)
@@ -190,6 +200,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
 
     keep = Expr[
         :(_snap_init_map()),
+        :(_snap_set_loadout(Int32(0), Int32(0), Int32(0), Int32(0))),
         :(_snap_start_match(Int32(0))),
         :(_snap_set_mode(Int32(0))),
         :(_snap_tick(0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), Int32(0), Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), 0.0)),
@@ -203,24 +214,68 @@ function _snap_runtime_js()::String
 (function(){
 window.__tw_ext = window.__tw_ext || {};
 
-const BOT_NAMES = ['GHOST-01', 'VIPER-02', 'APEX-03', 'RECON-04', 'TITAN-05', 'ECHO-06'];
-const WEAP_NAMES = ['M4-09 CARBINE', 'INT-338 BOLT', 'UMP-45 COMPACT'];
-const WEAP_TAGS  = ['ASSAULT RIFLE • 5.56', 'BOLT SNIPER • .338', 'SUBMACHINE • .45'];
+// Exact IW4 cg_fov = 65 (4:3 horizontal) -> vertical FOV = 50.534 deg (Hor+ 80.17 deg on 16:9)
+const IW4_VFOV_DEFAULT = 2 * Math.atan(Math.tan(65 * Math.PI / 360) * 0.75) * 180 / Math.PI;
+const IW4_VFOV_ADS_AR  = 39.5;
+const IW4_VFOV_ADS_SMG = 42.5;
+const IW4_VFOV_SCOPE   = 13.5;
 
-// Unit cube geometry (36 vertices: pos3 + norm3)
+// Exact MW2 1-10 Look Sensitivity Scale (Default = 2 Medium)
+const MW2_SENS_LABELS = [
+  '', '1 (Low)', '2 (Medium)', '3', '4 (High)', '5', '6', '7', '8 (Very High)', '9', '10 (Insane)'
+];
+
+const BOT_PROFILES = [
+  { tag:'IW4X', name:'GHOST-01', rank:70, prestige:10, title:'JOINED THE CLUB', motto:'PRECISION SNIPER' },
+  { tag:'SNAP', name:'VIPER-02', rank:64, prestige:4,  title:'HEADHUNTER',      motto:'FLANK SPECIALIST' },
+  { tag:'SNAP',   name:'APEX-03',  rank:70, prestige:9,  title:'THE DESTROYER',   motto:'CQB BREACHER' },
+  { tag:'WASM', name:'RECON-04', rank:52, prestige:2,  title:'SILENT STRIKE',   motto:'MID-TOWER WATCH' },
+  { tag:'GPU',  name:'TITAN-05', rank:70, prestige:7,  title:'UNSTOPPABLE',     motto:'HEAVY ASSAULT' },
+  { tag:'JL',   name:'ECHO-06',  rank:45, prestige:1,  title:'HIGH COMMAND',    motto:'TACTICAL SUPPORT' },
+];
+
+const WEAPON_SPECS = [
+  {
+    id:0, name:'M4 CARBINE', fullName:'M4 CARBINE', cls:'ASSAULT RIFLE',
+    desc:'Fully automatic, all purpose carbine. 857 RPM • 30–20 dmg • 0.25s base ADS.',
+    stats:{ acc:78, dmg:52, rng:74, rof:82, mob:76 },
+  },
+  {
+    id:1, name:'INTERCEPTOR', fullName:'INTERCEPTOR .408', cls:'SNIPER RIFLE',
+    desc:'Bolt-action .338 precision rifle. One-shot upper torso & head • 200ms ADS w/ Sleight of Hand Pro.',
+    stats:{ acc:94, dmg:96, rng:98, rof:24, mob:70 },
+  },
+  {
+    id:2, name:'UMP-45', fullName:'UMP-45 COMPACT', cls:'SUBMACHINE GUN',
+    desc:'Heavy .45 submachine gun. 3-shot kill at any range • 100% movement mobility.',
+    stats:{ acc:70, dmg:68, rng:58, rof:68, mob:94 },
+  },
+];
+
+const PERK1_LIST = [
+  { id:0, name:'SLEIGHT OF HAND PRO', desc:'Faster reloading and 2x faster Aim Down Sights (200ms quickscope).' },
+  { id:1, name:'MARATHON',            desc:'Unlimited sprint stamina across all 3 lanes.' },
+];
+const PERK2_LIST = [
+  { id:0, name:'STOPPING POWER', desc:'Increased bullet damage (1.4x multiplier).' },
+  { id:1, name:'LIGHTWEIGHT',    desc:'Move 7% faster in all stances.' },
+];
+const PERK3_LIST = [
+  { id:0, name:'STEADY AIM', desc:'Increased hip-fire accuracy (0.65x spread).' },
+  { id:1, name:'NINJA',      desc:'Silent footsteps while moving and sprinting.' },
+];
+
+const MEDAL_LABELS = [
+  '', 'FIRST BLOOD  +100', 'HEADSHOT  +100', 'DOUBLE KILL  +100', 'MULTI KILL  +200', 'QUICKSCOPE  +150'
+];
+
 function buildUnitCubeVerts(){
   const faces = [
-    // +Z
     { n:[0,0,1],  v:[[-1,-1,1],[1,-1,1],[1,1,1], [-1,-1,1],[1,1,1],[-1,1,1]] },
-    // -Z
     { n:[0,0,-1], v:[[1,-1,-1],[-1,-1,-1],[-1,1,-1], [1,-1,-1],[-1,1,-1],[1,1,-1]] },
-    // +X
     { n:[1,0,0],  v:[[1,-1,1],[1,-1,-1],[1,1,-1], [1,-1,1],[1,1,-1],[1,1,1]] },
-    // -X
     { n:[-1,0,0], v:[[-1,-1,-1],[-1,-1,1],[-1,1,1], [-1,-1,-1],[-1,1,1],[-1,1,-1]] },
-    // +Y
     { n:[0,1,0],  v:[[-1,1,1],[1,1,1],[1,1,-1], [-1,1,1],[1,1,-1],[-1,1,-1]] },
-    // -Y
     { n:[0,-1,0], v:[[-1,-1,-1],[1,-1,-1],[1,-1,1], [-1,-1,-1],[1,-1,1],[-1,-1,1]] },
   ];
   const out = new Float32Array(36 * 6);
@@ -228,20 +283,15 @@ function buildUnitCubeVerts(){
   for (let f = 0; f < faces.length; f++){
     const fc = faces[f];
     for (let i = 0; i < 6; i++){
-      out[k++] = fc.v[i][0];
-      out[k++] = fc.v[i][1];
-      out[k++] = fc.v[i][2];
-      out[k++] = fc.n[0];
-      out[k++] = fc.n[1];
-      out[k++] = fc.n[2];
+      out[k++]=fc.v[i][0]; out[k++]=fc.v[i][1]; out[k++]=fc.v[i][2];
+      out[k++]=fc.n[0];    out[k++]=fc.n[1];    out[k++]=fc.n[2];
     }
   }
   return out;
 }
 
-// Column-major 4x4 matrix math (WebGPU clip-space z in [0, 1] or WebGL2 z in [-1, 1])
-function mat4Perspective(fovRad, aspect, near, far, zeroToOne){
-  const f = 1.0 / Math.tan(fovRad * 0.5);
+function mat4Perspective(vFovRad, aspect, near, far, zeroToOne){
+  const f = 1.0 / Math.tan(vFovRad * 0.5);
   const m = new Float32Array(16);
   m[0] = f / aspect;
   m[5] = f;
@@ -260,11 +310,9 @@ function mat4LookAt(ex, ey, ez, tx, ty, tz){
   let zx = ex - tx, zy = ey - ty, zz = ez - tz;
   let zl = Math.hypot(zx, zy, zz) || 1;
   zx /= zl; zy /= zl; zz /= zl;
-  // right = cross(up(0,1,0), z)
   let xx = zz, xy = 0, xz = -zx;
   let xl = Math.hypot(xx, xy, xz) || 1;
   xx /= xl; xz /= xl;
-  // up = cross(z, x)
   const yx = zy * xz - zz * xy;
   const yy = zz * xx - zx * xz;
   const yz = zx * xy - zy * xx;
@@ -291,10 +339,6 @@ function mat4Mul(a, b){
   return out;
 }
 
-// Instance buffer layout: 12 floats per box (48 bytes)
-// [0..3]: pos.xyz, yaw
-// [4..7]: scale.xyz, pitch
-// [8..11]: color.rgb, matId (matId >= 20 -> unlit emissive!)
 const MAX_INSTANCES = 512;
 
 const WGSL_SHADER = `
@@ -330,14 +374,10 @@ fn vs_main(inp : VSIn) -> VSOut {
   let yaw = inp.iPosYaw.w;
   let cp = cos(pitch); let sp = sin(pitch);
   let cy = cos(yaw);   let sy = sin(yaw);
-
-  // Pitch around X, then Yaw around Y (matches SnapSim yaw convention)
   let p1 = vec3<f32>(s.x, s.y * cp - s.z * sp, s.y * sp + s.z * cp);
   let p2 = vec3<f32>(p1.x * cy + p1.z * sy, p1.y, -p1.x * sy + p1.z * cy);
-
   let n1 = vec3<f32>(inp.norm.x, inp.norm.y * cp - inp.norm.z * sp, inp.norm.y * sp + inp.norm.z * cp);
   let n2 = vec3<f32>(n1.x * cy + n1.z * sy, n1.y, -n1.x * sy + n1.z * cy);
-
   let wp = p2 + inp.iPosYaw.xyz;
   out.clipPos = u.viewProj * vec4<f32>(wp, 1.0);
   out.worldPos = wp;
@@ -349,67 +389,45 @@ fn vs_main(inp : VSIn) -> VSOut {
 
 @fragment
 fn fs_main(inp : VSOut) -> @location(0) vec4<f32> {
-  if (inp.matId >= 19.5) {
-    return vec4<f32>(inp.color, 1.0);
-  }
+  if (inp.matId >= 19.5) { return vec4<f32>(inp.color, 1.0); }
   let N = normalize(inp.worldNorm);
   let L = normalize(u.sunDir.xyz);
   let V = normalize(u.camPos.xyz - inp.worldPos);
   let H = normalize(L + V);
-
-  // Procedural crisp industrial surface detail
   var base = inp.color;
   let wp = inp.worldPos;
   let m = i32(inp.matId + 0.5);
   if (m == 1) {
-    // Desert tarmac + subtle tactical grid & sand grain
     let gx = abs(fract(wp.x * 0.25) - 0.5);
     let gz = abs(fract(wp.z * 0.25) - 0.5);
     let seam = smoothstep(0.47, 0.495, max(gx, gz));
     let grain = sin(wp.x * 3.7 + wp.z * 2.9) * cos(wp.z * 4.3 - wp.x * 2.1) * 0.04;
     base = base * (1.0 + grain - seam * 0.14);
   } else if (m == 2) {
-    // Poured concrete panels
     let py = abs(fract(wp.y * 0.65) - 0.5);
     let px = abs(fract((wp.x + wp.z) * 0.35) - 0.5);
     let line = smoothstep(0.46, 0.495, max(py, px));
     base = base * (1.0 - line * 0.16);
   } else if (m == 3 || m == 6) {
-    // Corrugated steel shipping container ribs
     let rib = sin((wp.x + wp.z) * 14.0) * 0.09;
     base = base * (1.0 + rib);
   } else if (m == 4) {
-    // Diagonal hazard stripe trim
     let stripe = fract((wp.x + wp.z + wp.y) * 1.4);
-    if (stripe > 0.5) {
-      base = vec3<f32>(0.10, 0.11, 0.12);
-    }
+    if (stripe > 0.5) { base = vec3<f32>(0.10, 0.11, 0.12); }
   } else if (m == 5) {
-    // Structural gunmetal steel paneling
     let g = abs(fract(wp.y * 1.2) - 0.5);
     base = base * (0.94 + smoothstep(0.42, 0.49, g) * 0.12);
   }
-
   let ndl = max(dot(N, L), 0.0);
   let hemi = N.y * 0.5 + 0.5;
-  let skyAmb = vec3<f32>(0.42, 0.52, 0.66);
-  let gndAmb = vec3<f32>(0.36, 0.28, 0.21);
-  let ambient = mix(gndAmb, skyAmb, hemi) * 0.58;
-  let sunCol = vec3<f32>(1.18, 1.07, 0.92);
-  let specPow = select(16.0, 48.0, m == 5 || m == 10);
-  let specStr = select(0.08, 0.32, m == 5 || m == 10);
-  let spec = pow(max(dot(N, H), 0.0), specPow) * specStr;
-
-  // Crisp subtle edge AO near ground
+  let ambient = mix(vec3<f32>(0.38, 0.31, 0.24), vec3<f32>(0.44, 0.52, 0.60), hemi) * 0.62;
+  let sunCol = vec3<f32>(1.16, 1.07, 0.92);
+  let spec = pow(max(dot(N, H), 0.0), select(16.0, 48.0, m == 5 || m == 10)) * select(0.08, 0.30, m == 5 || m == 10);
   let groundAO = clamp(0.76 + wp.y * 0.22, 0.76, 1.0);
   var col = (base * (ambient + sunCol * ndl) + vec3<f32>(spec)) * groundAO;
-
-  // Warm arid horizon distance fog
   let dist = length(u.camPos.xyz - wp);
   let fogT = clamp((dist - 16.0) / 56.0, 0.0, 0.72);
   col = mix(col, u.fogColor.rgb, fogT);
-
-  // ACES-inspired subtle filmic tone map
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   return vec4<f32>(col, 1.0);
 }
@@ -423,10 +441,7 @@ layout(location=2) in vec4 iPosYaw;
 layout(location=3) in vec4 iSclPit;
 layout(location=4) in vec4 iColMat;
 uniform mat4 uViewProj;
-out vec3 vWorldPos;
-out vec3 vWorldNorm;
-out vec3 vColor;
-out float vMatId;
+out vec3 vWorldPos; out vec3 vWorldNorm; out vec3 vColor; out float vMatId;
 void main(){
   vec3 s = aPos * iSclPit.xyz;
   float pitch = iSclPit.w; float yaw = iPosYaw.w;
@@ -438,64 +453,42 @@ void main(){
   vec3 n2 = vec3(n1.x*cy + n1.z*sy, n1.y, -n1.x*sy + n1.z*cy);
   vec3 wp = p2 + iPosYaw.xyz;
   gl_Position = uViewProj * vec4(wp, 1.0);
-  vWorldPos = wp;
-  vWorldNorm = normalize(n2);
-  vColor = iColMat.rgb;
-  vMatId = iColMat.w;
+  vWorldPos = wp; vWorldNorm = normalize(n2); vColor = iColMat.rgb; vMatId = iColMat.w;
 }
 `;
 
 const GL_FS = `#version 300 es
 precision highp float;
-in vec3 vWorldPos;
-in vec3 vWorldNorm;
-in vec3 vColor;
-in float vMatId;
-uniform vec3 uCamPos;
-uniform vec3 uSunDir;
-uniform vec3 uFogColor;
+in vec3 vWorldPos; in vec3 vWorldNorm; in vec3 vColor; in float vMatId;
+uniform vec3 uCamPos; uniform vec3 uSunDir; uniform vec3 uFogColor;
 out vec4 fragColor;
 void main(){
   if (vMatId >= 19.5){ fragColor = vec4(vColor, 1.0); return; }
-  vec3 N = normalize(vWorldNorm);
-  vec3 L = normalize(uSunDir);
-  vec3 V = normalize(uCamPos - vWorldPos);
-  vec3 H = normalize(L + V);
-  vec3 base = vColor;
-  vec3 wp = vWorldPos;
-  int m = int(vMatId + 0.5);
+  vec3 N = normalize(vWorldNorm); vec3 L = normalize(uSunDir);
+  vec3 V = normalize(uCamPos - vWorldPos); vec3 H = normalize(L + V);
+  vec3 base = vColor; vec3 wp = vWorldPos; int m = int(vMatId + 0.5);
   if (m == 1){
-    float gx = abs(fract(wp.x * 0.25) - 0.5);
-    float gz = abs(fract(wp.z * 0.25) - 0.5);
-    float seam = smoothstep(0.47, 0.495, max(gx, gz));
-    base *= (1.0 - seam * 0.14);
+    float gx = abs(fract(wp.x * 0.25) - 0.5); float gz = abs(fract(wp.z * 0.25) - 0.5);
+    base *= (1.0 - smoothstep(0.47, 0.495, max(gx, gz)) * 0.14);
   } else if (m == 2){
-    float py = abs(fract(wp.y * 0.65) - 0.5);
-    float px = abs(fract((wp.x + wp.z) * 0.35) - 0.5);
+    float py = abs(fract(wp.y * 0.65) - 0.5); float px = abs(fract((wp.x + wp.z) * 0.35) - 0.5);
     base *= (1.0 - smoothstep(0.46, 0.495, max(py, px)) * 0.16);
-  } else if (m == 3 || m == 6){
-    base *= (1.0 + sin((wp.x + wp.z) * 14.0) * 0.09);
-  } else if (m == 4){
-    if (fract((wp.x + wp.z + wp.y) * 1.4) > 0.5) base = vec3(0.10, 0.11, 0.12);
-  }
+  } else if (m == 3 || m == 6){ base *= (1.0 + sin((wp.x + wp.z) * 14.0) * 0.09); }
+  else if (m == 4){ if (fract((wp.x + wp.z + wp.y) * 1.4) > 0.5) base = vec3(0.10, 0.11, 0.12); }
   float ndl = max(dot(N, L), 0.0);
   float hemi = N.y * 0.5 + 0.5;
-  vec3 ambient = mix(vec3(0.36,0.28,0.21), vec3(0.42,0.52,0.66), hemi) * 0.58;
-  float spec = pow(max(dot(N, H), 0.0), (m==5||m==10)?48.0:16.0) * ((m==5||m==10)?0.32:0.08);
-  float groundAO = clamp(0.76 + wp.y * 0.22, 0.76, 1.0);
-  vec3 col = (base * (ambient + vec3(1.18,1.07,0.92)*ndl) + vec3(spec)) * groundAO;
-  float dist = length(uCamPos - wp);
-  float fogT = clamp((dist - 16.0) / 56.0, 0.0, 0.72);
-  col = mix(col, uFogColor, fogT);
+  vec3 ambient = mix(vec3(0.38,0.31,0.24), vec3(0.44,0.52,0.60), hemi) * 0.62;
+  float spec = pow(max(dot(N, H), 0.0), (m==5||m==10)?48.0:16.0) * ((m==5||m==10)?0.30:0.08);
+  vec3 col = (base * (ambient + vec3(1.16,1.07,0.92)*ndl) + vec3(spec)) * clamp(0.76 + wp.y*0.22, 0.76, 1.0);
+  col = mix(col, uFogColor, clamp((length(uCamPos - wp) - 16.0) / 56.0, 0.0, 0.72));
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   fragColor = vec4(col, 1.0);
 }
 `;
 
-// Clean-room Procedural Web Audio Synthesizer (zero copyrighted samples)
+// Clean-Room Procedural Web Audio (weapons, hitmarkers, MW2-style UI clicks, countdown beeps & medal riffs)
 function createSnapAudio(){
-  let ctx = null;
-  let noiseBuf = null;
+  let ctx = null, noiseBuf = null, masterVol = 1.0;
 
   function ensure(){
     if (!ctx){
@@ -511,43 +504,97 @@ function createSnapAudio(){
     return ctx;
   }
 
-  function playShot(weapId){
-    const c = ensure(); if (!c) return;
+  function setVolume(v){ masterVol = Math.max(0, Math.min(1, v)); }
+
+  function playUiHover(){
+    const c = ensure(); if (!c || masterVol <= 0.01) return;
     const t = c.currentTime;
-    // Punchy noise crack
-    const src = c.createBufferSource();
-    src.buffer = noiseBuf;
-    const flt = c.createBiquadFilter();
-    flt.type = 'bandpass';
-    flt.frequency.setValueAtTime(weapId === 1 ? 780 : (weapId === 2 ? 1450 : 1120), t);
+    const o = c.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(520, t);
+    o.frequency.exponentialRampToValueAtTime(240, t + 0.025);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.08 * masterVol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+    o.connect(g).connect(c.destination);
+    o.start(t); o.stop(t + 0.035);
+  }
+
+  function playUiSelect(){
+    const c = ensure(); if (!c || masterVol <= 0.01) return;
+    const t = c.currentTime;
+    const o = c.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(260, t);
+    o.frequency.exponentialRampToValueAtTime(95, t + 0.07);
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(900, t);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.16 * masterVol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    o.connect(f).connect(g).connect(c.destination);
+    o.start(t); o.stop(t + 0.09);
+  }
+
+  function playCountdownBeep(finalBeep){
+    const c = ensure(); if (!c || masterVol <= 0.01) return;
+    const t = c.currentTime;
+    const o = c.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(finalBeep ? 1046 : 660, t);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.14 * masterVol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + (finalBeep ? 0.22 : 0.09));
+    o.connect(g).connect(c.destination);
+    o.start(t); o.stop(t + 0.24);
+  }
+
+  function playMedalRiff(){
+    const c = ensure(); if (!c || masterVol <= 0.01) return;
+    const t = c.currentTime;
+    [220, 277.18, 329.63, 440].forEach((hz, i)=>{
+      const o = c.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(hz, t + i * 0.055);
+      const flt = c.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.setValueAtTime(1900, t + i * 0.055);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.085 * masterVol, t + i * 0.055);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.055 + 0.32);
+      o.connect(flt).connect(g).connect(c.destination);
+      o.start(t + i * 0.055); o.stop(t + i * 0.055 + 0.34);
+    });
+  }
+
+  function playShot(weapId){
+    const c = ensure(); if (!c || masterVol <= 0.01) return;
+    const t = c.currentTime;
+    const src = c.createBufferSource(); src.buffer = noiseBuf;
+    const flt = c.createBiquadFilter(); flt.type = 'bandpass';
+    flt.frequency.setValueAtTime(weapId === 1 ? 760 : (weapId === 2 ? 1400 : 1120), t);
     flt.Q.setValueAtTime(weapId === 1 ? 0.65 : 0.9, t);
     const g = c.createGain();
     const dur = weapId === 1 ? 0.28 : (weapId === 2 ? 0.095 : 0.125);
-    g.gain.setValueAtTime(weapId === 1 ? 0.44 : 0.26, t);
+    g.gain.setValueAtTime((weapId === 1 ? 0.44 : 0.26) * masterVol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(flt).connect(g).connect(c.destination);
     src.start(t); src.stop(t + dur + 0.02);
 
-    // Low-end mechanical thump
     const osc = c.createOscillator();
     osc.type = weapId === 1 ? 'sawtooth' : 'triangle';
-    osc.frequency.setValueAtTime(weapId === 1 ? 155 : (weapId === 2 ? 210 : 180), t);
+    osc.frequency.setValueAtTime(weapId === 1 ? 150 : (weapId === 2 ? 210 : 180), t);
     osc.frequency.exponentialRampToValueAtTime(34, t + (weapId === 1 ? 0.16 : 0.07));
     const og = c.createGain();
-    og.gain.setValueAtTime(weapId === 1 ? 0.40 : 0.24, t);
+    og.gain.setValueAtTime((weapId === 1 ? 0.40 : 0.24) * masterVol, t);
     og.gain.exponentialRampToValueAtTime(0.001, t + (weapId === 1 ? 0.18 : 0.08));
     osc.connect(og).connect(c.destination);
     osc.start(t); osc.stop(t + 0.2);
 
-    // Sniper bolt metallic click after shot
     if (weapId === 1){
-      const b = c.createOscillator();
-      b.type = 'square';
+      const b = c.createOscillator(); b.type = 'square';
       b.frequency.setValueAtTime(620, t + 0.34);
       b.frequency.exponentialRampToValueAtTime(290, t + 0.45);
       const bg = c.createGain();
       bg.gain.setValueAtTime(0.0001, t);
-      bg.gain.setValueAtTime(0.06, t + 0.34);
+      bg.gain.setValueAtTime(0.06 * masterVol, t + 0.34);
       bg.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
       b.connect(bg).connect(c.destination);
       b.start(t + 0.33); b.stop(t + 0.5);
@@ -555,29 +602,22 @@ function createSnapAudio(){
   }
 
   function playHitmarker(kind){
-    const c = ensure(); if (!c) return;
+    const c = ensure(); if (!c || masterVol <= 0.01) return;
     const t = c.currentTime;
-    // Crisp iconic short transient tick
-    const src = c.createBufferSource();
-    src.buffer = noiseBuf;
-    const hp = c.createBiquadFilter();
-    hp.type = 'bandpass';
-    hp.frequency.setValueAtTime(kind >= 2 ? 4200 : 3200, t);
-    hp.Q.setValueAtTime(2.6, t);
+    const src = c.createBufferSource(); src.buffer = noiseBuf;
+    const hp = c.createBiquadFilter(); hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(kind >= 2 ? 4200 : 3200, t); hp.Q.setValueAtTime(2.6, t);
     const g = c.createGain();
-    g.gain.setValueAtTime(0.36, t);
+    g.gain.setValueAtTime(0.38 * masterVol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.042);
     src.connect(hp).connect(g).connect(c.destination);
     src.start(t); src.stop(t + 0.05);
 
     if (kind === 2 || kind === 4){
-      // Headshot metallic dink!
-      const o = c.createOscillator();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(2150, t);
-      o.frequency.exponentialRampToValueAtTime(1480, t + 0.085);
+      const o = c.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(2200, t); o.frequency.exponentialRampToValueAtTime(1500, t + 0.085);
       const og = c.createGain();
-      og.gain.setValueAtTime(0.18, t);
+      og.gain.setValueAtTime(0.20 * masterVol, t);
       og.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
       o.connect(og).connect(c.destination);
       o.start(t); o.stop(t + 0.1);
@@ -585,15 +625,14 @@ function createSnapAudio(){
   }
 
   function playReload(){
-    const c = ensure(); if (!c) return;
+    const c = ensure(); if (!c || masterVol <= 0.01) return;
     const t = c.currentTime;
-    [0.05, 0.55, 1.05].forEach((off, idx)=>{
-      const o = c.createOscillator();
-      o.type = 'triangle';
+    [0.05, 0.45, 0.85].forEach((off, idx)=>{
+      const o = c.createOscillator(); o.type = 'triangle';
       o.frequency.setValueAtTime(idx === 2 ? 540 : 340, t + off);
       o.frequency.exponentialRampToValueAtTime(140, t + off + 0.06);
       const g = c.createGain();
-      g.gain.setValueAtTime(0.10, t + off);
+      g.gain.setValueAtTime(0.10 * masterVol, t + off);
       g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.07);
       o.connect(g).connect(c.destination);
       o.start(t + off); o.stop(t + off + 0.08);
@@ -601,62 +640,55 @@ function createSnapAudio(){
   }
 
   function playHurt(){
-    const c = ensure(); if (!c) return;
+    const c = ensure(); if (!c || masterVol <= 0.01) return;
     const t = c.currentTime;
-    const o = c.createOscillator();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(115, t);
-    o.frequency.exponentialRampToValueAtTime(42, t + 0.14);
+    const o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(115, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.14);
     const g = c.createGain();
-    g.gain.setValueAtTime(0.28, t);
+    g.gain.setValueAtTime(0.28 * masterVol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
     o.connect(g).connect(c.destination);
     o.start(t); o.stop(t + 0.17);
   }
 
   function playStep(){
-    const c = ensure(); if (!c) return;
+    const c = ensure(); if (!c || masterVol <= 0.01) return;
     const t = c.currentTime;
-    const src = c.createBufferSource();
-    src.buffer = noiseBuf;
-    const lp = c.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(420, t);
+    const src = c.createBufferSource(); src.buffer = noiseBuf;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(420, t);
     const g = c.createGain();
-    g.gain.setValueAtTime(0.055, t);
+    g.gain.setValueAtTime(0.05 * masterVol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
     src.connect(lp).connect(g).connect(c.destination);
     src.start(t); src.stop(t + 0.065);
   }
 
   function playStreak(kind){
-    const c = ensure(); if (!c) return;
+    const c = ensure(); if (!c || masterVol <= 0.01) return;
     const t = c.currentTime;
     const notes = kind === 4 ? [523, 659, 784, 1046] : [440, 554, 659];
     notes.forEach((hz, i)=>{
-      const o = c.createOscillator();
-      o.type = 'triangle';
+      const o = c.createOscillator(); o.type = 'triangle';
       o.frequency.setValueAtTime(hz, t + i * 0.075);
       const g = c.createGain();
-      g.gain.setValueAtTime(0.12, t + i * 0.075);
+      g.gain.setValueAtTime(0.12 * masterVol, t + i * 0.075);
       g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.075 + 0.22);
       o.connect(g).connect(c.destination);
       o.start(t + i * 0.075); o.stop(t + i * 0.075 + 0.24);
     });
   }
 
-  return { ensure, playShot, playHitmarker, playReload, playHurt, playStep, playStreak };
+  return { ensure, setVolume, playUiHover, playUiSelect, playCountdownBeep, playMedalRiff, playShot, playHitmarker, playReload, playHurt, playStep, playStreak };
 }
 
-// Material palette for YARD-09 clean-room industrial desert arena
 function matColor(m){
   switch (m){
-    case 1: return [0.54, 0.47, 0.37]; // Arid concrete/sand tarmac
-    case 2: return [0.64, 0.62, 0.58]; // Poured weathered concrete
-    case 3: return [0.66, 0.28, 0.16]; // Rust-orange shipping container
-    case 4: return [0.85, 0.66, 0.16]; // Hazard yellow-ochre trim
+    case 1: return [0.58, 0.52, 0.42]; // Warm arid desert rock/asphalt
+    case 2: return [0.66, 0.64, 0.60]; // Weathered poured concrete
+    case 3: return [0.65, 0.29, 0.17]; // Rust shipping container
+    case 4: return [0.85, 0.66, 0.16]; // Hazard yellow trim
     case 5: return [0.22, 0.26, 0.30]; // Structural gunmetal steel
-    case 6: return [0.30, 0.37, 0.27]; // Tactical olive container/crates
+    case 6: return [0.31, 0.38, 0.28]; // Tactical olive container/crates
     default: return [0.55, 0.55, 0.55];
   }
 }
@@ -665,6 +697,8 @@ window.__tw_ext.SnapEngine = function(el, io){
   const canvas = el.querySelector('[data-snap-canvas]');
   const radarCanvas = el.querySelector('[data-snap-radar]');
   const radarCtx = radarCanvas ? radarCanvas.getContext('2d') : null;
+  const q = (sel)=> el.querySelector(sel);
+  const qa = (sel)=> el.querySelectorAll(sel);
 
   const brushes = [];
   const bots = Array.from({length: 6}, ()=>({
@@ -675,15 +709,15 @@ window.__tw_ext.SnapEngine = function(el, io){
   }));
 
   const frameState = {
-    mode:0, px:0, py:0, pz:18, yaw:0, pitch:0, eyeH:1.62,
-    weapon:0, ads:0, recoilP:0, recoilK:0, bob:0, sprinting:0, muzzle:0,
-    hp:100, hurt:0, hurtDir:0, respawnT:0
+    mode:0, px:0, py:0, pz:18, yaw:0, pitch:0, eyeH:1.524,
+    weapon:0, ads:0, recoilP:0, recoilK:0, bob:0, sprinting:0, stance:0, muzzle:0,
+    hp:100, hurt:0, hurtDir:0, respawnT:0, matchT:600
   };
   const hudState = {
-    mag:30, res:120, reloadFrac:0, hitT:0, hitKind:0,
+    mag:30, magCap:30, res:60, reloadFrac:0, hitT:0, hitKind:0,
     kills:0, deaths:0, score:0, streak:0, bestStreak:0,
     uavReady:0, uavT:0, strikeReady:0,
-    evShot:0, evHit:0, evReload:0, evHurt:0, evStreak:0, evKillBot:-1, evDied:0, evStep:0
+    evShot:0, evHit:0, evReload:0, evHurt:0, evStreak:0, evKillBot:-1, evDied:0, evStep:0, evMedal:0
   };
 
   let wasmEx = null;
@@ -692,51 +726,51 @@ window.__tw_ext.SnapEngine = function(el, io){
   let rafId = 0;
   let lastTs = 0;
 
-  // Settings & player preferences
-  const prefs = {
-    fov: 82,
-    mouseSens: 0.0022,
-    padSens: 3.1,
-    aimAssist: 0.08,
-    selectedWeapon: 0,
-    callsign: 'OPERATOR-09',
+  // Strictly MW2 Xbox 360 Default Options (NO non-MW2 options!)
+  const mw2Opts = {
+    sensitivity: 2,         // MW2 Xbox 360 default: 2 (Medium) out of 1..10
+    buttonLayout: 'DEFAULT', // DEFAULT | TACTICAL
+    lookInversion: false,   // DISABLED (default)
+    vibration: true,        // ENABLED (default)
+    volume: 10,             // 10 (default)
   };
+
+  // Custom Class 1 (defaults to classic MW2 quickscope/assault setup)
+  const loadout = {
+    weapon: 0, // 0=M4-09, 1=INT-338, 2=UMP-45
+    perk1: 0,  // 0=Sleight of Hand Pro, 1=Marathon
+    perk2: 0,  // 0=Stopping Power, 1=Lightweight
+    perk3: 0,  // 0=Steady Aim, 1=Ninja
+  };
+
+  // Authentic Xbox 360 Screen State Machine:
+  // 'TITLE' | 'MAIN' | 'LOBBY' | 'CLASS' | 'OPTIONS' | 'CHOOSE_CLASS' | 'PLAYING' | 'VICTORY'
+  let uiScreen = 'TITLE';
+  let prevUiBeforeSub = 'MAIN';
+  let lobbyCountdown = 10.0;
+  let lobbyLastSec = 10;
+  let voteCast = false;
 
   // Input state
   const keys = Object.create(null);
-  let mouseFire = false;
-  let mouseAds = false;
-  let pendingMouseDx = 0;
-  let pendingMouseDy = 0;
-  let pendingWeapon = -1;
-  let pendingStreak = 0;
+  let curStance = 0; // 0=Stand, 1=Crouch, 2=Prone
+  let bHoldTime = 0;
+  let bHeldPrev = false;
+  let mouseFire = false, mouseAds = false;
+  let pendingMouseDx = 0, pendingMouseDy = 0;
+  let pendingWeapon = -1, pendingStreak = 0;
   let pointerLocked = false;
-  let gamepadConnected = false;
-  let gamepadName = '';
-  let prevPadY = false;
-  let prevPadStart = false;
-  let prevPadA = false;
-  let prevPadDpadR = false;
-  let prevPadDpadU = false;
+  let gamepadConnected = false, gamepadName = '';
+  let prevPadA = false, prevPadB = false, prevPadY = false, prevPadStart = false;
+  let prevPadDpadR = false, prevPadDpadU = false;
   let showScoreboard = false;
 
-  // Renderer state (WebGPU primary + automatic WebGL2 fallback)
+  // Renderer state
   let gpuBackend = 'INIT';
-  let gpuDevice = null;
-  let gpuCtx = null;
-  let gpuFormat = 'bgra8unorm';
-  let gpuPipeline = null;
-  let gpuUniformBuf = null;
-  let gpuBindGroup = null;
-  let gpuVtxBuf = null;
-  let gpuInstBuf = null;
-  let gpuDepthTex = null;
+  let gpuDevice = null, gpuCtx = null, gpuPipeline = null, gpuUniformBuf = null;
+  let gpuBindGroup = null, gpuVtxBuf = null, gpuInstBuf = null, gpuDepthTex = null;
   let gpuDepthW = 0, gpuDepthH = 0;
-
-  let gl = null;
-  let glProg = null;
-  let glVao = null;
-  let glInstBuf = null;
+  let gl = null, glProg = null, glVao = null, glInstBuf = null;
   let glLocVP = null, glLocCam = null, glLocSun = null, glLocFog = null;
 
   const instData = new Float32Array(MAX_INSTANCES * 12);
@@ -745,9 +779,9 @@ window.__tw_ext.SnapEngine = function(el, io){
   function pushInst(x, y, z, yaw, sx, sy, sz, pitch, r, g, b, mat){
     if (instCount >= MAX_INSTANCES) return;
     let o = instCount * 12;
-    instData[o++] = x; instData[o++] = y; instData[o++] = z; instData[o++] = yaw;
-    instData[o++] = sx; instData[o++] = sy; instData[o++] = sz; instData[o++] = pitch;
-    instData[o++] = r; instData[o++] = g; instData[o++] = b; instData[o++] = mat;
+    instData[o++]=x; instData[o++]=y; instData[o++]=z; instData[o++]=yaw;
+    instData[o++]=sx; instData[o++]=sy; instData[o++]=sz; instData[o++]=pitch;
+    instData[o++]=r; instData[o++]=g; instData[o++]=b; instData[o++]=mat;
     instCount++;
   }
 
@@ -755,37 +789,34 @@ window.__tw_ext.SnapEngine = function(el, io){
     const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
     const len = Math.hypot(dx, dy, dz);
     if (len < 0.02) return;
-    const mx = (x0 + x1) * 0.5, my = (y0 + y1) * 0.5, mz = (z0 + z1) * 0.5;
-    const yaw = Math.atan2(dx, dz);
-    const horiz = Math.hypot(dx, dz);
-    const pitch = -Math.atan2(dy, horiz);
-    pushInst(mx, my, mz, yaw, thick, thick, len * 0.5, pitch, r, g, b, 20.0);
+    pushInst(
+      (x0+x1)*0.5, (y0+y1)*0.5, (z0+z1)*0.5,
+      Math.atan2(dx, dz),
+      thick, thick, len * 0.5,
+      -Math.atan2(dy, Math.hypot(dx, dz)),
+      r, g, b, 20.0
+    );
   }
 
-  // Transform a local weapon-space point into world coordinates attached to the camera
   function pushWeaponPart(camX, camY, camZ, yaw, pitch, lx, ly, lz, sx, sy, sz, r, g, b, mat){
-    // Camera right, up, forward vectors
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const cy = Math.cos(yaw),   syw = Math.sin(yaw);
     const fx = syw * cp, fy = sp, fz = -cy * cp;
     const rx = cy, ry = 0, rz = syw;
-    // up = cross(right, forward)? Check: cross((1,0,0), (0,0,-1)) = (0,1,0)!
     const ux = ry * fz - rz * fy;
     const uy = rz * fx - rx * fz;
     const uz = rx * fy - ry * fx;
-
-    const wx = camX + rx * lx + ux * ly + fx * lz;
-    const wy = camY + ry * lx + uy * ly + fy * lz;
-    const wz = camZ + rz * lx + uz * ly + fz * lz;
-    // Notice our vertex shader rotates (x,y,z) by pitch around X then yaw around Y,
-    // where forward is -Z! So passing (-yaw, pitch) aligns local -Z with camera forward!
-    pushInst(wx, wy, wz, -yaw, sx, sy, sz, pitch, r, g, b, mat);
+    pushInst(
+      camX + rx*lx + ux*ly + fx*lz,
+      camY + ry*lx + uy*ly + fy*lz,
+      camZ + rz*lx + uz*ly + fz*lz,
+      -yaw, sx, sy, sz, pitch, r, g, b, mat
+    );
   }
 
   async function initRenderer(){
     if (!canvas) return;
     const cubeVerts = buildUnitCubeVerts();
-    // Try WebGPU first
     if (navigator.gpu){
       try {
         const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
@@ -799,33 +830,20 @@ window.__tw_ext.SnapEngine = function(el, io){
             const pipeline = device.createRenderPipeline({
               layout: 'auto',
               vertex: {
-                module,
-                entryPoint: 'vs_main',
+                module, entryPoint: 'vs_main',
                 buffers: [
-                  {
-                    arrayStride: 24,
-                    stepMode: 'vertex',
-                    attributes: [
-                      { shaderLocation: 0, offset: 0, format: 'float32x3' },
-                      { shaderLocation: 1, offset: 12, format: 'float32x3' },
-                    ],
-                  },
-                  {
-                    arrayStride: 48,
-                    stepMode: 'instance',
-                    attributes: [
-                      { shaderLocation: 2, offset: 0, format: 'float32x4' },
-                      { shaderLocation: 3, offset: 16, format: 'float32x4' },
-                      { shaderLocation: 4, offset: 32, format: 'float32x4' },
-                    ],
-                  },
+                  { arrayStride: 24, stepMode: 'vertex', attributes: [
+                    { shaderLocation: 0, offset: 0, format: 'float32x3' },
+                    { shaderLocation: 1, offset: 12, format: 'float32x3' },
+                  ]},
+                  { arrayStride: 48, stepMode: 'instance', attributes: [
+                    { shaderLocation: 2, offset: 0, format: 'float32x4' },
+                    { shaderLocation: 3, offset: 16, format: 'float32x4' },
+                    { shaderLocation: 4, offset: 32, format: 'float32x4' },
+                  ]},
                 ],
               },
-              fragment: {
-                module,
-                entryPoint: 'fs_main',
-                targets: [{ format }],
-              },
+              fragment: { module, entryPoint: 'fs_main', targets: [{ format }] },
               primitive: { topology: 'triangle-list', cullMode: 'back' },
               depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
             });
@@ -837,27 +855,22 @@ window.__tw_ext.SnapEngine = function(el, io){
               layout: pipeline.getBindGroupLayout(0),
               entries: [{ binding: 0, resource: { buffer: uBuf } }],
             });
-
-            gpuDevice = device; gpuCtx = ctx; gpuFormat = format;
-            gpuPipeline = pipeline; gpuUniformBuf = uBuf; gpuVtxBuf = vBuf; gpuInstBuf = iBuf; gpuBindGroup = bg;
+            gpuDevice = device; gpuCtx = ctx; gpuPipeline = pipeline;
+            gpuUniformBuf = uBuf; gpuVtxBuf = vBuf; gpuInstBuf = iBuf; gpuBindGroup = bg;
             gpuBackend = 'WebGPU';
-            updateBackendBadge();
+            const b = q('[data-snap-backend]'); if (b) b.textContent = 'WebGPU • WasmGC';
             return;
           }
         }
       } catch (err) {
-        console.warn('[SnapWebGPU] WebGPU unavailable, falling back to WebGL2:', err);
+        console.warn('[SnapWebGPU] Falling back to WebGL2:', err);
       }
     }
 
-    // Automatic WebGL2 fallback (identical shader & instancing)
     gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
-    if (!gl){ gpuBackend = 'NO-GPU'; updateBackendBadge(); return; }
-
+    if (!gl){ gpuBackend = 'NO-GPU'; return; }
     function compile(type, src){
-      const sh = gl.createShader(type);
-      gl.shaderSource(sh, src);
-      gl.compileShader(sh);
+      const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
       if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
       return sh;
     }
@@ -869,28 +882,20 @@ window.__tw_ext.SnapEngine = function(el, io){
     glLocCam = gl.getUniformLocation(glProg, 'uCamPos');
     glLocSun = gl.getUniformLocation(glProg, 'uSunDir');
     glLocFog = gl.getUniformLocation(glProg, 'uFogColor');
-
-    glVao = gl.createVertexArray();
-    gl.bindVertexArray(glVao);
-
-    const vbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    glVao = gl.createVertexArray(); gl.bindVertexArray(glVao);
+    const vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, cubeVerts, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
-
-    glInstBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, glInstBuf);
+    glInstBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, glInstBuf);
     gl.bufferData(gl.ARRAY_BUFFER, instData.byteLength, gl.DYNAMIC_DRAW);
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 48, 0);  gl.vertexAttribDivisor(2, 1);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 48, 16); gl.vertexAttribDivisor(3, 1);
     gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 48, 32); gl.vertexAttribDivisor(4, 1);
-
     gl.bindVertexArray(null);
-    gl.enable(gl.DEPTH_TEST);
-    gl.enable(gl.CULL_FACE);
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
     gpuBackend = 'WebGL2';
-    updateBackendBadge();
+    const b = q('[data-snap-backend]'); if (b) b.textContent = 'WebGL2 • WasmGC';
   }
 
   function resizeCanvas(){
@@ -898,117 +903,81 @@ window.__tw_ext.SnapEngine = function(el, io){
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(320, Math.floor(canvas.clientWidth * dpr));
     const h = Math.max(200, Math.floor(canvas.clientHeight * dpr));
-    if (canvas.width !== w || canvas.height !== h){
-      canvas.width = w;
-      canvas.height = h;
-    }
+    if (canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
     if (gpuDevice && (gpuDepthW !== w || gpuDepthH !== h)){
       if (gpuDepthTex) gpuDepthTex.destroy();
-      gpuDepthTex = gpuDevice.createTexture({
-        size: [w, h],
-        format: 'depth24plus',
-        usage: GPUTextureUsage.RENDER_ATTACHMENT,
-      });
+      gpuDepthTex = gpuDevice.createTexture({ size: [w, h], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT });
       gpuDepthW = w; gpuDepthH = h;
     }
   }
 
   function buildSceneInstances(){
     instCount = 0;
-
-    // 1. All YARD-09 arena brushes pushed from Julia WasmGC
     for (let i = 0; i < brushes.length; i++){
       const b = brushes[i];
       const c = matColor(b.mat);
       pushInst(b.cx, b.cy, b.cz, 0, b.hx, b.hy, b.hz, 0, c[0], c[1], c[2], b.mat);
     }
-
-    // 2. Articulated 3D bots
     for (let i = 0; i < bots.length; i++){
       const bt = bots[i];
       if (!bt.alive) continue;
       const swing = Math.sin(bt.anim) * 0.24;
       const cy = Math.cos(bt.yaw), sy = Math.sin(bt.yaw);
-      const rx = cy, rz = sy;
-      const fx = sy, fz = -cy;
+      const rx = cy, rz = sy, fx = sy, fz = -cy;
       const hitF = bt.flash > 0 ? 1.0 : 0.0;
-      const torsoR = hitF ? 1.0 : 0.72, torsoG = hitF ? 0.92 : 0.19, torsoB = hitF ? 0.85 : 0.17;
-      const gearR  = hitF ? 1.0 : 0.16, gearG  = hitF ? 0.92 : 0.18, gearB  = hitF ? 0.85 : 0.20;
+      const tR = hitF ? 1.0 : 0.58, tG = hitF ? 0.92 : 0.22, tB = hitF ? 0.85 : 0.18;
+      const gR = hitF ? 1.0 : 0.18, gG = hitF ? 0.92 : 0.20, gB = hitF ? 0.85 : 0.21;
       const mat = hitF ? 20.0 : 5.0;
-
-      // Legs (animated stride)
-      pushInst(bt.x - rx*0.14 + fx*swing, bt.y + 0.36, bt.z - rz*0.14 + fz*swing, -bt.yaw, 0.11, 0.36, 0.12, 0, gearR, gearG, gearB, mat);
-      pushInst(bt.x + rx*0.14 - fx*swing, bt.y + 0.36, bt.z + rz*0.14 - fz*swing, -bt.yaw, 0.11, 0.36, 0.12, 0, gearR, gearG, gearB, mat);
-      // Armored chest rig + torso
-      pushInst(bt.x, bt.y + 1.02, bt.z, -bt.yaw, 0.27, 0.34, 0.17, 0, torsoR, torsoG, torsoB, mat);
-      // Shoulder pads / arms
-      pushInst(bt.x - rx*0.34, bt.y + 1.04, bt.z - rz*0.34, -bt.yaw, 0.09, 0.28, 0.10, 0, gearR, gearG, gearB, mat);
-      pushInst(bt.x + rx*0.34, bt.y + 1.04, bt.z + rz*0.34, -bt.yaw, 0.09, 0.28, 0.10, 0, gearR, gearG, gearB, mat);
-      // Tactical helmet
-      pushInst(bt.x, bt.y + 1.58, bt.z, -bt.yaw, 0.19, 0.20, 0.20, 0, hitF ? 1.0 : 0.22, hitF ? 0.95 : 0.24, hitF ? 0.9 : 0.26, mat);
-      // Glowing hostile visor strip (high readability at range!)
-      pushInst(bt.x + fx*0.19, bt.y + 1.59, bt.z + fz*0.19, -bt.yaw, 0.14, 0.05, 0.04, 0, 1.0, 0.28, 0.16, 20.0);
-      // Bot rifle
-      pushInst(bt.x + rx*0.26 + fx*0.32, bt.y + 1.12, bt.z + rz*0.26 + fz*0.32, -bt.yaw, 0.05, 0.06, 0.38, 0, 0.12, 0.13, 0.15, 5.0);
+      pushInst(bt.x - rx*0.14 + fx*swing, bt.y + 0.36, bt.z - rz*0.14 + fz*swing, -bt.yaw, 0.11, 0.36, 0.12, 0, gR, gG, gB, mat);
+      pushInst(bt.x + rx*0.14 - fx*swing, bt.y + 0.36, bt.z + rz*0.14 - fz*swing, -bt.yaw, 0.11, 0.36, 0.12, 0, gR, gG, gB, mat);
+      pushInst(bt.x, bt.y + 1.00, bt.z, -bt.yaw, 0.27, 0.34, 0.17, 0, tR, tG, tB, mat);
+      pushInst(bt.x - rx*0.34, bt.y + 1.02, bt.z - rz*0.34, -bt.yaw, 0.09, 0.28, 0.10, 0, gR, gG, gB, mat);
+      pushInst(bt.x + rx*0.34, bt.y + 1.02, bt.z + rz*0.34, -bt.yaw, 0.09, 0.28, 0.10, 0, gR, gG, gB, mat);
+      pushInst(bt.x, bt.y + 1.54, bt.z, -bt.yaw, 0.19, 0.20, 0.20, 0, hitF?1:0.22, hitF?0.95:0.24, hitF?0.9:0.25, mat);
+      pushInst(bt.x + fx*0.19, bt.y + 1.55, bt.z + fz*0.19, -bt.yaw, 0.14, 0.05, 0.04, 0, 1.0, 0.28, 0.16, 20.0);
+      pushInst(bt.x + rx*0.26 + fx*0.32, bt.y + 1.10, bt.z + rz*0.26 + fz*0.32, -bt.yaw, 0.05, 0.06, 0.38, 0, 0.12, 0.13, 0.15, 5.0);
     }
-
-    // 3. 3D Bullet Tracers & Orbital Precision Strike Beams
     for (let i = 0; i < tracers.length; i++){
       const tr = tracers[i];
       if (tr.ttl <= 0 || tr.kind <= 0) continue;
-      if (tr.kind === 1){
-        pushSegment(tr.x0, tr.y0, tr.z0, tr.x1, tr.y1, tr.z1, 0.018, 1.0, 0.88, 0.45);
-      } else if (tr.kind === 2){
-        pushSegment(tr.x0, tr.y0, tr.z0, tr.x1, tr.y1, tr.z1, 0.022, 1.0, 0.26, 0.18);
-      } else if (tr.kind === 3){
-        pushSegment(tr.x0, tr.y0, tr.z0, tr.x1, tr.y1, tr.z1, 0.22, 0.35, 0.85, 1.0);
-      }
+      if (tr.kind === 1) pushSegment(tr.x0, tr.y0, tr.z0, tr.x1, tr.y1, tr.z1, 0.018, 1.0, 0.88, 0.45);
+      else if (tr.kind === 2) pushSegment(tr.x0, tr.y0, tr.z0, tr.x1, tr.y1, tr.z1, 0.022, 1.0, 0.26, 0.18);
+      else if (tr.kind === 3) pushSegment(tr.x0, tr.y0, tr.z0, tr.x1, tr.y1, tr.z1, 0.22, 0.35, 0.85, 1.0);
     }
 
-    // 4. First-person 3D Weapon Viewmodel (hidden during full sniper scope overlay)
     const hideForScope = (frameState.weapon === 1 && frameState.ads > 0.82);
     if (frameState.mode === 1 && frameState.respawnT <= 0 && !hideForScope){
       const ads = frameState.ads;
-      const effPitch = Math.max(-1.48, Math.min(1.48, frameState.pitch + frameState.recoilP * 0.6));
+      const effPitch = Math.max(-1.483, Math.min(1.483, frameState.pitch + frameState.recoilP * 0.6));
       const camX = frameState.px;
       const camY = frameState.py + frameState.eyeH + Math.sin(frameState.bob * 2.0) * 0.022 * (1.0 - ads * 0.8);
       const camZ = frameState.pz;
-
       const bobX = Math.cos(frameState.bob) * 0.016 * (1.0 - ads * 0.85);
       const bobY = Math.abs(Math.sin(frameState.bob)) * -0.014 * (1.0 - ads * 0.85);
       const sprintDrop = frameState.sprinting ? -0.065 : 0.0;
       const kickZ = -frameState.recoilK * 0.055;
-
       const ox = (0.21 * (1.0 - ads)) + bobX;
       const oy = (-0.19 * (1.0 - ads) + (-0.095) * ads) + bobY + sprintDrop;
       const oz = (0.44 * (1.0 - ads) + 0.34 * ads) + kickZ;
-
       const w = frameState.weapon;
       if (w === 0){
-        // M4-09 Carbine (receiver, quad rail, barrel, mag, holographic red-dot sight)
-        pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy, oz, 0.036, 0.044, 0.19, 0.16, 0.18, 0.20, 10.0);
+        pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy, oz, 0.036, 0.044, 0.19, 0.17, 0.18, 0.20, 10.0);
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy + 0.008, oz + 0.25, 0.020, 0.020, 0.16, 0.10, 0.11, 0.12, 10.0);
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy - 0.085, oz + 0.04, 0.022, 0.065, 0.032, 0.22, 0.21, 0.19, 5.0);
-        // Holographic sight housing + glowing reticle dot
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy + 0.064, oz - 0.03, 0.034, 0.012, 0.045, 0.12, 0.13, 0.14, 10.0);
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox - 0.028, oy + 0.092, oz - 0.03, 0.006, 0.024, 0.040, 0.12, 0.13, 0.14, 10.0);
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox + 0.028, oy + 0.092, oz - 0.03, 0.006, 0.024, 0.040, 0.12, 0.13, 0.14, 10.0);
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy + 0.092, oz - 0.03, 0.0045, 0.0045, 0.0045, 1.0, 0.18, 0.12, 20.0);
       } else if (w === 1){
-        // INT-338 Bolt Sniper (desert tan chassis, heavy long fluted barrel, scope)
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy, oz + 0.04, 0.038, 0.045, 0.24, 0.48, 0.43, 0.34, 5.0);
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy + 0.012, oz + 0.40, 0.018, 0.018, 0.26, 0.11, 0.12, 0.13, 10.0);
-        // Scope tube
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy + 0.078, oz + 0.04, 0.026, 0.026, 0.16, 0.10, 0.11, 0.12, 10.0);
       } else {
-        // UMP-45 Compact SMG (blocky polymer receiver, long stick mag, amber reflex)
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy, oz - 0.02, 0.038, 0.048, 0.16, 0.19, 0.20, 0.22, 10.0);
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy + 0.004, oz + 0.18, 0.022, 0.022, 0.08, 0.10, 0.11, 0.12, 10.0);
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy - 0.10, oz + 0.03, 0.018, 0.085, 0.024, 0.13, 0.14, 0.15, 5.0);
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy + 0.075, oz - 0.04, 0.005, 0.005, 0.005, 0.25, 0.95, 0.55, 20.0);
       }
-
-      // Muzzle flash burst
       if (frameState.muzzle > 0){
         const mz = w === 1 ? oz + 0.66 : (w === 2 ? oz + 0.29 : oz + 0.43);
         pushWeaponPart(camX, camY, camZ, frameState.yaw, effPitch, ox, oy + 0.01, mz, 0.055, 0.055, 0.055, 1.0, 0.85, 0.38, 20.0);
@@ -1022,64 +991,44 @@ window.__tw_ext.SnapEngine = function(el, io){
     const w = canvas.width, h = canvas.height;
     const aspect = w / Math.max(1, h);
 
+    // Literal IW4 cg_fov = 65 (4:3 Hor+ -> 50.534 deg vertical FOV)
     const ads = frameState.ads;
-    const baseFov = prefs.fov;
-    const targetFov = frameState.weapon === 1 ? 24 : (frameState.weapon === 2 ? 66 : 58);
-    const fovDeg = baseFov + (targetFov - baseFov) * ads;
-    const fovRad = fovDeg * Math.PI / 180;
+    const targetVFov = frameState.weapon === 1 ? IW4_VFOV_SCOPE : (frameState.weapon === 2 ? IW4_VFOV_ADS_SMG : IW4_VFOV_ADS_AR);
+    const vFovDeg = IW4_VFOV_DEFAULT + (targetVFov - IW4_VFOV_DEFAULT) * ads;
+    const vFovRad = vFovDeg * Math.PI / 180;
 
-    const effPitch = Math.max(-1.48, Math.min(1.48, frameState.pitch + frameState.recoilP));
+    const effPitch = Math.max(-1.483, Math.min(1.483, frameState.pitch + frameState.recoilP));
     const camX = frameState.px;
-    const camY = frameState.py + frameState.eyeH + (frameState.mode === 1 ? Math.sin(frameState.bob * 2.0) * 0.024 * (1.0 - ads * 0.8) : 0);
+    const camY = frameState.py + frameState.eyeH + (frameState.mode === 1 ? Math.sin(frameState.bob * 2.0) * 0.022 * (1.0 - ads * 0.8) : 0);
     const camZ = frameState.pz;
-
     const cp = Math.cos(effPitch), sp = Math.sin(effPitch);
-    const dx = Math.sin(frameState.yaw) * cp;
-    const dy = sp;
-    const dz = -Math.cos(frameState.yaw) * cp;
-
+    const dx = Math.sin(frameState.yaw) * cp, dy = sp, dz = -Math.cos(frameState.yaw) * cp;
     const view = mat4LookAt(camX, camY, camZ, camX + dx, camY + dy, camZ + dz);
-    const fogR = 0.72, fogG = 0.65, fogB = 0.54; // Warm dusty desert sky horizon
+    const fogR = 0.72, fogG = 0.66, fogB = 0.56;
 
     if (gpuDevice && gpuCtx && gpuPipeline && gpuDepthTex){
-      const proj = mat4Perspective(fovRad, aspect, 0.08, 160.0, true);
+      const proj = mat4Perspective(vFovRad, aspect, 0.08, 160.0, true);
       const vp = mat4Mul(proj, view);
       const uni = new Float32Array(28);
       uni.set(vp, 0);
-      uni[16] = camX; uni[17] = camY; uni[18] = camZ; uni[19] = 1.0;
-      uni[20] = 0.55; uni[21] = 0.82; uni[22] = 0.42; uni[23] = 0.0;
-      uni[24] = fogR; uni[25] = fogG; uni[26] = fogB; uni[27] = 1.0;
-
+      uni[16]=camX; uni[17]=camY; uni[18]=camZ; uni[19]=1;
+      uni[20]=0.55; uni[21]=0.82; uni[22]=0.42; uni[23]=0;
+      uni[24]=fogR; uni[25]=fogG; uni[26]=fogB; uni[27]=1;
       gpuDevice.queue.writeBuffer(gpuUniformBuf, 0, uni);
       gpuDevice.queue.writeBuffer(gpuInstBuf, 0, instData.subarray(0, instCount * 12));
-
       const enc = gpuDevice.createCommandEncoder();
       const pass = enc.beginRenderPass({
-        colorAttachments: [{
-          view: gpuCtx.getCurrentTexture().createView(),
-          loadOp: 'clear',
-          storeOp: 'store',
-          clearValue: { r: fogR, g: fogG, b: fogB, a: 1.0 },
-        }],
-        depthStencilAttachment: {
-          view: gpuDepthTex.createView(),
-          depthClearValue: 1.0,
-          depthLoadOp: 'clear',
-          depthStoreOp: 'store',
-        },
+        colorAttachments: [{ view: gpuCtx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: fogR, g: fogG, b: fogB, a: 1.0 } }],
+        depthStencilAttachment: { view: gpuDepthTex.createView(), depthClearValue: 1.0, depthLoadOp: 'clear', depthStoreOp: 'store' },
       });
-      pass.setPipeline(gpuPipeline);
-      pass.setBindGroup(0, gpuBindGroup);
-      pass.setVertexBuffer(0, gpuVtxBuf);
-      pass.setVertexBuffer(1, gpuInstBuf);
-      pass.draw(36, instCount, 0, 0);
-      pass.end();
+      pass.setPipeline(gpuPipeline); pass.setBindGroup(0, gpuBindGroup);
+      pass.setVertexBuffer(0, gpuVtxBuf); pass.setVertexBuffer(1, gpuInstBuf);
+      pass.draw(36, instCount, 0, 0); pass.end();
       gpuDevice.queue.submit([enc.finish()]);
     } else if (gl && glProg){
-      const proj = mat4Perspective(fovRad, aspect, 0.08, 160.0, false);
+      const proj = mat4Perspective(vFovRad, aspect, 0.08, 160.0, false);
       const vp = mat4Mul(proj, view);
-      gl.viewport(0, 0, w, h);
-      gl.clearColor(fogR, fogG, fogB, 1.0);
+      gl.viewport(0, 0, w, h); gl.clearColor(fogR, fogG, fogB, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.useProgram(glProg);
       gl.uniformMatrix4fv(glLocVP, false, vp);
@@ -1094,145 +1043,264 @@ window.__tw_ext.SnapEngine = function(el, io){
     }
   }
 
+  // Authentic frosted-green/slate translucent MW2 Xbox 360 minimap
   function renderRadar(){
     if (!radarCtx || !radarCanvas) return;
     const W = radarCanvas.width, H = radarCanvas.height;
     const cx = W * 0.5, cy = H * 0.5;
-    const scale = W / 48.0; // Arena is 44m wide
+    const scale = W / 48.0;
     radarCtx.clearRect(0, 0, W, H);
-
-    // Dark tactical grid background
-    radarCtx.fillStyle = 'rgba(10, 14, 18, 0.82)';
+    radarCtx.fillStyle = 'rgba(130, 152, 148, 0.34)';
     radarCtx.fillRect(0, 0, W, H);
 
-    // Draw map brushes footprint
-    radarCtx.fillStyle = 'rgba(155, 170, 185, 0.28)';
+    // Fine tactical scanlines
+    radarCtx.fillStyle = 'rgba(18, 28, 26, 0.14)';
+    for (let y = 0; y < H; y += 4) radarCtx.fillRect(0, y, W, 1);
+
+    // Map geometry silhouettes
+    radarCtx.fillStyle = 'rgba(235, 245, 240, 0.32)';
+    radarCtx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+    radarCtx.lineWidth = 1;
     for (let i = 1; i < brushes.length; i++){
       const b = brushes[i];
       if (b.cy > 4.2) continue;
       const rx = cx + (b.cx - b.hx) * scale;
       const ry = cy + (b.cz - b.hz) * scale;
-      radarCtx.fillRect(rx, ry, b.hx * 2 * scale, b.hz * 2 * scale);
+      const rw = b.hx * 2 * scale, rh = b.hz * 2 * scale;
+      radarCtx.fillRect(rx, ry, rw, rh);
+      radarCtx.strokeRect(rx, ry, rw, rh);
     }
 
-    // UAV sweep ring
     if (hudState.uavT > 0){
-      const sweep = ((performance.now() * 0.0012) % 1) * (W * 0.55);
-      radarCtx.strokeStyle = 'rgba(74, 222, 128, 0.45)';
-      radarCtx.lineWidth = 1.5;
-      radarCtx.beginPath();
-      radarCtx.arc(cx, cy, sweep, 0, Math.PI * 2);
-      radarCtx.stroke();
+      const sweep = ((performance.now() * 0.0011) % 1) * W;
+      radarCtx.fillStyle = 'rgba(134, 239, 172, 0.25)';
+      radarCtx.fillRect(sweep - 3, 0, 6, H);
     }
 
-    // Draw bots (always visible during UAV, or close-range radar pulse)
+    // Hostile red dots (MW2 glowing red ping)
     for (let i = 0; i < bots.length; i++){
       const bt = bots[i];
       if (!bt.alive) continue;
       const dist = Math.hypot(bt.x - frameState.px, bt.z - frameState.pz);
       if (hudState.uavT > 0 || dist < 13.5){
-        const bx = cx + bt.x * scale;
-        const by = cy + bt.z * scale;
+        const bx = cx + bt.x * scale, by = cy + bt.z * scale;
+        radarCtx.fillStyle = 'rgba(255, 59, 48, 0.35)';
+        radarCtx.beginPath(); radarCtx.arc(bx, by, 6.5, 0, Math.PI * 2); radarCtx.fill();
         radarCtx.fillStyle = '#ff3b30';
-        radarCtx.beginPath();
-        radarCtx.arc(bx, by, hudState.uavT > 0 ? 4.0 : 3.2, 0, Math.PI * 2);
-        radarCtx.fill();
+        radarCtx.beginPath(); radarCtx.arc(bx, by, 3.2, 0, Math.PI * 2); radarCtx.fill();
       }
     }
 
-    // Draw player directional arrow
-    const px = cx + frameState.px * scale;
-    const py = cy + frameState.pz * scale;
+    // Iconic MW2 yellow-outlined hollow player chevron
+    const px = cx + frameState.px * scale, py = cy + frameState.pz * scale;
     radarCtx.save();
     radarCtx.translate(px, py);
     radarCtx.rotate(frameState.yaw);
-    radarCtx.fillStyle = '#38ef7d';
+    radarCtx.fillStyle = '#fef08a';
+    radarCtx.strokeStyle = '#141712';
+    radarCtx.lineWidth = 1.4;
     radarCtx.beginPath();
-    radarCtx.moveTo(0, -6);
-    radarCtx.lineTo(4.5, 4.5);
+    radarCtx.moveTo(0, -7);
+    radarCtx.lineTo(5.5, 5);
     radarCtx.lineTo(0, 2.2);
-    radarCtx.lineTo(-4.5, 4.5);
+    radarCtx.lineTo(-5.5, 5);
     radarCtx.closePath();
     radarCtx.fill();
+    radarCtx.stroke();
     radarCtx.restore();
   }
 
-  // DOM helpers
-  const q = (sel)=> el.querySelector(sel);
-  let fpsAccum = 0, fpsFrames = 0, fpsDisplay = 60, lastSimMs = 0.0;
-  let killfeedItems = [];
-  let popupText = '', popupTimer = 0;
+  // Screen & Class UI helpers
+  function setScreen(next){
+    uiScreen = next;
+    const screens = ['TITLE', 'MAIN', 'LOBBY', 'CLASS', 'OPTIONS', 'CHOOSE_CLASS', 'PLAYING', 'VICTORY'];
+    screens.forEach(s => {
+      const node = q(`[data-screen="${s}"]`);
+      if (node) node.classList.toggle('is-hidden', s !== next);
+    });
+    const hud = q('[data-snap-hud]');
+    if (hud) hud.classList.toggle('is-hidden', next !== 'PLAYING');
+    const menuBg = q('[data-mw2-backdrop]');
+    if (menuBg) menuBg.classList.toggle('is-hidden', next === 'PLAYING');
 
-  function pushKillfeed(text, isHeadshot){
-    killfeedItems.unshift({ text, isHeadshot, ts: performance.now() });
-    if (killfeedItems.length > 5) killfeedItems.pop();
-    const kf = q('[data-snap-killfeed]');
-    if (!kf) return;
-    kf.innerHTML = killfeedItems.map(it =>
-      `<div class="kf-row ${it.isHeadshot ? 'kf-hs' : ''}">${it.text}</div>`
-    ).join('');
+    if (next === 'LOBBY'){
+      lobbyCountdown = 10.0;
+      lobbyLastSec = 10;
+      renderLobbyRoster();
+    } else if (next === 'CLASS'){
+      renderClassPreview();
+    } else if (next === 'OPTIONS'){
+      renderOptionsUI();
+    }
+    syncPauseOverlay();
   }
 
-  function showPopup(text){
-    popupText = text;
-    popupTimer = 1.4;
-    const pop = q('[data-snap-popup]');
-    if (pop){
-      pop.textContent = text;
-      pop.classList.add('is-active');
+  function syncLoadoutToWasm(){
+    if (wasmEx && wasmEx.snap_set_loadout){
+      wasmEx.snap_set_loadout(loadout.weapon, loadout.perk1, loadout.perk2, loadout.perk3);
     }
   }
 
+  function renderClassPreview(){
+    const w = WEAPON_SPECS[loadout.weapon] || WEAPON_SPECS[0];
+    const p1 = PERK1_LIST[loadout.perk1] || PERK1_LIST[0];
+    const p2 = PERK2_LIST[loadout.perk2] || PERK2_LIST[0];
+    const p3 = PERK3_LIST[loadout.perk3] || PERK3_LIST[0];
+
+    const setT = (sel, txt)=>{ const n = q(sel); if (n) n.textContent = txt; };
+    setT('[data-cac-weap-name]', w.fullName);
+    setT('[data-cac-weap-cls]', w.cls);
+    setT('[data-cac-weap-desc]', w.desc);
+    setT('[data-cac-p1-name]', p1.name);
+    setT('[data-cac-p1-desc]', p1.desc);
+    setT('[data-cac-p2-name]', p2.name);
+    setT('[data-cac-p2-desc]', p2.desc);
+    setT('[data-cac-p3-name]', p3.name);
+    setT('[data-cac-p3-desc]', p3.desc);
+
+    const setBar = (sel, val)=>{ const n = q(sel); if (n) n.style.width = `${Math.min(100, val)}%`; };
+    setBar('[data-stat-acc]', w.stats.acc + (loadout.perk3 === 0 ? 8 : 0));
+    setBar('[data-stat-dmg]', w.stats.dmg + (loadout.perk2 === 0 ? 18 : 0));
+    setBar('[data-stat-rng]', w.stats.rng);
+    setBar('[data-stat-rof]', w.stats.rof);
+    setBar('[data-stat-mob]', w.stats.mob + (loadout.perk2 === 1 ? 6 : 0));
+
+    qa('[data-cac-weapon]').forEach(btn => {
+      btn.classList.toggle('is-active', parseInt(btn.getAttribute('data-cac-weapon'), 10) === loadout.weapon);
+    });
+    qa('[data-cac-p1]').forEach(btn => {
+      btn.classList.toggle('is-active', parseInt(btn.getAttribute('data-cac-p1'), 10) === loadout.perk1);
+    });
+    qa('[data-cac-p2]').forEach(btn => {
+      btn.classList.toggle('is-active', parseInt(btn.getAttribute('data-cac-p2'), 10) === loadout.perk2);
+    });
+    qa('[data-cac-p3]').forEach(btn => {
+      btn.classList.toggle('is-active', parseInt(btn.getAttribute('data-cac-p3'), 10) === loadout.perk3);
+    });
+    syncLoadoutToWasm();
+  }
+
+  function renderOptionsUI(){
+    const setT = (sel, txt)=>{ const n = q(sel); if (n) n.textContent = txt; };
+    setT('[data-opt-sens-val]', MW2_SENS_LABELS[mw2Opts.sensitivity] || '2 (Medium)');
+    setT('[data-opt-layout-val]', mw2Opts.buttonLayout);
+    setT('[data-opt-invert-val]', mw2Opts.lookInversion ? 'ENABLED' : 'DISABLED');
+    setT('[data-opt-vib-val]', mw2Opts.vibration ? 'ENABLED' : 'DISABLED');
+    setT('[data-opt-vol-val]', `${mw2Opts.volume * 10}%`);
+  }
+
+  function renderCallingCard(p){
+    const setT = (sel, txt)=>{ const n = q(sel); if (n) n.textContent = txt; };
+    setT('[data-cc-title]', p.title);
+    setT('[data-cc-tag]', `[${p.tag}] ${p.name}`);
+    setT('[data-cc-rank]', `LV ${p.rank} • PRESTIGE ${p.prestige}`);
+  }
+
+  function renderLobbyRoster(){
+    const list = q('[data-lobby-roster]');
+    if (!list) return;
+    const all = [
+      { tag:'SNAP', name:'OPERATOR', rank:70, prestige:10, title:'JOINED THE CLUB', motto:'HOST • LOCAL', self:true },
+      ...BOT_PROFILES
+    ];
+    list.innerHTML = all.map((p, idx) => `
+      <div class="roster-row ${p.self ? 'is-self' : ''}" data-roster-idx="${idx}">
+        <span class="r-rank"><span class="r-star">★</span>${p.rank}</span>
+        <span class="r-name"><span class="r-tag">[${p.tag}]</span> ${p.name}</span>
+        <span class="r-ping" title="4-Bar Host Connection"><i></i><i></i><i></i><i></i></span>
+      </div>
+    `).join('');
+    renderCallingCard(all[0]);
+    list.querySelectorAll('[data-roster-idx]').forEach(row => {
+      row.addEventListener('mouseenter', ()=>{
+        audio.playUiHover();
+        const i = parseInt(row.getAttribute('data-roster-idx'), 10);
+        if (all[i]) renderCallingCard(all[i]);
+      });
+    });
+  }
+
+  function syncPauseOverlay(){
+    const pauseEl = q('[data-snap-pause]');
+    if (!pauseEl) return;
+    const paused = (uiScreen === 'PLAYING' && frameState.mode === 1 && !pointerLocked && !gamepadConnected);
+    pauseEl.classList.toggle('is-hidden', !paused);
+  }
+
+  function launchIntoMatch(weapOverride){
+    if (typeof weapOverride === 'number') loadout.weapon = weapOverride;
+    syncLoadoutToWasm();
+    curStance = 0;
+    killfeedItems = [];
+    const kf = q('[data-snap-killfeed]'); if (kf) kf.innerHTML = '';
+    if (wasmEx && wasmEx.snap_start_match) wasmEx.snap_start_match(loadout.weapon);
+    setScreen('PLAYING');
+    if (canvas && canvas.requestPointerLock && !gamepadConnected){
+      try { canvas.requestPointerLock(); } catch(_e){}
+    }
+  }
+
+  let fpsAccum = 0, fpsFrames = 0, fpsDisplay = 60, lastSimMs = 0.0;
+  let killfeedItems = [];
+  let popupTimer = 0, medalTimer = 0;
+
+  function pushKillfeed(text, isHeadshot){
+    killfeedItems.unshift({ text, isHeadshot });
+    if (killfeedItems.length > 4) killfeedItems.pop();
+    const kf = q('[data-snap-killfeed]');
+    if (!kf) return;
+    kf.innerHTML = killfeedItems.map(it => `<div class="kf-row ${it.isHeadshot ? 'kf-hs' : ''}">${it.text}</div>`).join('');
+  }
+
+  function showScorePopup(text){
+    popupTimer = 1.25;
+    const pop = q('[data-snap-popup]');
+    if (pop){ pop.textContent = text; pop.classList.add('is-active'); }
+  }
+
+  function showMedalBanner(text){
+    medalTimer = 2.0;
+    const m = q('[data-snap-medal]');
+    if (m){ m.textContent = text; m.classList.add('is-active'); }
+  }
+
   function rumbleGamepad(weak, strong, ms){
+    if (!mw2Opts.vibration) return;
     try {
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       for (let i = 0; i < pads.length; i++){
         const p = pads[i];
         if (p && p.vibrationActuator && p.vibrationActuator.playEffect){
-          p.vibrationActuator.playEffect('dual-rumble', {
-            startDelay: 0, duration: ms, weakMagnitude: weak, strongMagnitude: strong
-          }).catch(()=>{});
+          p.vibrationActuator.playEffect('dual-rumble', { startDelay:0, duration:ms, weakMagnitude:weak, strongMagnitude:strong }).catch(()=>{});
           break;
         }
       }
-    } catch (_e){}
-  }
-
-  function updateBackendBadge(){
-    const b = q('[data-snap-backend]');
-    if (b) b.textContent = `${gpuBackend} • WasmGC`;
-  }
-
-  function syncOverlayVisibility(){
-    const lobby = q('[data-snap-lobby]');
-    const hud = q('[data-snap-hud]');
-    const victory = q('[data-snap-victory]');
-    const pauseEl = q('[data-snap-pause]');
-    if (lobby) lobby.classList.toggle('is-hidden', frameState.mode !== 0);
-    if (hud) hud.classList.toggle('is-hidden', frameState.mode !== 1);
-    if (victory) victory.classList.toggle('is-hidden', frameState.mode !== 2);
-    if (pauseEl){
-      const paused = (frameState.mode === 1 && !pointerLocked && !gamepadConnected);
-      pauseEl.classList.toggle('is-hidden', !paused);
-    }
+    } catch(_e){}
   }
 
   function updateHUD(dt){
-    syncOverlayVisibility();
-
-    // Update perf badge
     const perfEl = q('[data-snap-perf]');
-    if (perfEl){
-      perfEl.textContent = `${fpsDisplay} FPS • ${lastSimMs.toFixed(2)}ms Julia`;
+    if (perfEl) perfEl.textContent = `${fpsDisplay} FPS • ${lastSimMs.toFixed(2)}ms Julia`;
+
+    // Live Lobby 10-second MW2 Countdown with authentic 5-4-3-2-1 beeps!
+    if (uiScreen === 'LOBBY'){
+      lobbyCountdown -= dt;
+      const sec = Math.max(0, Math.ceil(lobbyCountdown));
+      if (sec !== lobbyLastSec){
+        lobbyLastSec = sec;
+        if (sec <= 5 && sec >= 1) audio.playCountdownBeep(false);
+        else if (sec === 0) audio.playCountdownBeep(true);
+      }
+      const cdEl = q('[data-lobby-countdown]');
+      if (cdEl) cdEl.textContent = `MATCH STARTING IN 0:${String(sec).padStart(2, '0')}`;
+      if (lobbyCountdown <= 0){
+        setScreen('CHOOSE_CLASS');
+      }
     }
 
-    const padBadge = q('[data-snap-pad-badge]');
-    if (padBadge){
-      padBadge.textContent = gamepadConnected ? `CONTROLLER: ${gamepadName.slice(0, 18)}` : 'KBM + CONTROLLER READY';
-      padBadge.classList.toggle('is-pad', gamepadConnected);
-    }
-
-    if (frameState.mode === 2){
+    if (frameState.mode === 2 && uiScreen === 'PLAYING'){
+      if (document.pointerLockElement) document.exitPointerLock();
+      setScreen('VICTORY');
       const vs = q('[data-snap-victory-stats]');
       if (vs){
         const kd = hudState.deaths > 0 ? (hudState.kills / hudState.deaths).toFixed(2) : hudState.kills.toFixed(2);
@@ -1240,59 +1308,81 @@ window.__tw_ext.SnapEngine = function(el, io){
       }
       return;
     }
-    if (frameState.mode !== 1) return;
 
-    // Ammo & Weapon
-    const wName = q('[data-snap-weap-name]');
-    const wTag  = q('[data-snap-weap-tag]');
-    const magEl = q('[data-snap-mag]');
-    const resEl = q('[data-snap-res]');
-    if (wName) wName.textContent = WEAP_NAMES[frameState.weapon] || WEAP_NAMES[0];
-    if (wTag)  wTag.textContent  = WEAP_TAGS[frameState.weapon] || WEAP_TAGS[0];
-    if (magEl){
-      magEl.textContent = String(hudState.mag);
-      magEl.classList.toggle('is-low', hudState.mag <= 5);
+    syncPauseOverlay();
+    if (uiScreen !== 'PLAYING' || frameState.mode !== 1) return;
+
+    // Top-left match timer & MW2 slanted score bars
+    const mins = Math.floor(frameState.matchT / 60);
+    const secs = Math.floor(frameState.matchT % 60);
+    const timerEl = q('[data-hud-timer]');
+    if (timerEl) timerEl.textContent = `${mins}:${String(secs).padStart(2, '0')}`;
+
+    let topBotKills = 0;
+    for (let i = 0; i < bots.length; i++){ if (bots[i].kills > topBotKills) topBotKills = bots[i].kills; }
+    const statusEl = q('[data-hud-status]');
+    if (statusEl){
+      if (hudState.kills > topBotKills){ statusEl.textContent = 'WINNING'; statusEl.className = 'mw2-status is-win'; }
+      else if (hudState.kills < topBotKills){ statusEl.textContent = 'LOSING'; statusEl.className = 'mw2-status is-lose'; }
+      else { statusEl.textContent = 'TIED'; statusEl.className = 'mw2-status is-tie'; }
     }
-    if (resEl) resEl.textContent = `/ ${hudState.res}`;
+    const myK = q('[data-hud-my-k]'); if (myK) myK.textContent = String(hudState.kills);
+    const enK = q('[data-hud-en-k]'); if (enK) enK.textContent = String(topBotKills);
+    const myBar = q('[data-hud-my-bar]'); if (myBar) myBar.style.width = `${Math.min(100, (hudState.kills / 30) * 100)}%`;
+    const enBar = q('[data-hud-en-bar]'); if (enBar) enBar.style.width = `${Math.min(100, (topBotKills / 30) * 100)}%`;
 
-    // Reload bar
-    const relBar = q('[data-snap-reload-bar]');
-    const relFill = q('[data-snap-reload-fill]');
+    // Bottom-right MW2 individual vertical bullet ticks + reserve ammo!
+    const wSpec = WEAPON_SPECS[frameState.weapon] || WEAPON_SPECS[0];
+    const wn = q('[data-snap-weap-name]'); if (wn) wn.textContent = wSpec.name;
+    const resEl = q('[data-snap-res]'); if (resEl) resEl.textContent = String(hudState.res);
+    const ticksEl = q('[data-ammo-ticks]');
+    if (ticksEl){
+      const cap = Math.max(1, hudState.magCap);
+      const cur = Math.max(0, hudState.mag);
+      if (ticksEl.dataset.lastKey !== `${cur}/${cap}`){
+        ticksEl.dataset.lastKey = `${cur}/${cap}`;
+        let html = '';
+        for (let i = 0; i < cap; i++){
+          const filled = i < cur;
+          const low = cur <= Math.max(2, Math.floor(cap * 0.2));
+          html += `<span class="ammo-tick ${filled ? (low ? 'is-low' : 'is-on') : 'is-off'}"></span>`;
+        }
+        ticksEl.innerHTML = html;
+      }
+    }
+
+    const stanceEl = q('[data-hud-stance]');
+    if (stanceEl){
+      stanceEl.textContent = frameState.stance === 2 ? 'PRONE' : (frameState.stance === 1 ? 'CROUCH' : 'STAND');
+    }
+
+    const relBar = q('[data-snap-reload-bar]'), relFill = q('[data-snap-reload-fill]');
     if (relBar && relFill){
       const reloading = hudState.reloadFrac > 0.001 && hudState.reloadFrac < 0.999;
       relBar.classList.toggle('is-active', reloading);
       if (reloading) relFill.style.width = `${Math.round(hudState.reloadFrac * 100)}%`;
     }
 
-    // Score & Streak
-    const kEl = q('[data-snap-kills]');
-    const sEl = q('[data-snap-score]');
-    const stEl = q('[data-snap-streak]');
-    if (kEl) kEl.textContent = `${hudState.kills} / 30`;
-    if (sEl) sEl.textContent = String(hudState.score);
-    if (stEl) stEl.textContent = `${hudState.streak} STREAK`;
-
-    // Killstreak pills
-    const uavPill = q('[data-snap-uav-pill]');
-    const strPill = q('[data-snap-strike-pill]');
-    if (uavPill){
-      uavPill.classList.toggle('is-ready', hudState.uavReady === 1);
-      uavPill.classList.toggle('is-active', hudState.uavT > 0);
-      uavPill.textContent = hudState.uavT > 0 ? `[4] UAV ACTIVE ${Math.ceil(hudState.uavT)}s` : (hudState.uavReady ? '[4] UAV READY' : '3 KILLS • UAV');
+    const uavEl = q('[data-snap-uav-pill]');
+    if (uavEl){
+      uavEl.classList.toggle('is-ready', hudState.uavReady === 1);
+      uavEl.classList.toggle('is-active', hudState.uavT > 0);
+      uavEl.textContent = hudState.uavT > 0 ? `UAV ${Math.ceil(hudState.uavT)}s` : (hudState.uavReady ? '[4] UAV READY' : '3 • UAV');
     }
-    if (strPill){
-      strPill.classList.toggle('is-ready', hudState.strikeReady === 1);
-      strPill.textContent = hudState.strikeReady ? '[5] ORBITAL READY' : '5 KILLS • STRIKE';
+    const strEl = q('[data-snap-strike-pill]');
+    if (strEl){
+      strEl.classList.toggle('is-ready', hudState.strikeReady === 1);
+      strEl.textContent = hudState.strikeReady ? '[5] PRECISION STRIKE' : '5 • STRIKE';
     }
 
-    // Crosshair spread & sniper scope
-    const xhair = q('[data-snap-crosshair]');
-    const scope = q('[data-snap-scope]');
+    // Crosshair & Sniper Scope
+    const xhair = q('[data-snap-crosshair]'), scope = q('[data-snap-scope]');
     const scoped = (frameState.weapon === 1 && frameState.ads > 0.82);
     if (scope) scope.classList.toggle('is-active', scoped);
     if (xhair){
-      xhair.style.opacity = scoped ? '0' : String(Math.max(0.18, 1.0 - frameState.ads * 0.72));
-      const gap = Math.round(7 + (1.0 - frameState.ads) * 10 + frameState.recoilK * 14 + (frameState.sprinting ? 9 : 0));
+      xhair.style.opacity = scoped ? '0' : String(Math.max(0.0, 1.0 - frameState.ads * 1.15));
+      const stanceShrink = frameState.stance === 2 ? -4 : (frameState.stance === 1 ? -2 : 0);
+      const gap = Math.max(5, Math.round(9 + (1.0 - frameState.ads) * 9 + frameState.recoilK * 14 + (frameState.sprinting ? 10 : 0) + stanceShrink));
       xhair.style.setProperty('--xh-gap', `${gap}px`);
     }
 
@@ -1304,48 +1394,46 @@ window.__tw_ext.SnapEngine = function(el, io){
       hm.classList.toggle('is-head', hudState.hitKind === 2 || hudState.hitKind === 4);
     }
 
-    // Blood / damage vignette & respawn banner
+    // Authentic MW2 Blood Splatter Edge Overlay
     const vig = q('[data-snap-vignette]');
     if (vig){
-      const lowHp = Math.max(0, (70 - frameState.hp) / 70) * 0.65;
-      const alpha = Math.min(0.88, Math.max(lowHp, frameState.hurt * 1.1));
-      vig.style.opacity = alpha.toFixed(3);
+      const lowHp = Math.max(0, (75 - frameState.hp) / 75) * 0.78;
+      vig.style.opacity = Math.min(0.92, Math.max(lowHp, frameState.hurt * 1.15)).toFixed(3);
     }
+
     const resp = q('[data-snap-respawn]');
     if (resp){
       resp.classList.toggle('is-active', frameState.respawnT > 0);
-      if (frameState.respawnT > 0) resp.textContent = `ELIMINATED — REDEPLOYING IN ${frameState.respawnT.toFixed(1)}s`;
+      if (frameState.respawnT > 0) resp.textContent = `KILLED IN ACTION — RESPAWNING ${frameState.respawnT.toFixed(1)}s`;
     }
 
-    // Score popup decay
     if (popupTimer > 0){
       popupTimer -= dt;
-      if (popupTimer <= 0){
-        const pop = q('[data-snap-popup]');
-        if (pop) pop.classList.remove('is-active');
-      }
+      if (popupTimer <= 0){ const p = q('[data-snap-popup]'); if (p) p.classList.remove('is-active'); }
+    }
+    if (medalTimer > 0){
+      medalTimer -= dt;
+      if (medalTimer <= 0){ const m = q('[data-snap-medal]'); if (m) m.classList.remove('is-active'); }
     }
 
-    // Scoreboard (Tab)
+    // Scoreboard (Tab / Back)
     const sb = q('[data-snap-scoreboard]');
     if (sb){
       sb.classList.toggle('is-active', showScoreboard);
       if (showScoreboard){
         const tbody = q('[data-snap-sb-body]');
         if (tbody){
-          const rows = [{ name: prefs.callsign + ' (YOU)', k: hudState.kills, d: hudState.deaths, s: hudState.score, self: true }];
+          const rows = [{ name:'[SNAP] OPERATOR', k:hudState.kills, d:hudState.deaths, s:hudState.score, self:true }];
           for (let i = 0; i < bots.length; i++){
-            rows.push({ name: BOT_NAMES[i], k: bots[i].kills, d: bots[i].deaths, s: bots[i].kills * 100, self: false });
+            rows.push({ name:`[${BOT_PROFILES[i].tag}] ${BOT_PROFILES[i].name}`, k:bots[i].kills, d:bots[i].deaths, s:bots[i].kills * 50, self:false });
           }
           rows.sort((a,b)=> b.s - a.s);
-          tbody.innerHTML = rows.map(r =>
-            `<tr class="${r.self ? 'sb-self' : ''}"><td>${r.name}</td><td>${r.k}</td><td>${r.d}</td><td>${r.s}</td></tr>`
-          ).join('');
+          tbody.innerHTML = rows.map(r => `<tr class="${r.self?'sb-self':''}"><td>${r.name}</td><td>${r.s}</td><td>${r.k}</td><td>${r.d}</td></tr>`).join('');
         }
       }
     }
 
-    // Fire procedural audio + haptics + killfeed events from Julia tick
+    // Trigger Procedural Audio + Haptics + Killfeed + Medals
     if (hudState.evShot > 0){
       audio.playShot(hudState.evShot - 1);
       rumbleGamepad(0.25, hudState.evShot === 2 ? 0.65 : 0.25, 75);
@@ -1353,25 +1441,27 @@ window.__tw_ext.SnapEngine = function(el, io){
     if (hudState.evHit > 0){
       audio.playHitmarker(hudState.evHit);
       if (hudState.evHit >= 3 && hudState.evKillBot >= 0){
-        const bname = BOT_NAMES[hudState.evKillBot] || 'BOT';
+        const bp = BOT_PROFILES[hudState.evKillBot];
         const hs = (hudState.evHit === 4);
-        pushKillfeed(`${prefs.callsign} ${hs ? '⌖' : '▸'} ${bname}`, hs);
-        showPopup(hs ? '+150 HEADSHOT' : '+100 ELIMINATION');
+        pushKillfeed(`OPERATOR ${hs ? '⌖' : '▸'} ${bp ? bp.name : 'BOT'}`, hs);
+        showScorePopup(hs ? '+100' : '+50');
       }
+    }
+    if (hudState.evMedal > 0){
+      audio.playMedalRiff();
+      showMedalBanner(MEDAL_LABELS[hudState.evMedal] || 'ELIMINATION');
     }
     if (hudState.evReload > 0) audio.playReload();
     if (hudState.evHurt > 0){ audio.playHurt(); rumbleGamepad(0.55, 0.45, 110); }
     if (hudState.evStep > 0) audio.playStep();
     if (hudState.evStreak > 0){
       audio.playStreak(hudState.evStreak);
-      if (hudState.evStreak === 1) showPopup('UAV RECON READY — PRESS [4]');
-      else if (hudState.evStreak === 2) showPopup('UAV ONLINE — HOSTILES REVEALED');
-      else if (hudState.evStreak === 3) showPopup('ORBITAL STRIKE READY — PRESS [5]');
-      else if (hudState.evStreak === 4) showPopup('ORBITAL PRECISION STRIKE INBOUND');
+      if (hudState.evStreak === 1) showMedalBanner('UAV READY — PRESS [4]');
+      else if (hudState.evStreak === 2) showMedalBanner('UAV ONLINE');
+      else if (hudState.evStreak === 3) showMedalBanner('PRECISION AIRSTRIKE READY — [5]');
+      else if (hudState.evStreak === 4) showMedalBanner('ORBITAL STRIKE INBOUND');
     }
-    if (hudState.evDied > 0){
-      pushKillfeed(`HOSTILE ▸ ${prefs.callsign}`, false);
-    }
+    if (hudState.evDied > 0) pushKillfeed('HOSTILE ▸ OPERATOR', false);
 
     renderRadar();
   }
@@ -1379,25 +1469,21 @@ window.__tw_ext.SnapEngine = function(el, io){
   function pollGamepad(dt){
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     let pad = null;
-    for (let i = 0; i < pads.length; i++){
-      if (pads[i] && pads[i].connected){ pad = pads[i]; break; }
-    }
+    for (let i = 0; i < pads.length; i++){ if (pads[i] && pads[i].connected){ pad = pads[i]; break; } }
     if (!pad){
       gamepadConnected = false;
-      return { mf:0, mr:0, dy:0, dp:0, jump:0, crouch:0, sprint:0, fire:0, ads:0, reload:0, usingPad:false };
+      return { mf:0, mr:0, dy:0, dp:0, jump:0, sprint:0, fire:0, ads:0, reload:0, usingPad:false };
     }
     gamepadConnected = true;
-    gamepadName = pad.id || 'GAMEPAD';
+    gamepadName = pad.id || 'XBOX 360 CONTROLLER';
 
-    // Deadzone + classic 2009 exponential response curve
     const dz = 0.14;
     const axisCurve = (v)=>{
       const av = Math.abs(v);
       if (av < dz) return 0;
       const n = (av - dz) / (1 - dz);
-      return Math.sign(v) * (0.35 * n + 0.65 * n * n);
+      return Math.sign(v) * (0.32 * n + 0.68 * n * n);
     };
-
     const lx = axisCurve(pad.axes[0] || 0);
     const ly = axisCurve(pad.axes[1] || 0);
     const rx = axisCurve(pad.axes[2] || 0);
@@ -1405,56 +1491,57 @@ window.__tw_ext.SnapEngine = function(el, io){
 
     const b = pad.buttons || [];
     const pressed = (idx)=> !!(b[idx] && (b[idx].pressed || b[idx].value > 0.35));
+    const padA = pressed(0), padB = pressed(1), padX = pressed(2), padY = pressed(3);
+    const padLT = pressed(6), padRT = pressed(7), padBack = pressed(8), padStart = pressed(9);
+    const padL3 = pressed(10), padR3 = pressed(11), padDpadU = pressed(12), padDpadR = pressed(15);
 
-    const padA = pressed(0);
-    const padB = pressed(1);
-    const padX = pressed(2);
-    const padY = pressed(3);
-    const padLT = pressed(6);
-    const padRT = pressed(7);
-    const padStart = pressed(9);
-    const padL3 = pressed(10);
-    const padDpadU = pressed(12);
-    const padDpadR = pressed(15);
-
-    if (frameState.mode !== 1 && (padA && !prevPadA || padStart && !prevPadStart)){
-      deployMatch();
+    // Menu A/Start/B controller navigation
+    if (uiScreen === 'TITLE' && ((padA && !prevPadA) || (padStart && !prevPadStart))){
+      audio.playUiSelect(); setScreen('MAIN');
+    } else if (uiScreen === 'MAIN' && (padA && !prevPadA)){
+      audio.playUiSelect(); setScreen('LOBBY');
+    } else if (uiScreen === 'LOBBY' && (padA && !prevPadA)){
+      audio.playUiSelect(); setScreen('CHOOSE_CLASS');
+    } else if (uiScreen === 'CHOOSE_CLASS' && (padA && !prevPadA)){
+      audio.playUiSelect(); launchIntoMatch();
+    } else if ((uiScreen === 'LOBBY' || uiScreen === 'CLASS' || uiScreen === 'OPTIONS') && (padB && !prevPadB)){
+      audio.playUiSelect();
+      setScreen(uiScreen === 'LOBBY' ? 'MAIN' : prevUiBeforeSub);
     }
-    if (frameState.mode === 1){
+
+    // Tactical button layout swaps Crouch/Prone from B to R3 (exact MW2 Tactical!)
+    const stanceBtn = (mw2Opts.buttonLayout === 'TACTICAL') ? padR3 : padB;
+    if (uiScreen === 'PLAYING'){
+      showScoreboard = padBack || !!keys['Tab'];
+      if (stanceBtn){
+        bHoldTime += dt;
+        if (bHoldTime >= 0.32 && curStance !== 2) curStance = 2; // Hold -> Prone!
+      } else if (bHeldPrev){
+        if (bHoldTime < 0.32) curStance = (curStance === 0 ? 1 : 0); // Tap -> Crouch / Stand
+        bHoldTime = 0;
+      }
+      bHeldPrev = stanceBtn;
+      if (padA && !prevPadA && curStance !== 0) curStance = 0;
       if (padY && !prevPadY) pendingWeapon = (frameState.weapon + 1) % 3;
       if (padDpadR && !prevPadDpadR) pendingStreak = 1;
       if (padDpadU && !prevPadDpadU) pendingStreak = 2;
     }
-    prevPadA = padA; prevPadY = padY; prevPadStart = padStart;
+
+    prevPadA = padA; prevPadB = padB; prevPadY = padY; prevPadStart = padStart;
     prevPadDpadR = padDpadR; prevPadDpadU = padDpadU;
 
-    const adsSensScale = padLT ? (frameState.weapon === 1 ? 0.35 : 0.62) : 1.0;
+    // Exact MW2 1..10 sensitivity curve for controller
+    const padSpeed = 1.35 + (mw2Opts.sensitivity - 1) * 0.42;
+    const adsScale = padLT ? (frameState.weapon === 1 ? 0.35 : 0.60) : 1.0;
+    const inv = mw2Opts.lookInversion ? -1 : 1;
     return {
-      mf: -ly,
-      mr: lx,
-      dy: rx * prefs.padSens * adsSensScale * dt,
-      dp: -ry * prefs.padSens * 0.78 * adsSensScale * dt,
-      jump: padA ? 1 : 0,
-      crouch: padB ? 1 : 0,
-      sprint: padL3 ? 1 : 0,
-      fire: padRT ? 1 : 0,
-      ads: padLT ? 1 : 0,
-      reload: padX ? 1 : 0,
+      mf: -ly, mr: lx,
+      dy: rx * padSpeed * adsScale * dt,
+      dp: -ry * padSpeed * 0.78 * adsScale * dt * inv,
+      jump: padA ? 1 : 0, sprint: padL3 ? 1 : 0,
+      fire: padRT ? 1 : 0, ads: padLT ? 1 : 0, reload: padX ? 1 : 0,
       usingPad: true,
     };
-  }
-
-  function deployMatch(){
-    audio.ensure();
-    if (wasmEx && wasmEx.snap_start_match){
-      wasmEx.snap_start_match(prefs.selectedWeapon);
-    }
-    killfeedItems = [];
-    const kf = q('[data-snap-killfeed]');
-    if (kf) kf.innerHTML = '';
-    if (canvas && canvas.requestPointerLock && !gamepadConnected){
-      try { canvas.requestPointerLock(); } catch (_e){}
-    }
   }
 
   function frame(ts){
@@ -1464,10 +1551,7 @@ window.__tw_ext.SnapEngine = function(el, io){
     lastTs = ts;
 
     fpsAccum += dt; fpsFrames++;
-    if (fpsAccum >= 0.4){
-      fpsDisplay = Math.round(fpsFrames / fpsAccum);
-      fpsAccum = 0; fpsFrames = 0;
-    }
+    if (fpsAccum >= 0.4){ fpsDisplay = Math.round(fpsFrames / fpsAccum); fpsAccum = 0; fpsFrames = 0; }
 
     const gp = pollGamepad(dt);
     let mf = gp.mf, mr = gp.mr;
@@ -1476,23 +1560,26 @@ window.__tw_ext.SnapEngine = function(el, io){
     if (keys['KeyD'] || keys['ArrowRight']) mr += 1;
     if (keys['KeyA'] || keys['ArrowLeft'])  mr -= 1;
 
-    const adsScale = mouseAds ? (frameState.weapon === 1 ? 0.35 : 0.65) : 1.0;
-    const dyaw = pendingMouseDx * prefs.mouseSens * adsScale + gp.dy;
-    const dpitch = -pendingMouseDy * prefs.mouseSens * adsScale + gp.dp;
+    // Mouse sensitivity scaled by MW2 1..10 setting (default 2 = crisp 0.0020)
+    const mouseScale = 0.0011 + (mw2Opts.sensitivity - 1) * 0.00045;
+    const adsScale = mouseAds ? (frameState.weapon === 1 ? 0.35 : 0.62) : 1.0;
+    const inv = mw2Opts.lookInversion ? -1 : 1;
+    const dyaw = pendingMouseDx * mouseScale * adsScale + gp.dy;
+    const dpitch = (-pendingMouseDy * mouseScale * adsScale * inv) + gp.dp;
     pendingMouseDx = 0; pendingMouseDy = 0;
 
-    const activeInput = (frameState.mode === 1 && (pointerLocked || gp.usingPad));
+    const activeInput = (uiScreen === 'PLAYING' && frameState.mode === 1 && (pointerLocked || gp.usingPad));
     const btnJump   = activeInput ? ((keys['Space'] || gp.jump) ? 1 : 0) : 0;
-    const btnCrouch = activeInput ? ((keys['KeyC'] || keys['ControlLeft'] || gp.crouch) ? 1 : 0) : 0;
     const btnSprint = activeInput ? ((keys['ShiftLeft'] || keys['ShiftRight'] || gp.sprint) ? 1 : 0) : 0;
     const btnFire   = activeInput ? ((mouseFire || gp.fire) ? 1 : 0) : 0;
     const btnAds    = activeInput ? ((mouseAds || gp.ads) ? 1 : 0) : 0;
     const btnReload = activeInput ? ((keys['KeyR'] || gp.reload) ? 1 : 0) : 0;
+    if (btnJump || btnSprint) curStance = 0;
     const rw = activeInput ? pendingWeapon : -1;
     const rs = activeInput ? pendingStreak : 0;
     pendingWeapon = -1; pendingStreak = 0;
 
-    const aimAssist = (activeInput && gp.usingPad) ? prefs.aimAssist : 0.0;
+    const aimAssist = (activeInput && gp.usingPad) ? 0.085 : 0.0;
 
     if (wasmEx && wasmEx.snap_tick){
       const t0 = performance.now();
@@ -1502,7 +1589,7 @@ window.__tw_ext.SnapEngine = function(el, io){
         activeInput ? mr : 0.0,
         activeInput ? dyaw : 0.0,
         activeInput ? dpitch : 0.0,
-        btnJump, btnCrouch, btnSprint, btnFire, btnAds, btnReload, rw, rs, aimAssist
+        btnJump, curStance, btnSprint, btnFire, btnAds, btnReload, rw, rs, aimAssist
       );
       lastSimMs = performance.now() - t0;
     }
@@ -1514,66 +1601,133 @@ window.__tw_ext.SnapEngine = function(el, io){
 
   io._snapMount = function(ex){
     wasmEx = ex;
-    if (wasmEx.snap_init_map){
-      wasmEx.snap_init_map();
-    }
+    if (wasmEx.snap_init_map) wasmEx.snap_init_map();
+    syncLoadoutToWasm();
     initRenderer();
+    setScreen('TITLE');
 
-    // Bind lobby/HUD controls
-    const deployBtn = q('[data-snap-deploy]');
-    const redeployBtn = q('[data-snap-redeploy]');
-    const resumeBtn = q('[data-snap-resume]');
-    const menuBtn = q('[data-snap-menu]');
-    const fovInput = q('[data-snap-fov]');
-    const fovVal = q('[data-snap-fov-val]');
-    const sensInput = q('[data-snap-sens]');
-    const sensVal = q('[data-snap-sens-val]');
-    const weapBtns = el.querySelectorAll('[data-snap-loadout]');
-
-    const onDeploy = (ev)=>{ ev.preventDefault(); deployMatch(); };
-    const onResume = (ev)=>{
-      ev.preventDefault();
-      audio.ensure();
-      if (canvas && canvas.requestPointerLock) try { canvas.requestPointerLock(); } catch(_e){}
-    };
-    const onMenu = (ev)=>{
-      ev.preventDefault();
-      if (document.pointerLockElement) document.exitPointerLock();
-      if (wasmEx && wasmEx.snap_set_mode) wasmEx.snap_set_mode(0);
-    };
-    if (deployBtn) deployBtn.addEventListener('click', onDeploy);
-    if (redeployBtn) redeployBtn.addEventListener('click', onDeploy);
-    if (resumeBtn) resumeBtn.addEventListener('click', onResume);
-    if (menuBtn) menuBtn.addEventListener('click', onMenu);
-
-    weapBtns.forEach(btn => {
-      btn.addEventListener('click', ()=>{
-        const wid = parseInt(btn.getAttribute('data-snap-loadout') || '0', 10);
-        prefs.selectedWeapon = wid;
-        weapBtns.forEach(b => b.classList.toggle('is-selected', b === btn));
-      });
+    // Hover sound on all MW2 menu buttons
+    qa('.mw2-item, .cac-choice, .opt-row').forEach(btn => {
+      btn.addEventListener('mouseenter', ()=> audio.playUiHover());
     });
 
-    if (fovInput){
-      fovInput.addEventListener('input', ()=>{
-        prefs.fov = parseInt(fovInput.value, 10) || 82;
-        if (fovVal) fovVal.textContent = `${prefs.fov}°`;
-      });
-    }
-    if (sensInput){
-      sensInput.addEventListener('input', ()=>{
-        const v = parseFloat(sensInput.value) || 2.2;
-        prefs.mouseSens = v * 0.001;
-        if (sensVal) sensVal.textContent = v.toFixed(1);
+    // Title Screen -> Main Menu
+    const titleEl = q('[data-screen="TITLE"]');
+    if (titleEl){
+      titleEl.addEventListener('click', ()=>{
+        audio.ensure(); audio.playUiSelect(); setScreen('MAIN');
       });
     }
 
+    // Main Menu Actions
+    const bindClick = (sel, fn)=>{ const n = q(sel); if (n) n.addEventListener('click', (ev)=>{ ev.preventDefault(); audio.ensure(); audio.playUiSelect(); fn(); }); };
+    bindClick('[data-act="play-online"]',  ()=> setScreen('LOBBY'));
+    bindClick('[data-act="private-match"]',()=> setScreen('CHOOSE_CLASS'));
+    bindClick('[data-act="main-cac"]',     ()=>{ prevUiBeforeSub = 'MAIN'; setScreen('CLASS'); });
+    bindClick('[data-act="main-options"]', ()=>{ prevUiBeforeSub = 'MAIN'; setScreen('OPTIONS'); });
+    bindClick('[data-act="back-title"]',   ()=> setScreen('TITLE'));
+
+    // Lobby Actions
+    bindClick('[data-act="lobby-start"]',  ()=> setScreen('CHOOSE_CLASS'));
+    bindClick('[data-act="lobby-cac"]',    ()=>{ prevUiBeforeSub = 'LOBBY'; setScreen('CLASS'); });
+    bindClick('[data-act="lobby-vote"]',   ()=>{
+      voteCast = !voteCast;
+      const vn = q('[data-act="lobby-vote"] .mi-txt');
+      if (vn) vn.textContent = voteCast ? 'VOTE CAST (1/4)' : 'VOTE TO SKIP';
+    });
+    bindClick('[data-act="lobby-options"]',()=>{ prevUiBeforeSub = 'LOBBY'; setScreen('OPTIONS'); });
+    bindClick('[data-act="lobby-leave"]',  ()=> setScreen('MAIN'));
+
+    // Create-a-Class Actions
+    qa('[data-cac-weapon]').forEach(btn => {
+      btn.addEventListener('click', ()=>{
+        audio.playUiSelect();
+        loadout.weapon = parseInt(btn.getAttribute('data-cac-weapon'), 10);
+        renderClassPreview();
+      });
+    });
+    qa('[data-cac-p1]').forEach(btn => {
+      btn.addEventListener('click', ()=>{
+        audio.playUiSelect();
+        loadout.perk1 = parseInt(btn.getAttribute('data-cac-p1'), 10);
+        renderClassPreview();
+      });
+    });
+    qa('[data-cac-p2]').forEach(btn => {
+      btn.addEventListener('click', ()=>{
+        audio.playUiSelect();
+        loadout.perk2 = parseInt(btn.getAttribute('data-cac-p2'), 10);
+        renderClassPreview();
+      });
+    });
+    qa('[data-cac-p3]').forEach(btn => {
+      btn.addEventListener('click', ()=>{
+        audio.playUiSelect();
+        loadout.perk3 = parseInt(btn.getAttribute('data-cac-p3'), 10);
+        renderClassPreview();
+      });
+    });
+    bindClick('[data-act="cac-back"]', ()=> setScreen(prevUiBeforeSub));
+
+    // Strictly MW2 Xbox 360 Options Actions
+    bindClick('[data-opt="sens"]', ()=>{
+      mw2Opts.sensitivity = (mw2Opts.sensitivity % 10) + 1;
+      renderOptionsUI();
+    });
+    bindClick('[data-opt="layout"]', ()=>{
+      mw2Opts.buttonLayout = mw2Opts.buttonLayout === 'DEFAULT' ? 'TACTICAL' : 'DEFAULT';
+      renderOptionsUI();
+    });
+    bindClick('[data-opt="invert"]', ()=>{
+      mw2Opts.lookInversion = !mw2Opts.lookInversion;
+      renderOptionsUI();
+    });
+    bindClick('[data-opt="vib"]', ()=>{
+      mw2Opts.vibration = !mw2Opts.vibration;
+      renderOptionsUI();
+    });
+    bindClick('[data-opt="vol"]', ()=>{
+      mw2Opts.volume = mw2Opts.volume <= 0 ? 10 : mw2Opts.volume - 2;
+      audio.setVolume(mw2Opts.volume / 10);
+      renderOptionsUI();
+    });
+    bindClick('[data-act="opt-back"]', ()=> setScreen(prevUiBeforeSub));
+
+    // Choose Class on Spawn
+    bindClick('[data-spawn-class="custom"]', ()=> launchIntoMatch(loadout.weapon));
+    bindClick('[data-spawn-class="assault"]',()=> launchIntoMatch(0));
+    bindClick('[data-spawn-class="sniper"]', ()=>{ loadout.perk1 = 0; launchIntoMatch(1); });
+    bindClick('[data-spawn-class="smg"]',    ()=> launchIntoMatch(2));
+    bindClick('[data-act="choose-back"]',    ()=> setScreen('LOBBY'));
+
+    // Pause / Victory Actions
+    bindClick('[data-snap-resume]', ()=>{
+      if (canvas && canvas.requestPointerLock) try { canvas.requestPointerLock(); } catch(_e){}
+    });
+    bindClick('[data-snap-change-class]', ()=>{
+      if (document.pointerLockElement) document.exitPointerLock();
+      setScreen('CHOOSE_CLASS');
+    });
+    bindClick('[data-snap-menu]', ()=>{
+      if (document.pointerLockElement) document.exitPointerLock();
+      if (wasmEx && wasmEx.snap_set_mode) wasmEx.snap_set_mode(0);
+      setScreen('LOBBY');
+    });
+    bindClick('[data-snap-redeploy]', ()=> setScreen('LOBBY'));
+
     const onKeyDown = (ev)=>{
-      if (ev.target && (ev.target.tagName === 'INPUT' || ev.target.tagName === 'TEXTAREA')) return;
       keys[ev.code] = true;
+      if (uiScreen === 'TITLE' && (ev.code === 'Enter' || ev.code === 'Space')){
+        ev.preventDefault(); audio.ensure(); audio.playUiSelect(); setScreen('MAIN'); return;
+      }
+      if (ev.code === 'Escape' && (uiScreen === 'CLASS' || uiScreen === 'OPTIONS')){
+        audio.playUiSelect(); setScreen(prevUiBeforeSub); return;
+      }
       if (ev.code === 'Tab'){ ev.preventDefault(); showScoreboard = true; }
-      if (frameState.mode === 1){
-        if (ev.code === 'Digit1') pendingWeapon = 0;
+      if (uiScreen === 'PLAYING' && frameState.mode === 1){
+        if (ev.code === 'KeyC') curStance = (curStance === 1 ? 0 : 1);
+        else if (ev.code === 'KeyZ' || ev.code === 'ControlLeft') curStance = (curStance === 2 ? 0 : 2);
+        else if (ev.code === 'Digit1') pendingWeapon = 0;
         else if (ev.code === 'Digit2') pendingWeapon = 1;
         else if (ev.code === 'Digit3') pendingWeapon = 2;
         else if (ev.code === 'Digit4') pendingStreak = 1;
@@ -1585,17 +1739,13 @@ window.__tw_ext.SnapEngine = function(el, io){
       if (ev.code === 'Tab') showScoreboard = false;
     };
     const onMouseMove = (ev)=>{
-      if (pointerLocked){
-        pendingMouseDx += ev.movementX || 0;
-        pendingMouseDy += ev.movementY || 0;
-      }
+      if (pointerLocked){ pendingMouseDx += ev.movementX || 0; pendingMouseDy += ev.movementY || 0; }
     };
     const onMouseDown = (ev)=>{
-      if (frameState.mode !== 1) return;
+      if (uiScreen !== 'PLAYING' || frameState.mode !== 1) return;
       if (!pointerLocked){
         if (ev.target === canvas && canvas.requestPointerLock){
-          audio.ensure();
-          try { canvas.requestPointerLock(); } catch(_e){}
+          audio.ensure(); try { canvas.requestPointerLock(); } catch(_e){}
         }
         return;
       }
@@ -1607,15 +1757,15 @@ window.__tw_ext.SnapEngine = function(el, io){
       if (ev.button === 2) mouseAds = false;
     };
     const onWheel = (ev)=>{
-      if (frameState.mode === 1 && pointerLocked){
+      if (uiScreen === 'PLAYING' && pointerLocked){
         pendingWeapon = (frameState.weapon + (ev.deltaY > 0 ? 1 : 2)) % 3;
       }
     };
-    const onContext = (ev)=>{ if (frameState.mode === 1) ev.preventDefault(); };
+    const onContext = (ev)=>{ if (uiScreen === 'PLAYING') ev.preventDefault(); };
     const onLockChange = ()=>{
       pointerLocked = (document.pointerLockElement === canvas);
       if (!pointerLocked){ mouseFire = false; mouseAds = false; }
-      syncOverlayVisibility();
+      syncPauseOverlay();
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -1649,38 +1799,31 @@ window.__tw_ext.SnapEngine = function(el, io){
       push_brush: function(idx, cx, cy, cz, hx, hy, hz, mat){
         brushes[idx] = { cx, cy, cz, hx, hy, hz, mat };
       },
-      set_frame: function(mode, px, py, pz, yaw, pitch, eyeH, weapon, ads, recoilP, recoilK, bob, sprinting, muzzle, hp, hurt, hurtDir, respawnT){
-        frameState.mode = mode;
-        frameState.px = px; frameState.py = py; frameState.pz = pz;
-        frameState.yaw = yaw; frameState.pitch = pitch; frameState.eyeH = eyeH;
-        frameState.weapon = weapon; frameState.ads = ads;
-        frameState.recoilP = recoilP; frameState.recoilK = recoilK;
-        frameState.bob = bob; frameState.sprinting = sprinting; frameState.muzzle = muzzle;
-        frameState.hp = hp; frameState.hurt = hurt; frameState.hurtDir = hurtDir; frameState.respawnT = respawnT;
+      set_frame: function(mode, px, py, pz, yaw, pitch, eyeH, weapon, ads, recoilP, recoilK, bob, sprinting, stance, muzzle, hp, hurt, hurtDir, respawnT, matchT){
+        frameState.mode=mode; frameState.px=px; frameState.py=py; frameState.pz=pz;
+        frameState.yaw=yaw; frameState.pitch=pitch; frameState.eyeH=eyeH;
+        frameState.weapon=weapon; frameState.ads=ads; frameState.recoilP=recoilP; frameState.recoilK=recoilK;
+        frameState.bob=bob; frameState.sprinting=sprinting; frameState.stance=stance; frameState.muzzle=muzzle;
+        frameState.hp=hp; frameState.hurt=hurt; frameState.hurtDir=hurtDir; frameState.respawnT=respawnT;
+        frameState.matchT=matchT;
       },
-      set_hud: function(mag, res, reloadFrac, hitT, hitKind, kills, deaths, score, streak, bestStreak, uavReady, uavT, strikeReady, evShot, evHit, evReload, evHurt, evStreak, evKillBot, evDied, evStep){
-        hudState.mag = mag; hudState.res = res; hudState.reloadFrac = reloadFrac;
-        hudState.hitT = hitT; hudState.hitKind = hitKind;
-        hudState.kills = kills; hudState.deaths = deaths; hudState.score = score;
-        hudState.streak = streak; hudState.bestStreak = bestStreak;
-        hudState.uavReady = uavReady; hudState.uavT = uavT; hudState.strikeReady = strikeReady;
-        hudState.evShot = evShot; hudState.evHit = evHit; hudState.evReload = evReload;
-        hudState.evHurt = evHurt; hudState.evStreak = evStreak;
-        hudState.evKillBot = evKillBot; hudState.evDied = evDied; hudState.evStep = evStep;
+      set_hud: function(mag, magCap, res, reloadFrac, hitT, hitKind, kills, deaths, score, streak, bestStreak, uavReady, uavT, strikeReady, evShot, evHit, evReload, evHurt, evStreak, evKillBot, evDied, evStep, evMedal){
+        hudState.mag=mag; hudState.magCap=magCap; hudState.res=res; hudState.reloadFrac=reloadFrac;
+        hudState.hitT=hitT; hudState.hitKind=hitKind;
+        hudState.kills=kills; hudState.deaths=deaths; hudState.score=score;
+        hudState.streak=streak; hudState.bestStreak=bestStreak;
+        hudState.uavReady=uavReady; hudState.uavT=uavT; hudState.strikeReady=strikeReady;
+        hudState.evShot=evShot; hudState.evHit=evHit; hudState.evReload=evReload; hudState.evHurt=evHurt;
+        hudState.evStreak=evStreak; hudState.evKillBot=evKillBot; hudState.evDied=evDied; hudState.evStep=evStep;
+        hudState.evMedal=evMedal;
       },
       set_bot: function(idx, alive, x, y, z, yaw, hp, anim, flash, kills, deaths){
-        const bt = bots[idx];
-        if (!bt) return;
-        bt.alive = alive; bt.x = x; bt.y = y; bt.z = z;
-        bt.yaw = yaw; bt.hp = hp; bt.anim = anim; bt.flash = flash;
-        bt.kills = kills; bt.deaths = deaths;
+        const bt = bots[idx]; if (!bt) return;
+        bt.alive=alive; bt.x=x; bt.y=y; bt.z=z; bt.yaw=yaw; bt.hp=hp; bt.anim=anim; bt.flash=flash; bt.kills=kills; bt.deaths=deaths;
       },
       set_tracer: function(idx, kind, ttl, x0, y0, z0, x1, y1, z1){
-        const tr = tracers[idx];
-        if (!tr) return;
-        tr.kind = kind; tr.ttl = ttl;
-        tr.x0 = x0; tr.y0 = y0; tr.z0 = z0;
-        tr.x1 = x1; tr.y1 = y1; tr.z1 = z1;
+        const tr = tracers[idx]; if (!tr) return;
+        tr.kind=kind; tr.ttl=ttl; tr.x0=x0; tr.y0=y0; tr.z0=z0; tr.x1=x1; tr.y1=y1; tr.z1=z1;
       },
     }
   };

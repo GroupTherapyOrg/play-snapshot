@@ -26,3 +26,14 @@ Every time `play-snapshot` hits a compiler, ABI, or runtime limit in `WasmTarget
 - **Compiled Island (`PlayArena`)**: `319.5 KB` uncompressed WasmGC (`58.1s` cold compile, cached on disk afterward).
 - **Live Browser Perf**: **`120 FPS`** WebGPU + **`0.00–0.20 ms`** Julia WasmGC tick (full 3D collision + 46-brush raycast + 6 bots + weapon physics + streaks).
 - **Finding #0 (Immediate `WasmTarget.jl` Optimization Opportunity)**: `SnapMath` uses `sin`, `cos`, `atan(y, x)`, `asin`, and `exp` from `Base.Math`. Because `WasmTarget.jl` lowers Julia's pure-Julia IEEE-754 libm implementations into the WasmGC module, those transcendental functions account for most of the `319.5 KB` binary and `58s` cold compile time. Adding an optional WasmTarget fast-math / host-import math pass (or lightweight minimax trig intrinsics) can shrink game modules from ~320 KB down to <40 KB and cut cold compile time by >5x!
+
+### 6. `Therapy.jl` Island Cache Key Should Hash `HostExtension` / Watched `packages/` Sources (High Priority — Caught in Milestone 1!)
+- **Observed bug (2026-12-06)**: When modifying `packages/SnapSim/SnapSim.jl` or `packages/SnapWebGPU/SnapWebGPU.jl` (included by `app.jl` and injected via `HostExtension.phase2_exprs`), `Therapy.jl`'s `.therapy-cache/` `tier1` cache hash only checked `src/components/PlayArena.jl` + `Therapy` version, causing stale WasmGC binaries to load until `.therapy-cache/` was manually removed.
+- **Upstream `Therapy.jl` fix**: Include a content hash of every `HostExtension`'s `phase2_exprs` (or declared `watch_files` / `packages/` tree) in the island cache key so ABI changes in pure-Julia engine packages always trigger fresh `WasmTarget.jl` compilation automatically.
+
+### 7. `Therapy.jl` SSR World-Age Closure Safety in `@island` (Medium Priority — Caught in Milestone 1!)
+- **Observed bug (2026-12-06)**: Returning an anonymous closure `() -> string(ready())` inside an `@island` while hot-reloading or adding top-level helpers in the same file triggered `MethodError (... method too new to be called from this world context)` during SSR `render_html!`. Passing the `SignalGetter` directly (`Span(:class => "sr-only", ready)`) avoids world-age mismatch cleanly.
+
+## Milestone 1 Live Measurements (2026-12-06)
+- **Compiled Island (`PlayArena`)**: `333.9 KB` uncompressed WasmGC (`67.5s` cold compile, `tier1` cached afterward).
+- **Live Browser Perf**: **`120 FPS`** WebGPU + **`0.00–0.10 ms`** Julia WasmGC tick (full IW4 movement, 3 stances, Perks 1/2/3, 6 bots, match timer, medals).
