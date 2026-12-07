@@ -1071,8 +1071,8 @@ function _snap_runtime_js()::String
       if (!gpu || !mc || mc.req) return;
       mc.req = true;
       const base = (COPY.mapFiles && COPY.mapFiles[mapId]) || 'oilyard';
-      loadMesh(`/assets/meshes/${base}_props.snapmesh`, g => (mc.props = g));
-      loadMesh(`/assets/meshes/${base}_exterior.snapmesh`, g => (mc.exterior = g));
+      loadMesh(`assets/meshes/${base}_props.snapmesh`, g => (mc.props = g));
+      loadMesh(`assets/meshes/${base}_exterior.snapmesh`, g => (mc.exterior = g));
     }
 
     async function initGPU() {
@@ -1085,7 +1085,7 @@ function _snap_runtime_js()::String
         device.addEventListener('uncapturederror', ev => { window.__snapGpuErrors.push(ev.error?.message || String(ev.error)); });
         const ctx = dom.canvas.getContext('webgpu'), swapFmt = navigator.gpu.getPreferredCanvasFormat();
         ctx.configure({ device, format: swapFmt, alphaMode: 'opaque' });
-        const [worldSrc, postSrc, mipSrc] = await Promise.all(['world_pbr', 'post_bloom', 'mipmap'].map(n => fetch(`/shaders/${n}.wgsl`).then(r => r.text())));
+        const [worldSrc, postSrc, mipSrc] = await Promise.all(['world_pbr', 'post_bloom', 'mipmap'].map(n => fetch(`shaders/${n}.wgsl`).then(r => r.text())));
         const [worldMod, postMod, mipMod] = [worldSrc, postSrc, mipSrc].map(code => device.createShaderModule({ code }));
         const VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, F = GPUShaderStage.FRAGMENT;
         const bgl = entries => device.createBindGroupLayout({ entries: entries.map((e, i) => ({ binding: i, ...e })) });
@@ -1149,7 +1149,7 @@ function _snap_runtime_js()::String
         };
         for (let ly = 0; ly < LAYERS; ly++) {
           [[pbrAlb, fAlb], [pbrNrm, fNrm]].forEach(([t, d]) => device.queue.writeTexture({ texture: t, origin: [0, 0, ly] }, d, { bytesPerRow: TSIZE * 4, rowsPerImage: TSIZE }, [TSIZE, TSIZE, 1]));
-          ['alb', 'nrm'].forEach(k => fetch(`/assets/textures/layer_${ly}_${k}.png`).then(r => (r.ok ? r.blob() : null)).then(b => b && createImageBitmap(b)).then(bm => bm && texQueue.push({ bm, ly, tex: k === 'alb' ? pbrAlb : pbrNrm })).catch(() => {}));
+          ['alb', 'nrm'].forEach(k => fetch(`assets/textures/layer_${ly}_${k}.png`).then(r => (r.ok ? r.blob() : null)).then(b => b && createImageBitmap(b)).then(bm => bm && texQueue.push({ bm, ly, tex: k === 'alb' ? pbrAlb : pbrNrm })).catch(() => {}));
         }
         gpu = {
           device, ctx, pipes, bufs, shadowTex, shadowV, mipB, cmbB, linSamp, mkBG, genMips,
@@ -1162,8 +1162,8 @@ function _snap_runtime_js()::String
           tsPending: false, w: 0, h: 0, hdrMsaa: null, hdrMsaaV: null, hdrTex: null, hdrV: null, depthMsaa: null, depthMsaaV: null, bloomTex: [], bloomV: [], bloomDownBg: [], bloomUpBg: [], combineBg: null,
         };
         ensureMapMeshes(0);
-        [['operator_torso', 'opTorso'], ['operator_leg', 'opLeg']].forEach(([f, k]) => loadMesh(`/assets/meshes/${f}.snapmesh`, g => (meshes[k] = g)));
-        (COPY.weapMeshes || []).forEach((n, i) => loadMesh(`/assets/meshes/${n}.snapmesh`, g => (meshes.weap[i] = g)));
+        [['operator_torso', 'opTorso'], ['operator_leg', 'opLeg']].forEach(([f, k]) => loadMesh(`assets/meshes/${f}.snapmesh`, g => (meshes[k] = g)));
+        (COPY.weapMeshes || []).forEach((n, i) => loadMesh(`assets/meshes/${n}.snapmesh`, g => (meshes.weap[i] = g)));
       } catch (e) { console.error('[SnapWebGPU]', e); }
     }
 
