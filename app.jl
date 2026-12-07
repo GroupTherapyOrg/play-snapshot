@@ -9,17 +9,19 @@ end
 cd(@__DIR__)
 
 using Therapy
+using WasmTarget
 
 include("packages/SnapMath/SnapMath.jl")
 include("packages/SnapSim/SnapSim.jl")
+include("packages/SnapEngine/SnapEngine.jl")
 include("packages/SnapWebGPU/SnapWebGPU.jl")
 register_snap_host_extension!()
 
 const BASE_PATH = String(rstrip(get(ENV, "SNAPSHOT_BASE_PATH", ""), '/'))
 const ASSET_PREFIX = isempty(BASE_PATH) ? "" : BASE_PATH
 
-const HEAD_EXTRA = """<meta name="description" content="play.snapshot.show — Browser arena FPS powered by pure Julia WasmGC simulation and WebGPU HDR rendering.">
-    <meta name="theme-color" content="#0a0c0e">
+const HEAD_EXTRA = """<meta name="description" content="play.snapshot.show - Browser arena FPS powered by pure Julia WasmGC simulation and WebGPU HDR rendering.">
+    <meta name="theme-color" content="#1c1814">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <link rel="manifest" href="$(ASSET_PREFIX)/manifest.json">
     <link rel="icon" type="image/svg+xml" href="$(ASSET_PREFIX)/icon.svg">
@@ -34,7 +36,7 @@ app = App(
     components_dir = "src/components",
     output_dir = "dist",
     base_path = BASE_PATH,
-    title = "SNAPSHOT — play.snapshot.show",
+    title = "play.snapshot",
     layout = :Layout,
     tailwind = false,
     dark_mode = false,

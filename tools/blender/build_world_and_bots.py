@@ -1,11 +1,13 @@
 """
-build_world_and_bots.py — Headless Blender 5.3+ hyper-realistic organic & architectural asset generator:
-  1. static/assets/meshes/operator_torso.snapmesh  (Catmull-Clark subdivided anatomical operator + gear + M4)
-  2. static/assets/meshes/operator_leg.snapmesh    (Catmull-Clark bloused tactical trouser + kneepad + boot)
-  3. static/assets/meshes/oilyard_props.snapmesh   (Full architectural 12-zone Desert Oil-Yard + sculpted terrain,
-                                                    corrugated containers, H-beams, T-walls, organic sandbags,
-                                                    eroded sandstone rocks, 3D desert mesas & distant pumpjacks!)
-100% clean-room original geometry for PLAY.SNAPSHOT (play.snapshot.show).
+build_world_and_bots.py - Headless Blender 5.3+ hyper-realistic asset generator for PLAY.SNAPSHOT.
+Generates:
+  1. static/assets/meshes/operator_torso.snapmesh   (Catmull-Clark anatomical operator + gear + BVH AO)
+  2. static/assets/meshes/operator_leg.snapmesh     (bloused combat trouser + Crye kneepad + grounded boot)
+  3. static/assets/meshes/oilyard_props.snapmesh    (inner playable arena |x|,|z|<=21m, tight shadow bounds)
+  4. static/assets/meshes/oilyard_exterior.snapmesh (230m sculpted sandstone mesas, dunes, pumpjacks, poles)
+
+Run via:
+  blender --background --python tools/blender/build_world_and_bots.py
 """
 
 import math
@@ -14,25 +16,29 @@ import sys
 from mathutils import Vector, noise
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, SCRIPT_DIR)
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
+
 from snapmesh_export import SnapMeshBuilder
 
 OUT_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..", "static", "assets", "meshes"))
 os.makedirs(OUT_DIR, exist_ok=True)
 
-# Material IDs matching SnapWebGPU WGSL PBR shader & 8-layer 512x512 PBR texture arrays
-MAT_SAND    = 1
-MAT_CONC    = 2
-MAT_RUST    = 3
-MAT_HAZARD  = 4
-MAT_STEEL   = 5
-MAT_OLIVE   = 6
-MAT_BLUE    = 8
-MAT_GUNMET  = 10
-MAT_CLOTH   = 11
-MAT_BRASS   = 12
-MAT_GLASS   = 13
-MAT_EMISS   = 20
+# Material IDs matching SnapWebGPU WGSL PBR shader & 10-layer 512x512 PBR texture arrays
+MAT_SAND    = 1   # layer_0: Desert Sand & Dry Gravel
+MAT_CONC    = 2   # layer_1: Weathered Poured Concrete
+MAT_RUST    = 3   # layer_2: Corrugated Rusted Steel (shipping containers only)
+MAT_HAZARD  = 4   # layer_3: Chipped Industrial Hazard Enamel
+MAT_STEEL   = 5   # layer_4: Galvanized Refinery Steel & Fine Diamond-Plate
+MAT_OLIVE   = 6   # layer_2: Corrugated Olive Container / Military Crate
+MAT_BLUE    = 8   # layer_2: Corrugated Blue Shipping Container
+MAT_GUNMET  = 10  # layer_5: Parkerized Brushed Gunmetal
+MAT_CLOTH   = 11  # layer_6: Tactical Desert Ripstop Camo & Polymer
+MAT_BRASS   = 12  # layer_7: Brushed Brass & Hardware
+MAT_GLASS   = 13  # layer_7: Smoked Ballistic/Window Glass
+MAT_WOOD    = 14  # layer_8: Weathered Industrial Timber & Rough-Sawn Planks
+MAT_DRUM    = 15  # layer_9: Smooth Painted & Pitted Industrial Steel (oil drums, pipes, silos, stack)
+MAT_EMISS   = 20  # Linear HDR emissive
 
 
 # =============================================================================
@@ -40,9 +46,7 @@ MAT_EMISS   = 20
 # =============================================================================
 def _torso_profile(chest_bulge=0.0):
     def fn(th):
-        # th=0 -> +X (right), th=pi/2 -> +Z (front/chest), th=-pi/2 -> -Z (back/spine)
         c, s = math.cos(th), math.sin(th)
-        # Subtle chest pectoral definition on +Z and spine furrow on -Z
         pec = chest_bulge * max(0.0, s) * (0.65 + 0.35 * math.cos(2.0 * th))
         spine = -0.05 * max(0.0, -s) * (1.0 - abs(c))
         return (1.0 + pec + spine, 0.0, 0.0)
@@ -51,7 +55,6 @@ def _torso_profile(chest_bulge=0.0):
 
 def _head_profile(jaw_t=0.0):
     def fn(th):
-        # Slight brow/nose projection forward (+Z) and tapered jaw
         s = math.sin(th)
         c = math.cos(th)
         nose = 0.09 * max(0.0, s) ** 3 * (1.0 - 0.6 * jaw_t)
@@ -72,7 +75,6 @@ def _add_organic_limb(b, pts_radii, color, mat_id=MAT_CLOTH, segs=12, subsurf=1,
             t = (p - Vector(pts_radii[i - 1][0])).normalized()
         else:
             t = (Vector(pts_radii[i + 1][0]) - Vector(pts_radii[i - 1][0])).normalized()
-        # Rotate local +Y axis onto tangent t
         q = Vector((0.0, 1.0, 0.0)).rotation_difference(t)
         eul = q.to_euler('XYZ')
         rings.append((pos, rx, rz, (eul.x, eul.y, eul.z)))
@@ -87,30 +89,31 @@ def build_operator_torso():
     """
     True Catmull-Clark subdivided anatomical special-forces operator upper body.
     Origin at hip center (y=0.72m world). Oriented +Z forward (mirrored to -Z on export).
+    Includes true BVH contact AO baking under vest, pouches, helmet brim, and arms.
     """
     b = SnapMeshBuilder(world_ao_mode=False)
 
-    # Grounded realistic desert multicam / coyote / charcoal tactical palette (ZERO cartoon neon!)
-    c_shirt   = (0.48, 0.43, 0.34)   # Arid coyote combat shirt with cloth creases
-    c_sleeve  = (0.44, 0.39, 0.31)   # Slightly weathered ripstop sleeves
-    c_carrier = (0.31, 0.25, 0.20)   # Coyote-umber Crye JPC plate carrier (crisp dark silhouette vs bright sand!)
-    c_pouch   = (0.24, 0.21, 0.17)   # Cordura nylon pouches & MOLLE
-    c_bala    = (0.16, 0.16, 0.15)   # Matte charcoal ripstop balaclava
-    c_helm    = (0.30, 0.28, 0.23)   # Matte tan-olive FAST ballistic helmet
+    c_shirt   = (0.49, 0.44, 0.35)   # Arid coyote combat shirt
+    c_sleeve  = (0.45, 0.40, 0.32)   # Weathered ripstop sleeves
+    c_carrier = (0.30, 0.24, 0.19)   # Coyote-umber Crye JPC plate carrier (crisp dark silhouette vs sand)
+    c_pouch   = (0.23, 0.20, 0.16)   # Cordura nylon pouches & MOLLE
+    c_molle   = (0.36, 0.31, 0.24)   # Raised MOLLE webbing straps
+    c_bala    = (0.15, 0.15, 0.14)   # Matte charcoal ripstop balaclava
+    c_helm    = (0.31, 0.29, 0.23)   # Matte tan-olive FAST ballistic helmet
     c_dark    = (0.12, 0.13, 0.14)   # Anodized rails / gunmetal / gloves
-    c_lens    = (0.06, 0.08, 0.10)   # Smoked reflective ballistic goggle polycarbonate (MAT_GLASS!)
+    c_lens    = (0.06, 0.09, 0.12)   # Smoked reflective ballistic goggle polycarbonate
     c_gun     = (0.13, 0.14, 0.16)   # Parkerized M4 Carbine
-    c_skin    = (0.58, 0.44, 0.35)   # Subtle natural skin tone around eye bridge
+    c_patch   = (0.46, 0.42, 0.34)   # Subdued Velcro shoulder/helmet IR patch
 
-    # 1. ANATOMICAL V-TAPER TORSO + WAIST + NECK COLLAR (Catmull-Clark + cloth folds!)
+    # 1. ANATOMICAL V-TAPER TORSO + WAIST + NECK COLLAR
     torso_rings = [
-        ((0.0, -0.02,  0.00), 0.165, 0.115, (0, 0, 0), _torso_profile(0.00)),  # Pelvis/hip
-        ((0.0,  0.08,  0.00), 0.158, 0.112, (0, 0, 0), _torso_profile(0.02)),  # Athletic waist
-        ((0.0,  0.20,  0.005),0.178, 0.126, (0, 0, 0), _torso_profile(0.05)),  # Mid ribcage
-        ((0.0,  0.34,  0.010),0.208, 0.142, (0, 0, 0), _torso_profile(0.11)),  # Broad chest / pectorals
-        ((0.0,  0.45,  0.005),0.222, 0.132, (0, 0, 0), _torso_profile(0.08)),  # Clavicle / shoulder shelf
-        ((0.0,  0.52, -0.005),0.135, 0.095, (0, 0, 0), _torso_profile(0.00)),  # Trapezius slope
-        ((0.0,  0.56, -0.005),0.082, 0.080, (0, 0, 0), None),                  # Combat shirt collar
+        ((0.0, -0.02,  0.00), 0.165, 0.115, (0, 0, 0), _torso_profile(0.00)),
+        ((0.0,  0.08,  0.00), 0.158, 0.112, (0, 0, 0), _torso_profile(0.02)),
+        ((0.0,  0.20,  0.005),0.178, 0.126, (0, 0, 0), _torso_profile(0.05)),
+        ((0.0,  0.34,  0.010),0.208, 0.142, (0, 0, 0), _torso_profile(0.11)),
+        ((0.0,  0.45,  0.005),0.222, 0.132, (0, 0, 0), _torso_profile(0.08)),
+        ((0.0,  0.52, -0.005),0.135, 0.095, (0, 0, 0), _torso_profile(0.00)),
+        ((0.0,  0.56, -0.005),0.082, 0.080, (0, 0, 0), None),
     ]
     b.add_organic_loft(
         torso_rings, segs=18, color=c_shirt, mat_id=MAT_CLOTH,
@@ -120,21 +123,23 @@ def build_operator_torso():
     # 2. BATTLE BELT + COBRA BUCKLE + DUMP POUCH + DROP-LEG HOLSTER
     belt_rings = [
         ((0.0, 0.00, 0.0), 0.180, 0.128, (0, 0, 0)),
-        ((0.0, 0.035,0.0), 0.185, 0.132, (0, 0, 0)),
+        ((0.0, 0.035,0.0), 0.186, 0.133, (0, 0, 0)),
         ((0.0, 0.070,0.0), 0.180, 0.128, (0, 0, 0)),
     ]
     b.add_organic_loft(belt_rings, segs=18, color=c_pouch, mat_id=MAT_CLOTH, subsurf_levels=1, cloth_amp=0.002)
-    b.add_box((0.0, 0.035, 0.136), (0.032, 0.022, 0.010), c_dark, MAT_GUNMET, bevel=0.004)  # Cobra buckle
-    b.add_subsurf_box((0.195, -0.02, 0.015), (0.036, 0.072, 0.055), c_dark, MAT_CLOTH, levels=1, crease_amp=0.002)  # Holster
-    b.add_subsurf_box((-0.14, 0.01, -0.115), (0.055, 0.068, 0.042), c_pouch, MAT_CLOTH, levels=1, crease_amp=0.004) # Dump pouch
+    b.add_box((0.0, 0.035, 0.136), (0.034, 0.022, 0.012), c_dark, MAT_GUNMET, bevel=0.004)
+    b.add_subsurf_box((0.196, -0.02, 0.015), (0.036, 0.072, 0.055), c_dark, MAT_CLOTH, levels=1, crease_amp=0.002)
+    b.add_subsurf_box((-0.14, 0.01, -0.115), (0.055, 0.068, 0.042), c_pouch, MAT_CLOTH, levels=1, crease_amp=0.004)
 
-    # 3. SCULPTED CRYE JPC BALLISTIC PLATE CARRIER + 3D MOLLE + ANGLED MAG POUCHES + HYDRATION PACK
-    # Front & Back contoured SAPI ballistic plates (Catmull-Clark subdivided!)
-    b.add_subsurf_box((0.0, 0.31,  0.145), (0.142, 0.168, 0.034), c_carrier, MAT_CLOTH, levels=2, rot_xyz=(-0.05, 0, 0), crease_amp=0.003)
-    b.add_subsurf_box((0.0, 0.32, -0.138), (0.145, 0.175, 0.036), c_carrier, MAT_CLOTH, levels=2, rot_xyz=( 0.04, 0, 0), crease_amp=0.003)
+    # 3. SCULPTED CRYE JPC BALLISTIC PLATE CARRIER + 3D MOLLE STRIPS + MAG POUCHES + HYDRATION PACK
+    b.add_subsurf_box((0.0, 0.31,  0.145), (0.144, 0.170, 0.034), c_carrier, MAT_CLOTH, levels=2, rot_xyz=(-0.05, 0, 0), crease_amp=0.003)
+    b.add_subsurf_box((0.0, 0.32, -0.138), (0.146, 0.176, 0.036), c_carrier, MAT_CLOTH, levels=2, rot_xyz=( 0.04, 0, 0), crease_amp=0.003)
     # Contoured cummerbund side bands wrapping ribcage
     b.add_subsurf_box((-0.178, 0.24, 0.0), (0.042, 0.075, 0.132), c_carrier, MAT_CLOTH, levels=1, crease_amp=0.002)
     b.add_subsurf_box(( 0.178, 0.24, 0.0), (0.042, 0.075, 0.132), c_carrier, MAT_CLOTH, levels=1, crease_amp=0.002)
+    # Raised horizontal MOLLE webbing straps across front chest & cummerbund
+    for my in (0.345, 0.382, 0.418):
+        b.add_box((0.0, my, 0.174), (0.112, 0.009, 0.007), c_molle, MAT_CLOTH, bevel=0.002)
     # Padded shoulder straps curving over trapezius
     for sx in (-0.118, 0.118):
         _add_organic_limb(b, [
@@ -143,13 +148,13 @@ def build_operator_torso():
             ((sx, 0.50, -0.045), 0.038, 0.016),
             ((sx, 0.44, -0.115), 0.036, 0.014),
         ], c_carrier, MAT_CLOTH, segs=8, subsurf=1, cloth_amp=0.0015)
-    # Triple 5.56 STANAG mag pouches on front plate + exposed curved magazine tops
+    # Triple 5.56 STANAG mag pouches on front plate + exposed magazine tops + shock-cord retention tabs
     for px in (-0.088, 0.0, 0.088):
         b.add_subsurf_box((px, 0.225, 0.184), (0.036, 0.068, 0.028), c_pouch, MAT_CLOTH, levels=1, crease_amp=0.002)
-        b.add_box((px, 0.295, 0.182), (0.025, 0.024, 0.014), c_dark, MAT_GUNMET, bevel=0.003)  # Mag pull tab
-    # Admin Velcro panel + PTT comms box on upper chest
-    b.add_subsurf_box((0.0, 0.395, 0.178), (0.085, 0.042, 0.016), c_pouch, MAT_CLOTH, levels=1, crease_amp=0.0015)
-    b.add_box((-0.105, 0.415, 0.165), (0.022, 0.034, 0.018), c_dark, MAT_GUNMET, bevel=0.004)  # PTT unit
+        b.add_box((px, 0.295, 0.182), (0.025, 0.024, 0.014), c_dark, MAT_GUNMET, bevel=0.003)
+    # Admin Velcro patch + PTT comms box + shoulder Velcro patches
+    b.add_subsurf_box((0.0, 0.398, 0.178), (0.072, 0.034, 0.012), c_patch, MAT_CLOTH, levels=1, crease_amp=0.001)
+    b.add_box((-0.105, 0.418, 0.166), (0.022, 0.034, 0.018), c_dark, MAT_GUNMET, bevel=0.004)
     # Sculpted tactical assault hydration pack on back + PRC-152 whip antenna
     b.add_subsurf_box((0.0, 0.31, -0.205), (0.128, 0.175, 0.056), c_pouch, MAT_CLOTH, levels=2, crease_amp=0.006, crease_freq=14.0)
     b.add_cyl((-0.145, 0.45, -0.175), (-0.175, 0.88, -0.205), 0.0045, 0.0025, segs=6, color=c_dark, mat_id=MAT_GUNMET)
@@ -158,34 +163,32 @@ def build_operator_torso():
     head_rings = [
         ((0.0, 0.55,  0.000), 0.064, 0.064, (0, 0, 0), None),
         ((0.0, 0.61,  0.005), 0.066, 0.072, (0, 0, 0), None),
-        ((0.0, 0.66,  0.018), 0.078, 0.095, (0, 0, 0), _head_profile(0.9)),  # Jaw / chin
-        ((0.0, 0.72,  0.016), 0.094, 0.108, (0, 0, 0), _head_profile(0.4)),  # Cheekbones / nose bridge
-        ((0.0, 0.78,  0.008), 0.102, 0.118, (0, 0, 0), _head_profile(0.1)),  # Brow
-        ((0.0, 0.84, -0.002), 0.098, 0.114, (0, 0, 0), None),                # Cranium
-        ((0.0, 0.885,-0.008), 0.062, 0.074, (0, 0, 0), None),                # Crown
+        ((0.0, 0.66,  0.018), 0.078, 0.095, (0, 0, 0), _head_profile(0.9)),
+        ((0.0, 0.72,  0.016), 0.094, 0.108, (0, 0, 0), _head_profile(0.4)),
+        ((0.0, 0.78,  0.008), 0.102, 0.118, (0, 0, 0), _head_profile(0.1)),
+        ((0.0, 0.84, -0.002), 0.098, 0.114, (0, 0, 0), None),
+        ((0.0, 0.885,-0.008), 0.062, 0.074, (0, 0, 0), None),
     ]
     b.add_organic_loft(
-        head_rings, segs=16, color=c_bala, mat_id=MAT_CLOTH,
-        subsurf_levels=1, cloth_amp=0.0022, cloth_freq=26.0, smooth_deg=88.0,
+        head_rings, segs=18, color=c_bala, mat_id=MAT_CLOTH,
+        subsurf_levels=1, cloth_amp=0.0022, cloth_freq=24.0, smooth_deg=88.0,
     )
-    # Subtle skin strip visible behind smoked ballistic goggles
-    b.add_subsurf_box((0.0, 0.755, 0.108), (0.062, 0.022, 0.016), c_skin, MAT_CLOTH, levels=1)
-
-    # High-Cut Sculpted OPS-CORE / FAST Ballistic Helmet Shell (smooth organic curvature!)
+    # High-Cut Ops-Core FAST Ballistic Helmet shell with distinct brow overhang
     helm_rings = [
-        ((0.0, 0.765, -0.018), 0.122, 0.136, (-0.10, 0, 0), None),  # High-cut rim above ears
-        ((0.0, 0.805, -0.012), 0.128, 0.144, (-0.06, 0, 0), None),  # Mid shell
-        ((0.0, 0.855, -0.006), 0.122, 0.138, ( 0.00, 0, 0), None),  # Upper dome
-        ((0.0, 0.895, -0.006), 0.092, 0.108, ( 0.00, 0, 0), None),  # Crown
-        ((0.0, 0.918, -0.008), 0.042, 0.052, ( 0.00, 0, 0), None),  # Apex
+        ((0.0, 0.780, -0.004), 0.118, 0.136, (-0.08, 0, 0), None),
+        ((0.0, 0.815, -0.002), 0.126, 0.144, (-0.04, 0, 0), None),
+        ((0.0, 0.855, -0.006), 0.122, 0.138, ( 0.00, 0, 0), None),
+        ((0.0, 0.895, -0.006), 0.092, 0.108, ( 0.00, 0, 0), None),
+        ((0.0, 0.918, -0.008), 0.042, 0.052, ( 0.00, 0, 0), None),
     ]
     b.add_organic_loft(helm_rings, segs=18, color=c_helm, mat_id=MAT_STEEL, subsurf_levels=1, cloth_amp=0.0008, smooth_deg=88.0)
-    # Side ARC Accessory Rails + Rear Counterweight Battery Pack
+    # Side ARC Accessory Rails + Rear Counterweight Battery Pack + Helmet IR Strobe
     for sx in (-0.126, 0.126):
         b.add_box((sx, 0.795, 0.012), (0.010, 0.016, 0.072), c_dark, MAT_GUNMET, bevel=0.003)
-    b.add_subsurf_box((0.0, 0.775, -0.145), (0.055, 0.032, 0.024), c_pouch, MAT_CLOTH, levels=1)  # Counterweight
+    b.add_subsurf_box((0.0, 0.775, -0.145), (0.055, 0.032, 0.024), c_pouch, MAT_CLOTH, levels=1)
+    b.add_box((0.0, 0.905, -0.052), (0.022, 0.014, 0.032), c_dark, MAT_GUNMET, bevel=0.003)
 
-    # Peltor ComTac Tactical Ear-Pro Headset + Curved Boom Mic!
+    # Peltor ComTac Tactical Ear-Pro Headset + Curved Boom Mic
     for sx in (-0.118, 0.118):
         b.add_subsurf_box((sx, 0.735, -0.006), (0.024, 0.044, 0.036), c_pouch, MAT_GUNMET, levels=1)
     _add_organic_limb(b, [
@@ -194,14 +197,14 @@ def build_operator_torso():
         ((-0.035, 0.692, 0.122), 0.006, 0.006),
     ], c_dark, MAT_GUNMET, segs=6, subsurf=0, cloth_amp=0.0)
 
-    # Wilcox NVG Shroud + Dual-Tube Articulated Binocular NVGs (flipped up on helmet brow!)
+    # Wilcox NVG Shroud + Dual-Tube Articulated Binocular NVGs (flipped up on helmet brow)
     b.add_box((0.0, 0.838, 0.132), (0.034, 0.030, 0.018), c_dark, MAT_GUNMET, bevel=0.004)
-    b.add_box((0.0, 0.868, 0.156), (0.052, 0.014, 0.018), c_dark, MAT_GUNMET, bevel=0.003)  # NVG bridge
+    b.add_box((0.0, 0.868, 0.156), (0.052, 0.014, 0.018), c_dark, MAT_GUNMET, bevel=0.003)
     for nx in (-0.036, 0.036):
         b.add_cyl((nx, 0.862, 0.142), (nx, 0.905, 0.195), 0.019, 0.021, segs=12, color=c_dark, mat_id=MAT_GUNMET)
         b.add_cyl((nx, 0.903, 0.192), (nx, 0.910, 0.200), 0.016, 0.016, segs=12, color=(0.08, 0.16, 0.22), mat_id=MAT_GLASS)
 
-    # Realistic Curved Smoked-Glass Ballistic Goggles (dark glossy reflective polycarbonate, NOT glowing orange!)
+    # Curved Smoked-Glass Ballistic Goggles
     goggle_rings = [
         ((-0.092, 0.758, 0.088), 0.012, 0.026, (0, 0.65, 0)),
         ((-0.052, 0.758, 0.126), 0.012, 0.028, (0, 0.25, 0)),
@@ -217,18 +220,16 @@ def build_operator_torso():
     ]
     b.add_organic_loft(lens_rings, segs=10, color=c_lens, mat_id=MAT_GLASS, subsurf_levels=1, smooth_deg=85.0)
 
-    # 5. SCULPTED ANATOMICAL ARMS + ELBOW PADS + TACTICAL GLOVES (holding M4 Carbine naturally!)
-    # Right arm (deltoid -> bicep -> bent elbow -> tapered forearm -> trigger hand)
+    # 5. SCULPTED ANATOMICAL ARMS + ELBOW PADS + TACTICAL GLOVES
     _add_organic_limb(b, [
-        ((0.205, 0.455, -0.005), 0.076, 0.074),  # Deltoid cap
-        ((0.255, 0.375,  0.025), 0.066, 0.064),  # Bicep
-        ((0.275, 0.275,  0.085), 0.056, 0.056),  # Elbow
-        ((0.228, 0.285,  0.195), 0.052, 0.050),  # Forearm
-        ((0.180, 0.295,  0.275), 0.036, 0.034),  # Wrist cuff
+        ((0.205, 0.455, -0.005), 0.076, 0.074),
+        ((0.255, 0.375,  0.025), 0.066, 0.064),
+        ((0.275, 0.275,  0.085), 0.056, 0.056),
+        ((0.228, 0.285,  0.195), 0.052, 0.050),
+        ((0.180, 0.295,  0.275), 0.036, 0.034),
     ], c_sleeve, MAT_CLOTH, segs=12, subsurf=1, cloth_amp=0.0045)
-    b.add_subsurf_box((0.175, 0.295, 0.300), (0.036, 0.038, 0.044), c_dark, MAT_CLOTH, levels=1)  # Right gloved hand
+    b.add_subsurf_box((0.175, 0.295, 0.300), (0.036, 0.038, 0.044), c_dark, MAT_CLOTH, levels=1)
 
-    # Left arm (deltoid -> bicep -> elbow -> forearm reaching to Picatinny handguard -> support hand)
     _add_organic_limb(b, [
         ((-0.205, 0.455, -0.005), 0.076, 0.074),
         ((-0.245, 0.365,  0.065), 0.066, 0.064),
@@ -236,206 +237,279 @@ def build_operator_torso():
         ((-0.055, 0.295,  0.345), 0.050, 0.048),
         (( 0.115, 0.312,  0.475), 0.036, 0.034),
     ], c_sleeve, MAT_CLOTH, segs=12, subsurf=1, cloth_amp=0.0045)
-    b.add_subsurf_box((0.145, 0.318, 0.495), (0.036, 0.036, 0.045), c_dark, MAT_CLOTH, levels=1)  # Left gloved hand
+    b.add_subsurf_box((0.145, 0.318, 0.495), (0.036, 0.036, 0.045), c_dark, MAT_CLOTH, levels=1)
 
     # 6. HIGH-DETAIL 3RD-PERSON M4A1 SOPMOD CARBINE
     gx = 0.168
-    # Upper & lower receiver + pistol grip + SOPMOD crane stock
     b.add_box((gx, 0.345, 0.355), (0.024, 0.038, 0.115), c_gun, MAT_GUNMET, bevel=0.005)
     b.add_box((gx, 0.280, 0.282), (0.017, 0.055, 0.022), c_dark, MAT_CLOTH, bevel=0.004, rot_xyz=(-0.30, 0, 0))
     b.add_cyl((gx, 0.355, 0.240), (gx, 0.355, 0.095), 0.016, 0.016, segs=10, color=c_dark, mat_id=MAT_GUNMET)
-    b.add_box((gx, 0.335, 0.115), (0.024, 0.052, 0.075), c_pouch, MAT_CLOTH, bevel=0.008)  # Crane stock
-    # Quad-rail handguard + PEQ-15 laser module + vertical foregrip
+    b.add_box((gx, 0.335, 0.115), (0.024, 0.052, 0.075), c_pouch, MAT_CLOTH, bevel=0.008)
     b.add_box((gx, 0.348, 0.540), (0.026, 0.028, 0.105), c_dark, MAT_GUNMET, bevel=0.004)
-    b.add_box((gx, 0.386, 0.575), (0.018, 0.014, 0.042), c_pouch, MAT_CLOTH, bevel=0.003)  # Tan PEQ-15
+    b.add_box((gx, 0.386, 0.575), (0.018, 0.014, 0.042), c_pouch, MAT_CLOTH, bevel=0.003)
     b.add_cyl((gx, 0.320, 0.515), (gx, 0.260, 0.515), 0.012, 0.011, segs=8, color=c_dark, mat_id=MAT_CLOTH)
-    # Free-float barrel + gas block + A2 birdcage flash hider
     b.add_cyl((gx, 0.350, 0.640), (gx, 0.350, 0.820), 0.011, 0.010, segs=10, color=c_dark, mat_id=MAT_GUNMET)
     b.add_cyl((gx, 0.350, 0.815), (gx, 0.350, 0.865), 0.013, 0.013, segs=10, color=c_gun, mat_id=MAT_GUNMET)
-    # Curved 30-rd STANAG magazine + EOTech holographic optic
     b.add_box((gx, 0.250, 0.405), (0.014, 0.078, 0.028), c_pouch, MAT_GUNMET, bevel=0.004, rot_xyz=(0.16, 0, 0))
     b.add_box((gx, 0.398, 0.355), (0.022, 0.026, 0.048), c_dark, MAT_GUNMET, bevel=0.004)
 
-    return b.export(os.path.join(OUT_DIR, "operator_torso.snapmesh"))
+    return b.export(os.path.join(OUT_DIR, "operator_torso.snapmesh"), bvh_ao=True, ao_rays=16, ao_max_dist=0.45, ao_strength=0.62)
 
 
 def build_operator_leg():
     """
     Catmull-Clark subdivided bloused tactical combat trouser + Crye kneepad + sculpted desert combat boot.
-    Origin at hip socket (y=0.72 world), extends cleanly down to y=-0.72 (ground).
+    Origin at hip socket (y=0.72 world), boot sole contacts ground cleanly at y=-0.722 (world y=-0.002).
     """
     b = SnapMeshBuilder(world_ao_mode=False)
-    c_pant  = (0.47, 0.42, 0.33)   # Arid multicam combat trouser
-    c_pad   = (0.18, 0.17, 0.15)   # Molded Crye kneepad
-    c_boot  = (0.36, 0.29, 0.21)   # Suede desert combat boot
-    c_sole  = (0.15, 0.14, 0.13)   # Lugged Vibram rubber outsole
+    c_pant  = (0.47, 0.42, 0.33)
+    c_pad   = (0.17, 0.16, 0.14)
+    c_boot  = (0.36, 0.29, 0.21)
+    c_sole  = (0.14, 0.13, 0.12)
 
-    # 1. ORGANIC BLOUSED COMBAT TROUSER (hip -> muscular thigh -> knee -> bloused calf -> ankle cuff!)
     leg_rings = [
-        ((0.0,  0.00,  0.000), 0.094, 0.092, (0, 0, 0)),  # Hip socket
-        ((0.0, -0.11,  0.008), 0.092, 0.090, (0, 0, 0)),  # Upper thigh
-        ((0.0, -0.24,  0.014), 0.082, 0.080, (0, 0, 0)),  # Lower thigh
-        ((0.0, -0.34,  0.018), 0.068, 0.068, (0, 0, 0)),  # Knee joint
-        ((0.0, -0.45,  0.002), 0.072, 0.072, (0, 0, 0)),  # Bloused calf
-        ((0.0, -0.56, -0.006), 0.064, 0.064, (0, 0, 0)),  # Tapered lower shin
-        ((0.0, -0.60, -0.004), 0.056, 0.056, (0, 0, 0)),  # Bloused boot cuff
+        ((0.0,  0.015, 0.000), 0.095, 0.093, (0, 0, 0)),
+        ((0.0, -0.11,  0.008), 0.092, 0.090, (0, 0, 0)),
+        ((0.0, -0.24,  0.014), 0.082, 0.080, (0, 0, 0)),
+        ((0.0, -0.34,  0.018), 0.068, 0.068, (0, 0, 0)),
+        ((0.0, -0.45,  0.002), 0.072, 0.072, (0, 0, 0)),
+        ((0.0, -0.56, -0.006), 0.064, 0.064, (0, 0, 0)),
+        ((0.0, -0.60, -0.004), 0.056, 0.056, (0, 0, 0)),
     ]
     b.add_organic_loft(
         leg_rings, segs=14, color=c_pant, mat_id=MAT_CLOTH,
         subsurf_levels=1, cloth_amp=0.0055, cloth_freq=18.0, smooth_deg=88.0,
     )
-    # Cargo pocket on outer thigh + Crye curved hard-shell kneepad
+    # Cargo pocket + Crye curved hard-shell kneepad + rear knee retention strap
     b.add_subsurf_box((0.068, -0.18, 0.006), (0.026, 0.068, 0.052), (0.42, 0.37, 0.29), MAT_CLOTH, levels=1, crease_amp=0.003)
-    b.add_subsurf_box((0.0, -0.34, 0.066), (0.054, 0.064, 0.026), c_pad, MAT_GUNMET, levels=2, crease_amp=0.001)
+    b.add_subsurf_box((0.0, -0.34, 0.068), (0.054, 0.064, 0.026), c_pad, MAT_GUNMET, levels=2, crease_amp=0.001)
 
-    # 2. SCULPTED DESERT COMBAT BOOT (curved ankle shaft + rounded toe cap + lugged Vibram sole)
+    # Sculpted desert combat boot + Vibram lugged outsole seated cleanly at y=-0.722 (ground y=0.0 when hip=0.72)
     boot_rings = [
         ((0.0, -0.57, -0.002), 0.054, 0.056, (0, 0, 0)),
         ((0.0, -0.635, 0.012), 0.056, 0.072, (0, 0, 0)),
         ((0.0, -0.675, 0.048), 0.060, 0.112, (0, 0, 0)),
-        ((0.0, -0.700, 0.052), 0.062, 0.118, (0, 0, 0)),
+        ((0.0, -0.702, 0.052), 0.062, 0.118, (0, 0, 0)),
     ]
     b.add_organic_loft(boot_rings, segs=14, color=c_boot, mat_id=MAT_CLOTH, subsurf_levels=1, cloth_amp=0.0015, smooth_deg=82.0)
-    b.add_subsurf_box((0.0, -0.710, 0.052), (0.064, 0.016, 0.122), c_sole, MAT_CLOTH, levels=1)
+    b.add_box((0.0, -0.712, 0.052), (0.062, 0.011, 0.120), c_sole, MAT_CLOTH, bevel=0.005, segments=1)
 
-    return b.export(os.path.join(OUT_DIR, "operator_leg.snapmesh"))
+    return b.export(os.path.join(OUT_DIR, "operator_leg.snapmesh"), bvh_ao=True, ao_rays=16, ao_max_dist=0.35, ao_strength=0.58)
 
 
 # =============================================================================
-# 2. HYPER-REALISTIC ARCHITECTURAL HELPERS FOR DESERT OIL-YARD
+# 2. ARCHITECTURAL HELPERS & WEATHERING SHADERS FOR DESERT OIL-YARD
 # =============================================================================
 W = lambda x, y, z: (x, y, -z)  # Convert world (x, y, z_south) -> exporter Z-mirrored coords
 
 
+def _make_wall_weather_fn(base_rgb, top_y=5.0, rust_streak=0.16, base_dust=0.14):
+    """Per-vertex weathering: base sand-splash/damp darkening + vertical rust/rain runoff streaks."""
+    br, bg, bb = base_rgb
+
+    def fn(co, n):
+        # Vertical streak noise (stretched vertically)
+        sn = noise.noise(Vector((co.x * 1.45 + co.z * 1.45, co.y * 0.22, 2.7)))
+        top_t = max(0.0, min(1.0, (co.y - (top_y - 2.2)) / 2.2))
+        streak = max(0.0, sn - 0.15) * top_t * rust_streak
+        # Damp & dusty base splash near ground y < 0.75m
+        bot_t = max(0.0, 1.0 - max(0.0, co.y) / 0.75)
+        grime = bot_t * base_dust
+        # Slight panel-to-panel discoloration
+        var = 0.95 + 0.08 * noise.noise(co * 0.42 + Vector((4.1, 1.3, 6.2)))
+        r = br * var * (1.0 - grime * 0.85) - streak * 0.22
+        g = bg * var * (1.0 - grime * 0.95) - streak * 0.48
+        b_c = bb * var * (1.0 - grime * 1.05) - streak * 0.65
+        return (min(1.0, max(0.10, r)), min(1.0, max(0.09, g)), min(1.0, max(0.08, b_c)))
+
+    return fn
+
+
+def _make_container_weather_fn(base_rgb):
+    """Subtle desert dust along bottom rail + rust/sun-bleach variation on container sides and roof."""
+    br, bg, bb = base_rgb
+
+    def fn(co, n):
+        bot_dust = max(0.0, 1.0 - max(0.0, co.y) / 0.55) * 0.26
+        vn = noise.noise(Vector((co.x * 0.85, co.y * 0.30, co.z * 0.85)))
+        rust_s = max(0.0, vn - 0.28) * 0.28
+        roof_fade = 0.08 if n.y > 0.75 else 0.0
+        r = br * (1.0 - bot_dust - rust_s * 0.25) + 0.72 * bot_dust + 0.34 * rust_s + roof_fade
+        g = bg * (1.0 - bot_dust - rust_s * 0.55) + 0.60 * bot_dust + 0.13 * rust_s + roof_fade * 0.9
+        b_c = bb * (1.0 - bot_dust - rust_s * 0.70) + 0.44 * bot_dust + 0.05 * rust_s + roof_fade * 0.8
+        return (min(1.0, max(0.08, r)), min(1.0, max(0.07, g)), min(1.0, max(0.06, b_c)))
+
+    return fn
+
+
+def _make_smokestack_color_fn(base_rgb):
+    """Refinery smokestack: rust-oxide body transitioning into heavy black-brown charred soot near top."""
+    br, bg, bb = base_rgb
+
+    def fn(co, _n):
+        # Soot begins around y=12.5m and becomes deep charred soot by y=18.5m
+        n1 = noise.noise(Vector((co.x * 1.6, co.y * 0.35, co.z * 1.6)))
+        soot_t = max(0.0, min(1.0, (co.y - 12.2 + n1 * 1.8) / 6.4))
+        soot = soot_t * soot_t * 0.82
+        # Vertical oil/rust streaking down stack walls
+        st = max(0.0, noise.noise(Vector((co.x * 2.8, co.y * 0.14, co.z * 2.8))) - 0.1) * 0.20
+        r = (br * (1.0 - st * 0.4) + 0.18 * st) * (1.0 - soot) + 0.10 * soot
+        g = (bg * (1.0 - st * 0.6) + 0.09 * st) * (1.0 - soot) + 0.09 * soot
+        b_c = (bb * (1.0 - st * 0.7) + 0.05 * st) * (1.0 - soot) + 0.08 * soot
+        return (min(1.0, max(0.06, r)), min(1.0, max(0.06, g)), min(1.0, max(0.06, b_c)))
+
+    return fn
+
+
+def _make_drum_oil_fn(base_rgb):
+    """Oil drum weathering: dark oil grime pooling near top lip and bottom rim."""
+    br, bg, bb = base_rgb
+
+    def fn(co, _n):
+        drip = max(0.0, noise.noise(Vector((co.x * 5.0, co.y * 1.1, co.z * 5.0))) - 0.15) * 0.35
+        bot_oil = max(0.0, 1.0 - max(0.0, co.y) / 0.25) * 0.32
+        top_oil = max(0.0, (co.y - 0.72) / 0.20) * 0.24
+        g_amt = min(0.62, drip + bot_oil + top_oil)
+        return (
+            max(0.06, br * (1.0 - g_amt * 0.68)),
+            max(0.06, bg * (1.0 - g_amt * 0.72)),
+            max(0.05, bb * (1.0 - g_amt * 0.74)),
+        )
+
+    return fn
+
+
 def add_ibeam(b, p0, p1, w=0.58, d=0.58, flange=0.09, web=0.09, color=(0.26, 0.28, 0.31), mat_id=MAT_STEEL):
-    """Real H-profile structural steel I-beam (two flanges + central web, not a flat grey stick!)."""
+    """True structural H-profile / I-beam steel column (embedded firmly into ground at bottom)."""
     x0, y0, z0 = p0
     x1, y1, z1 = p1
-    cx, cy, cz = (x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5
-    hy = abs(y1 - y0) * 0.5
-    if hy > 0.1:
-        # Vertical H-beam column
-        b.add_box(W(cx, cy, cz), (w * 0.5, hy, web * 0.5), color, mat_id, bevel=0.012, segments=1)
-        b.add_box(W(cx, cy, cz - d * 0.5 + flange * 0.5), (w * 0.5, hy, flange * 0.5), color, mat_id, bevel=0.012, segments=1)
-        b.add_box(W(cx, cy, cz + d * 0.5 - flange * 0.5), (w * 0.5, hy, flange * 0.5), color, mat_id, bevel=0.012, segments=1)
-        # Concrete anchor pedestal + steel baseplate
-        b.add_box(W(cx, y0 + 0.12, cz), (w * 0.62, 0.12, d * 0.62), (0.58, 0.54, 0.47), MAT_CONC, bevel=0.03)
-        b.add_box(W(cx, y0 + 0.25, cz), (w * 0.56, 0.03, d * 0.56), (0.20, 0.21, 0.23), MAT_STEEL, bevel=0.008)
+    cy = 0.5 * (y0 + y1)
+    hy = 0.5 * abs(y1 - y0)
+    b.add_box(W(x0, cy, z0 - d * 0.5 + flange * 0.5), (w * 0.5, hy, flange * 0.5), color, mat_id, bevel=0.015, segments=1)
+    b.add_box(W(x0, cy, z0 + d * 0.5 - flange * 0.5), (w * 0.5, hy, flange * 0.5), color, mat_id, bevel=0.015, segments=1)
+    b.add_box(W(x0, cy, z0), (web * 0.5, hy, d * 0.5 - flange * 0.5), color, mat_id, bevel=0.012, segments=1)
+    # Bolted steel baseplate sunk -0.10m into sand so column never floats
+    b.add_box(W(x0, -0.02, z0), (w * 0.68, 0.08, d * 0.68), (0.20, 0.21, 0.22), MAT_STEEL, bevel=0.018, segments=1)
 
 
 def add_ladder_mesh(b, x, z, y0, y1, width=0.60, face='S'):
-    """Detailed industrial steel rung ladder with side stringers, stand-off brackets & anti-slip rungs."""
-    c_steel = (0.25, 0.27, 0.30)
-    c_rung  = (0.50, 0.44, 0.30)
+    """Detailed industrial steel rung ladder with side rails, rungs, and wall-standoff brackets."""
+    c_rail = (0.26, 0.28, 0.30)
+    c_rung = (0.36, 0.37, 0.38)
     hw = width * 0.5
+    y_bot = min(y0, -0.06)
     if face in ('S', 'N'):
-        b.add_cyl(W(x - hw, y0, z), W(x - hw, y1, z), 0.028, 0.028, segs=8, color=c_steel, mat_id=MAT_STEEL)
-        b.add_cyl(W(x + hw, y0, z), W(x + hw, y1, z), 0.028, 0.028, segs=8, color=c_steel, mat_id=MAT_STEEL)
-        y = y0 + 0.30
+        b.add_cyl(W(x - hw, y_bot, z), W(x - hw, y1, z), 0.032, 0.032, segs=8, color=c_rail, mat_id=MAT_STEEL)
+        b.add_cyl(W(x + hw, y_bot, z), W(x + hw, y1, z), 0.032, 0.032, segs=8, color=c_rail, mat_id=MAT_STEEL)
+        y = y0 + 0.28
         while y < y1 - 0.12:
-            b.add_cyl(W(x - hw, y, z), W(x + hw, y, z), 0.016, 0.016, segs=8, color=c_rung, mat_id=MAT_STEEL)
-            y += 0.34
+            b.add_cyl(W(x - hw, y, z), W(x + hw, y, z), 0.018, 0.018, segs=8, color=c_rung, mat_id=MAT_STEEL)
+            y += 0.32
+        dz = -0.22 if face == 'S' else 0.22
+        for by in (y0 + 0.9, 0.5 * (y0 + y1), y1 - 0.6):
+            if y0 < by < y1:
+                b.add_box(W(x - hw, by, z + dz * 0.5), (0.025, 0.03, abs(dz) * 0.5), c_rail, MAT_STEEL)
+                b.add_box(W(x + hw, by, z + dz * 0.5), (0.025, 0.03, abs(dz) * 0.5), c_rail, MAT_STEEL)
     else:
-        b.add_cyl(W(x, y0, z - hw), W(x, y1, z - hw), 0.028, 0.028, segs=8, color=c_steel, mat_id=MAT_STEEL)
-        b.add_cyl(W(x, y0, z + hw), W(x, y1, z + hw), 0.028, 0.028, segs=8, color=c_steel, mat_id=MAT_STEEL)
-        y = y0 + 0.30
+        b.add_cyl(W(x, y_bot, z - hw), W(x, y1, z - hw), 0.032, 0.032, segs=8, color=c_rail, mat_id=MAT_STEEL)
+        b.add_cyl(W(x, y_bot, z + hw), W(x, y1, z + hw), 0.032, 0.032, segs=8, color=c_rail, mat_id=MAT_STEEL)
+        y = y0 + 0.28
         while y < y1 - 0.12:
-            b.add_cyl(W(x, y, z - hw), W(x, y, z + hw), 0.016, 0.016, segs=8, color=c_rung, mat_id=MAT_STEEL)
-            y += 0.34
+            b.add_cyl(W(x, y, z - hw), W(x, y, z + hw), 0.018, 0.018, segs=8, color=c_rung, mat_id=MAT_STEEL)
+            y += 0.32
+        dx = -0.22 if face == 'E' else 0.22
+        for by in (y0 + 0.8, y1 - 0.5):
+            if y0 < by < y1:
+                b.add_box(W(x + dx * 0.5, by, z - hw), (abs(dx) * 0.5, 0.03, 0.025), c_rail, MAT_STEEL)
+                b.add_box(W(x + dx * 0.5, by, z + hw), (abs(dx) * 0.5, 0.03, 0.025), c_rail, MAT_STEEL)
 
 
-def add_flanged_pipe(b, p0, p1, radius=0.45, color=(0.50, 0.32, 0.21), mat_id=MAT_RUST):
-    """Industrial cylindrical oil pipeline with bolted steel expansion collar flanges."""
-    b.add_cyl(W(*p0), W(*p1), radius, radius, segs=20, color=color, mat_id=mat_id)
-    dx, dy, dz = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
-    length = math.hypot(dx, math.hypot(dy, dz))
-    if length < 0.8:
-        return
-    steps = max(2, int(length / 2.8))
-    for i in range(steps + 1):
-        t = i / steps
-        t0 = max(0.0, t - 0.018)
-        t1 = min(1.0, t + 0.018)
-        q0 = (p0[0] + dx * t0, p0[1] + dy * t0, p0[2] + dz * t0)
-        q1 = (p0[0] + dx * t1, p0[1] + dy * t1, p0[2] + dz * t1)
-        b.add_cyl(W(*q0), W(*q1), radius * 1.18, radius * 1.18, segs=20, color=(0.24, 0.25, 0.27), mat_id=MAT_STEEL)
+def add_flanged_pipe(b, p0, p1, radius=0.45, color=(0.50, 0.32, 0.21), mat_id=MAT_DRUM):
+    """Smooth cylindrical welded refinery steel pipeline with bolted flange collars (uses MAT_DRUM)."""
+    v0 = Vector(W(*p0))
+    v1 = Vector(W(*p1))
+    b.add_cyl(v0, v1, radius, radius, segs=22, color=color, mat_id=mat_id, smooth_deg=75.0)
+    length = (v1 - v0).length
+    if length > 1.2:
+        steps = max(2, int(length / 2.6))
+        c_flange = (color[0] * 0.55, color[1] * 0.55, color[2] * 0.55)
+        for i in range(steps + 1):
+            t = i / steps
+            c = v0.lerp(v1, t)
+            d = (v1 - v0).normalized()
+            b.add_cyl(c - d * 0.06, c + d * 0.06, radius * 1.15, radius * 1.15, segs=22, color=c_flange, mat_id=MAT_STEEL, smooth_deg=45.0)
 
 
 def add_valve_wheel(b, center, axis='Z', radius=0.26, color=(0.62, 0.17, 0.13)):
-    """Industrial spoked red refinery shutoff valve handwheel."""
+    """Industrial red cast-iron refinery handwheel valve with stem and 4 spokes."""
     cx, cy, cz = center
-    if axis == 'Z':
-        b.add_cyl(W(cx, cy, cz - 0.18), W(cx, cy, cz), 0.032, 0.032, segs=8, color=(0.25, 0.26, 0.28), mat_id=MAT_STEEL)
-        b.add_tube(W(cx, cy, cz - 0.025), W(cx, cy, cz + 0.025), radius, radius - 0.035, segs=16, color=color, mat_id=MAT_RUST)
-        for a in (0.0, math.pi / 3.0, 2.0 * math.pi / 3.0):
-            dx, dy = math.cos(a) * radius, math.sin(a) * radius
-            b.add_cyl(W(cx - dx, cy - dy, cz), W(cx + dx, cy + dy, cz), 0.016, 0.016, segs=6, color=color, mat_id=MAT_RUST)
-    else:
-        b.add_cyl(W(cx - 0.18, cy, cz), W(cx, cy, cz), 0.032, 0.032, segs=8, color=(0.25, 0.26, 0.28), mat_id=MAT_STEEL)
-        b.add_tube(W(cx - 0.025, cy, cz), W(cx + 0.025, cy, cz), radius, radius - 0.035, segs=16, color=color, mat_id=MAT_RUST)
-        for a in (0.0, math.pi / 3.0, 2.0 * math.pi / 3.0):
-            dz, dy = math.cos(a) * radius, math.sin(a) * radius
-            b.add_cyl(W(cx, cy - dy, cz - dz), W(cx, cy + dy, cz + dz), 0.016, 0.016, segs=6, color=color, mat_id=MAT_RUST)
+    c = Vector(W(cx, cy, cz))
+    b.add_cyl(c - Vector((0, 0, 0.18 if axis == 'Z' else 0)), c, 0.032, 0.032, segs=8, color=(0.24, 0.25, 0.26), mat_id=MAT_STEEL)
+    segs = 12
+    for i in range(segs):
+        a0 = 2.0 * math.pi * i / segs
+        a1 = 2.0 * math.pi * (i + 1) / segs
+        p0 = c + Vector((math.cos(a0) * radius, math.sin(a0) * radius, 0))
+        p1 = c + Vector((math.cos(a1) * radius, math.sin(a1) * radius, 0))
+        b.add_cyl(p0, p1, 0.022, 0.022, segs=6, color=color, mat_id=MAT_DRUM)
+    for k in range(4):
+        a = k * math.pi * 0.5
+        b.add_cyl(c, c + Vector((math.cos(a) * radius, math.sin(a) * radius, 0)), 0.016, 0.016, segs=6, color=color, mat_id=MAT_DRUM)
 
 
 def add_corrugated_container(b, cx, cy, cz, hx, hy, hz, color, mat_id, hollow=False, open_doors_ns=False):
-    """
-    True 3D corrugated steel ISO shipping container with sculpted vertical ribs, corner posts,
-    ISO twist-lock corner castings, structural header beams, and cargo doors with vertical locking rods!
-    """
+    """ISO shipping container with 3D corrugated steel ribs, corner castings, weathered paint, grounded at y<0."""
     c_frame = (color[0] * 0.78, color[1] * 0.78, color[2] * 0.78)
-    c_lock  = (0.20, 0.21, 0.23)
-    c_bar   = (0.52, 0.53, 0.55)
+    c_lock  = (0.22, 0.23, 0.24)
+    c_bar   = (0.48, 0.49, 0.50)
+    col_fn  = _make_container_weather_fn(color)
+    frm_fn  = _make_container_weather_fn(c_frame)
     long_z  = hz >= hx
 
     if hollow:
-        # Hollow walk-through container (South Blue Container!)
         wall_t = 0.12
-        b.add_box(W(cx - hx + wall_t * 0.5, cy, cz), (wall_t * 0.5, hy, hz), color, mat_id, bevel=0.015)
-        b.add_box(W(cx + hx - wall_t * 0.5, cy, cz), (wall_t * 0.5, hy, hz), color, mat_id, bevel=0.015)
-        b.add_box(W(cx, cy + hy - 0.09, cz), (hx, 0.09, hz), c_frame, mat_id, bevel=0.02)
-        # Weathered plank steel floor inside hollow container
-        b.add_box(W(cx, cy - hy + 0.03, cz), (hx - 0.10, 0.03, hz), (0.34, 0.30, 0.25), MAT_STEEL, bevel=0.005)
+        b.add_box(W(cx - hx + wall_t * 0.5, cy - 0.04, cz), (wall_t * 0.5, hy + 0.04, hz), col_fn, mat_id, bevel=0.015)
+        b.add_box(W(cx + hx - wall_t * 0.5, cy - 0.04, cz), (wall_t * 0.5, hy + 0.04, hz), col_fn, mat_id, bevel=0.015)
+        b.add_box(W(cx, cy + hy - 0.09, cz), (hx, 0.09, hz), frm_fn, mat_id, bevel=0.02)
+        # Weathered plank wooden cargo floor inside hollow container (MAT_WOOD!)
+        b.add_box(W(cx, -0.02, cz), (hx - 0.08, 0.04, hz), (0.44, 0.35, 0.24), MAT_WOOD, bevel=0.005)
         if open_doors_ns:
-            # Double steel cargo doors swung realistically open against outer walls!
             for sgn_z in (-1.0, 1.0):
                 dz_hinge = cz + sgn_z * hz
                 for sgn_x in (-1.0, 1.0):
                     b.add_box(
                         W(cx + sgn_x * (hx + 0.07), cy, dz_hinge - sgn_z * 0.65),
-                        (0.045, hy - 0.14, 0.62), color, mat_id, bevel=0.012,
+                        (0.045, hy - 0.14, 0.62), col_fn, mat_id, bevel=0.012,
                         rot_xyz=(0, sgn_x * sgn_z * 0.12, 0),
                     )
     else:
-        # Solid core recessed slightly so 3D corrugations cast crisp deep shadows!
         inset = 0.045
-        b.add_box(W(cx, cy, cz), (hx - inset, hy - 0.04, hz - inset), color, mat_id, bevel=0.02)
+        b.add_box(W(cx, cy - 0.04, cz), (hx - inset, hy + 0.04, hz - inset), col_fn, mat_id, bevel=0.02)
 
-    # Heavy structural perimeter corner posts & top/bottom ISO frame rails
+    # Heavy structural perimeter corner posts & top/bottom ISO frame rails (sunk -0.06m into sand!)
     for sx in (-1.0, 1.0):
         for sz in (-1.0, 1.0):
-            b.add_box(W(cx + sx * (hx - 0.08), cy, cz + sz * (hz - 0.08)), (0.09, hy, 0.09), c_frame, mat_id, bevel=0.018)
-            # ISO corner twist-lock castings (top & bottom)
+            b.add_box(W(cx + sx * (hx - 0.08), cy - 0.03, cz + sz * (hz - 0.08)), (0.09, hy + 0.03, 0.09), frm_fn, mat_id, bevel=0.018)
             for sy in (-1.0, 1.0):
                 b.add_box(W(cx + sx * (hx - 0.08), cy + sy * (hy - 0.09), cz + sz * (hz - 0.08)), (0.105, 0.105, 0.105), c_lock, MAT_STEEL, bevel=0.015)
     for sy in (-1.0, 1.0):
-        y_rail = cy + sy * (hy - 0.08)
-        b.add_box(W(cx - hx + 0.07, y_rail, cz), (0.08, 0.09, hz), c_frame, mat_id, bevel=0.015)
-        b.add_box(W(cx + hx - 0.07, y_rail, cz), (0.08, 0.09, hz), c_frame, mat_id, bevel=0.015)
-        b.add_box(W(cx, y_rail, cz - hz + 0.07), (hx, 0.09, 0.08), c_frame, mat_id, bevel=0.015)
-        b.add_box(W(cx, y_rail, cz + hz - 0.07), (hx, 0.09, 0.08), c_frame, mat_id, bevel=0.015)
+        y_rail = (cy - hy + 0.04) if sy < 0 else (cy + hy - 0.08)
+        hy_r = 0.11 if sy < 0 else 0.09
+        b.add_box(W(cx - hx + 0.07, y_rail, cz), (0.08, hy_r, hz), frm_fn, mat_id, bevel=0.015)
+        b.add_box(W(cx + hx - 0.07, y_rail, cz), (0.08, hy_r, hz), frm_fn, mat_id, bevel=0.015)
+        b.add_box(W(cx, y_rail, cz - hz + 0.07), (hx, hy_r, 0.08), frm_fn, mat_id, bevel=0.015)
+        b.add_box(W(cx, y_rail, cz + hz - 0.07), (hx, hy_r, 0.08), frm_fn, mat_id, bevel=0.015)
 
-    # Real 3D vertical corrugated steel ribs along the long sides + roof!
+    # Real 3D vertical corrugated steel ribs along the long sides + roof
     rib_step = 0.42
     if long_z:
         z = cz - hz + 0.34
         while z < cz + hz - 0.30:
-            b.add_box(W(cx - hx + 0.02, cy, z), (0.042, hy - 0.18, 0.085), color, mat_id, bevel=0.015, segments=1)
-            b.add_box(W(cx + hx - 0.02, cy, z), (0.042, hy - 0.18, 0.085), color, mat_id, bevel=0.015, segments=1)
-            b.add_box(W(cx, cy + hy - 0.015, z), (hx - 0.16, 0.032, 0.085), c_frame, mat_id, bevel=0.010, segments=1)
+            b.add_box(W(cx - hx + 0.02, cy, z), (0.042, hy - 0.18, 0.085), col_fn, mat_id, bevel=0.015, segments=1)
+            b.add_box(W(cx + hx - 0.02, cy, z), (0.042, hy - 0.18, 0.085), col_fn, mat_id, bevel=0.015, segments=1)
+            b.add_box(W(cx, cy + hy - 0.015, z), (hx - 0.16, 0.032, 0.085), frm_fn, mat_id, bevel=0.010, segments=1)
             z += rib_step
         if not hollow:
-            # Closed cargo door vertical steel locking bars on both ends
             for sgn_z in (-1.0, 1.0):
                 z_end = cz + sgn_z * (hz + 0.01)
                 for lx in (-0.42, -0.18, 0.18, 0.42):
@@ -443,9 +517,9 @@ def add_corrugated_container(b, cx, cy, cz, hx, hy, hz, color, mat_id, hollow=Fa
     else:
         x = cx - hx + 0.34
         while x < cx + hx - 0.30:
-            b.add_box(W(x, cy, cz - hz + 0.02), (0.085, hy - 0.18, 0.042), color, mat_id, bevel=0.015, segments=1)
-            b.add_box(W(x, cy, cz + hz - 0.02), (0.085, hy - 0.18, 0.042), color, mat_id, bevel=0.015, segments=1)
-            b.add_box(W(x, cy + hy - 0.015, cz), (0.085, 0.032, hz - 0.16), c_frame, mat_id, bevel=0.010, segments=1)
+            b.add_box(W(x, cy, cz - hz + 0.02), (0.085, hy - 0.18, 0.042), col_fn, mat_id, bevel=0.015, segments=1)
+            b.add_box(W(x, cy, cz + hz - 0.02), (0.085, hy - 0.18, 0.042), col_fn, mat_id, bevel=0.015, segments=1)
+            b.add_box(W(x, cy + hy - 0.015, cz), (0.085, 0.032, hz - 0.16), frm_fn, mat_id, bevel=0.010, segments=1)
             x += rib_step
         if not hollow:
             for sgn_x in (-1.0, 1.0):
@@ -455,43 +529,54 @@ def add_corrugated_container(b, cx, cy, cz, hx, hy, hz, color, mat_id, hollow=Fa
 
 
 def add_jersey_barrier(b, cx, cy, cz, hx, hy, hz, color=(0.64, 0.59, 0.50)):
-    """Authentic sloped military concrete Jersey barrier with beveled foot & recessed lifting slots."""
-    # Wide sloped base + narrow upper stem matching the exact collider footprint
-    b.add_box(W(cx, cy - hy * 0.55, cz), (hx, hy * 0.45, hz), (color[0]*0.92, color[1]*0.92, color[2]*0.92), MAT_CONC, bevel=0.06, segments=2)
-    b.add_box(W(cx, cy + hy * 0.15, cz), (hx * 0.96 if hx > hz else hx * 0.65, hy * 0.85, hz * 0.65 if hx > hz else hz * 0.96), color, MAT_CONC, bevel=0.08, segments=2)
-    # Dark forklift/crane lifting slots near bottom
+    """Sloped military concrete Jersey barrier with beveled foot sunk -0.08m into desert sand."""
+    w_fn = _make_wall_weather_fn(color, top_y=cy + hy, rust_streak=0.08, base_dust=0.18)
+    b.add_box(W(cx, cy - hy * 0.55 - 0.04, cz), (hx, hy * 0.45 + 0.06, hz), w_fn, MAT_CONC, bevel=0.05, segments=2)
+    b.add_box(W(cx, cy + hy * 0.15, cz), (hx * 0.96 if hx > hz else hx * 0.65, hy * 0.85, hz * 0.65 if hx > hz else hz * 0.96), w_fn, MAT_CONC, bevel=0.08, segments=2)
     b.add_box(W(cx, 0.10, cz), (hx * 0.25 if hx > hz else hx + 0.01, 0.08, hz + 0.01 if hx > hz else hz * 0.25), (0.18, 0.16, 0.14), MAT_CONC)
 
 
 def add_military_crate(b, cx, cy, cz, hx, hy, hz, color=(0.35, 0.40, 0.27), mat_id=MAT_OLIVE):
-    """Banded military supply crate with recessed wood/composite panels, corner steel brackets & pallet runners."""
-    c_trim = (color[0] * 0.72, color[1] * 0.72, color[2] * 0.72)
+    """Banded military supply crate with weathered timber pallet base (MAT_WOOD) & steel corner brackets."""
+    c_trim = (color[0] * 0.74, color[1] * 0.74, color[2] * 0.74)
     c_iron = (0.20, 0.21, 0.22)
-    # Pallet skids underneath
-    for sgn in (-0.65, 0.0, 0.65):
-        if hx >= hz:
-            b.add_box(W(cx + sgn * hx, 0.05, cz), (0.09, 0.05, hz * 0.96), (0.44, 0.34, 0.22), MAT_CONC, bevel=0.01)
-        else:
-            b.add_box(W(cx, 0.05, cz + sgn * hz), (hx * 0.96, 0.05, 0.09), (0.44, 0.34, 0.22), MAT_CONC, bevel=0.01)
-    # Main recessed crate body + top lid overhang + perimeter battens + corner steel latches
-    b.add_box(W(cx, cy + 0.03, cz), (hx - 0.05, hy - 0.05, hz - 0.05), color, mat_id, bevel=0.025)
+    c_wood = (0.50, 0.39, 0.27)
+    # Heavy rough-sawn timber pallet runners & deck slats sunk -0.08m into sand (MAT_WOOD!)
+    b.add_box(W(cx, 0.01, cz), (hx * 0.99, 0.09, hz * 0.99), c_wood, MAT_WOOD, bevel=0.015)
+    # Main recessed crate body + top lid overhang + bottom sill
+    b.add_box(W(cx, cy + 0.02, cz), (hx - 0.04, hy - 0.02, hz - 0.04), color, mat_id, bevel=0.025)
     b.add_box(W(cx, cy + hy - 0.05, cz), (hx, 0.055, hz), c_trim, mat_id, bevel=0.02)
-    b.add_box(W(cx, cy - hy + 0.13, cz), (hx, 0.055, hz), c_trim, mat_id, bevel=0.02)
+    b.add_box(W(cx, cy - hy + 0.10, cz), (hx, 0.060, hz), c_trim, mat_id, bevel=0.02)
     # Steel corner reinforcement brackets
     for sx in (-1.0, 1.0):
         for sz in (-1.0, 1.0):
             b.add_box(W(cx + sx * (hx - 0.04), cy + 0.03, cz + sz * (hz - 0.04)), (0.06, hy - 0.04, 0.06), c_iron, MAT_STEEL, bevel=0.01)
 
 
+def add_wooden_pallet_stack(b, cx, cz, layers=2, yaw=0.0, sx=0.72, sz=0.62):
+    """Grounded weathered timber shipping pallet stack (MAT_WOOD)."""
+    c_wood = (0.52, 0.41, 0.28)
+    c_dark_w = (0.42, 0.33, 0.22)
+    for l in range(layers):
+        by = -0.03 + l * 0.15
+        # 3 stringer runners + top deck boards
+        for r_off in (-sz * 0.75, 0.0, sz * 0.75):
+            ca, sa = math.cos(yaw), math.sin(yaw)
+            wx = cx - r_off * sa
+            wz = cz + r_off * ca
+            b.add_box(W(wx, by + 0.045, wz), (sx, 0.045, 0.065), c_dark_w, MAT_WOOD, bevel=0.008, rot_xyz=(0, -yaw, 0))
+        b.add_box(W(cx, by + 0.115, cz), (sx, 0.028, sz), c_wood, MAT_WOOD, bevel=0.008, rot_xyz=(0, -yaw, 0))
+
+
 def add_sandbag_cluster(b, cx, cz, count_x=3, rows=2, yaw=0.0):
-    """Organic Catmull-Clark subdivided burlap sandbags sagging naturally over each other!"""
+    """Organic Catmull-Clark subdivided burlap sandbags sagging naturally over each other."""
     c_bag = (0.60, 0.53, 0.40)
     ca, sa = math.cos(yaw), math.sin(yaw)
     for r in range(rows):
         n = count_x - (r % 2)
         for i in range(n):
             lx = (i - (n - 1) * 0.5) * 0.56
-            ly = 0.11 + r * 0.19
+            ly = 0.060 + r * 0.175
             lz = (0.03 if (i + r) % 2 == 0 else -0.03)
             wx = cx + lx * ca - lz * sa
             wz = cz + lx * sa + lz * ca
@@ -503,81 +588,150 @@ def add_sandbag_cluster(b, cx, cz, count_x=3, rows=2, yaw=0.0):
             )
 
 
-def add_concrete_building(b, cx, cz, hx, hy, hz, roof_y, door_face='N', win_face='W'):
-    """Weathered industrial concrete refinery bunker with parapet coping, recessed blast door, barred window & HVAC!"""
-    c_wall = (0.64, 0.58, 0.49)
-    c_trim = (0.48, 0.44, 0.38)
-    c_door = (0.25, 0.27, 0.29)
+def add_hollow_control_room(b):
+    """
+    Hollow walk-through Concrete Control Room at cx=0.2, cz=11.4 (X in [-1.90, 2.30], Z in [9.75, 13.05]).
+    Real open North doorway (x in [-0.85, 0.45]), open East doorway (z in [10.75, 12.05]),
+    open West sightline window (z in [10.65, 12.15], y in [1.05, 1.96]), clean interior floor,
+    wall-mounted console against South wall, ceiling bulkhead light, and rooftop HVAC.
+    """
+    c_wall = _make_wall_weather_fn((0.64, 0.58, 0.49), top_y=2.50, rust_streak=0.14, base_dust=0.16)
+    c_floor = (0.48, 0.44, 0.39)
     c_dark = (0.14, 0.15, 0.16)
-    # Main weathered concrete shell + concrete plinth base
-    b.add_box(W(cx, hy, cz), (hx, hy, hz), c_wall, MAT_CONC, bevel=0.05, segments=2)
-    b.add_box(W(cx, 0.18, cz), (hx + 0.06, 0.18, hz + 0.06), c_trim, MAT_CONC, bevel=0.03)
-    # Overhanging concrete parapet roof slab + lip edge
-    b.add_box(W(cx, roof_y, cz), (hx + 0.12, 0.12, hz + 0.12), (0.34, 0.35, 0.36), MAT_STEEL, bevel=0.03)
-    # Recessed steel blast door frame + lever handle
-    if door_face == 'N':
-        dz = cz - hz - 0.02
-        b.add_box(W(cx - 0.45, 1.05, dz), (0.56, 1.05, 0.08), c_dark, MAT_STEEL, bevel=0.015)
-        b.add_box(W(cx - 0.45, 1.05, dz - 0.02), (0.46, 0.98, 0.04), c_door, MAT_STEEL, bevel=0.01)
-        b.add_box(W(cx - 0.10, 1.02, dz - 0.06), (0.09, 0.025, 0.03), (0.68, 0.65, 0.56), MAT_BRASS, bevel=0.005)
-    elif door_face == 'W':
-        dx = cx - hx - 0.02
-        b.add_box(W(dx, 1.05, cz + 0.25), (0.08, 1.05, 0.56), c_dark, MAT_STEEL, bevel=0.015)
-        b.add_box(W(dx - 0.02, 1.05, cz + 0.25), (0.04, 0.98, 0.46), c_door, MAT_STEEL, bevel=0.01)
-    # Security-barred observation window with dark reflective glass!
-    if win_face == 'W':
-        wx = cx - hx - 0.02
-        b.add_box(W(wx, 1.55, cz - 0.2), (0.07, 0.42, 0.72), c_dark, MAT_STEEL, bevel=0.015)
-        b.add_box(W(wx - 0.01, 1.55, cz - 0.2), (0.03, 0.34, 0.64), (0.07, 0.10, 0.13), MAT_GLASS)
-        for bz in (-0.65, -0.42, -0.18, 0.05, 0.28):
-            b.add_cyl(W(wx - 0.05, 1.20, cz + bz), W(wx - 0.05, 1.90, cz + bz), 0.012, 0.012, segs=6, color=c_dark, mat_id=MAT_STEEL)
-    elif win_face == 'S':
-        wz = cz + hz + 0.02
-        b.add_box(W(cx + 0.25, 1.62, wz), (0.72, 0.42, 0.07), c_dark, MAT_STEEL, bevel=0.015)
-        b.add_box(W(cx + 0.25, 1.62, wz + 0.01), (0.64, 0.34, 0.03), (0.07, 0.10, 0.13), MAT_GLASS)
-        for bx in (-0.25, 0.0, 0.25, 0.50, 0.75):
-            b.add_cyl(W(cx + bx, 1.28, wz + 0.05), W(cx + bx, 1.96, wz + 0.05), 0.012, 0.012, segs=6, color=c_dark, mat_id=MAT_STEEL)
-    # Rooftop HVAC condenser unit + exhaust louver + conduit pipe
-    b.add_box(W(cx + hx * 0.25, roof_y + 0.42, cz + hz * 0.15), (0.62, 0.34, 0.56), (0.48, 0.47, 0.44), MAT_STEEL, bevel=0.03)
-    b.add_cyl(W(cx + hx * 0.25, roof_y + 0.76, cz + hz * 0.15), W(cx + hx * 0.25, roof_y + 0.80, cz + hz * 0.15), 0.36, 0.36, segs=14, color=c_dark, mat_id=MAT_GUNMET)
-    b.add_cyl(W(cx - hx * 0.45, roof_y + 0.10, cz - hz * 0.35), W(cx - hx * 0.45, roof_y + 2.4, cz - hz * 0.35), 0.028, 0.016, segs=8, color=c_dark, mat_id=MAT_STEEL)
+    c_door = (0.26, 0.28, 0.30)
+
+    # Flush concrete interior floor slab (y in [-0.10, 0.01]) + exterior foundation skirt
+    b.add_box(W(0.20, -0.045, 11.40), (2.14, 0.055, 1.69), c_floor, MAT_CONC, bevel=0.01)
+
+    # Exact hollow wall segments (each sunk -0.08m into ground, top y=2.44)
+    # 1. South solid wall: cx=0.20, cz=12.93, hx=2.10, hz=0.12
+    b.add_box(W(0.20, 1.18, 12.93), (2.10, 1.26, 0.12), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    # 2. North wall (doorway x in [-0.85, 0.45], height 2.16m)
+    b.add_box(W(-1.375, 1.18, 9.87), (0.525, 1.26, 0.12), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W( 1.375, 1.18, 9.87), (0.925, 1.26, 0.12), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W(-0.20,  2.30, 9.87), (0.65,  0.14, 0.12), c_wall, MAT_CONC, bevel=0.020, segments=1)
+    # North doorway steel frame + propped-open blast door leaf against exterior wall
+    b.add_box(W(-0.85, 1.08, 9.87), (0.04, 1.08, 0.14), c_dark, MAT_STEEL, bevel=0.008)
+    b.add_box(W( 0.45, 1.08, 9.87), (0.04, 1.08, 0.14), c_dark, MAT_STEEL, bevel=0.008)
+    b.add_box(W(-0.20, 2.15, 9.87), (0.68, 0.04, 0.14), c_dark, MAT_STEEL, bevel=0.008)
+    b.add_box(W( 0.96, 1.06, 9.67), (0.52, 1.04, 0.035), c_door, MAT_STEEL, bevel=0.01, rot_xyz=(0, -0.14, 0))
+
+    # 3. East wall (doorway z in [10.75, 12.05], height 2.16m)
+    b.add_box(W(2.18, 1.18, 10.37), (0.12, 1.26, 0.38), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W(2.18, 1.18, 12.43), (0.12, 1.26, 0.38), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W(2.18, 2.30, 11.40), (0.12, 0.14, 0.65), c_wall, MAT_CONC, bevel=0.020, segments=1)
+    b.add_box(W(2.18, 1.08, 10.75), (0.14, 1.08, 0.04), c_dark, MAT_STEEL, bevel=0.008)
+    b.add_box(W(2.18, 1.08, 12.05), (0.14, 1.08, 0.04), c_dark, MAT_STEEL, bevel=0.008)
+    b.add_box(W(2.18, 2.15, 11.40), (0.14, 0.04, 0.68), c_dark, MAT_STEEL, bevel=0.008)
+
+    # 4. West wall (open observation window z in [10.65, 12.15], sill y=1.05, header y=1.96)
+    b.add_box(W(-1.78, 1.18, 10.32), (0.12, 1.26, 0.33), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W(-1.78, 1.18, 12.48), (0.12, 1.26, 0.33), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W(-1.78, 0.485, 11.40), (0.12, 0.565, 0.75), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W(-1.78, 2.20,  11.40), (0.12, 0.24,  0.75), c_wall, MAT_CONC, bevel=0.020, segments=1)
+    # Recessed steel window sill + lintel trim (100% open sightline, no glass blocking bullets!)
+    b.add_box(W(-1.78, 1.06, 11.40), (0.15, 0.03, 0.77), c_dark, MAT_STEEL, bevel=0.008)
+    b.add_box(W(-1.78, 1.95, 11.40), (0.15, 0.03, 0.77), c_dark, MAT_STEEL, bevel=0.008)
+
+    # 5. Roof slab (y in [2.40, 2.62]) + rooftop HVAC unit + antenna
+    b.add_box(W(0.20, 2.51, 11.40), (2.22, 0.11, 1.77), (0.34, 0.35, 0.36), MAT_STEEL, bevel=0.03)
+    b.add_box(W(0.75, 2.94, 11.65), (0.62, 0.34, 0.56), (0.48, 0.47, 0.44), MAT_STEEL, bevel=0.03)
+    b.add_cyl(W(0.75, 3.28, 11.65), W(0.75, 3.33, 11.65), 0.36, 0.36, segs=14, color=c_dark, mat_id=MAT_GUNMET)
+    b.add_cyl(W(-0.75, 2.60, 10.80), W(-0.75, 4.90, 10.80), 0.028, 0.016, segs=8, color=c_dark, mat_id=MAT_STEEL)
+
+    # 6. Interior refinery control console desk tucked against South wall + ceiling bulkhead light
+    b.add_box(W(0.15, 0.42, 12.52), (0.95, 0.44, 0.28), (0.28, 0.30, 0.32), MAT_STEEL, bevel=0.02)
+    b.add_box(W(0.15, 0.90, 12.66), (0.92, 0.14, 0.14), (0.20, 0.22, 0.24), MAT_GUNMET, bevel=0.015, rot_xyz=(-0.35, 0, 0))
+    b.add_box(W(0.20, 2.36, 11.40), (0.42, 0.04, 0.12), (0.98, 0.88, 0.68), MAT_EMISS)
 
 
-def add_pumpjack(b, cx, cz, yaw=0.0, scale=1.0):
-    """Iconic distant desert oilfield nodding pumpjack outside compound perimeter!"""
+def add_hollow_comms_shack(b):
+    """
+    Hollow walk-through Concrete Comms Station at cx=13.0, cz=-7.8 (X in [10.80, 15.20], Z in [-9.45, -6.15]).
+    Real open West doorway (z in [-8.35, -7.05]), open North doorway (x in [12.35, 13.65]),
+    open South sightline window (x in [12.25, 13.75], y in [1.05, 2.00]), clean interior floor,
+    radio equipment rack against East wall, ceiling bulkhead light, and rooftop comms mast + HVAC.
+    """
+    c_wall = _make_wall_weather_fn((0.63, 0.57, 0.48), top_y=3.04, rust_streak=0.16, base_dust=0.16)
+    c_floor = (0.47, 0.43, 0.38)
+    c_dark = (0.14, 0.15, 0.16)
+    c_door = (0.26, 0.28, 0.30)
+
+    # Flush concrete interior floor slab (y in [-0.10, 0.01])
+    b.add_box(W(13.00, -0.045, -7.80), (2.24, 0.055, 1.69), c_floor, MAT_CONC, bevel=0.01)
+
+    # 1. East solid wall: cx=15.08, cz=-7.80, hx=0.12, hz=1.65 (y in [-0.08, 2.94])
+    b.add_box(W(15.08, 1.43, -7.80), (0.12, 1.51, 1.65), c_wall, MAT_CONC, bevel=0.025, segments=1)
+
+    # 2. West wall (open doorway z in [-8.35, -7.05], height 2.20m)
+    b.add_box(W(10.92, 1.43, -8.90), (0.12, 1.51, 0.55), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W(10.92, 1.43, -6.60), (0.12, 1.51, 0.45), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W(10.92, 2.57, -7.70), (0.12, 0.37, 0.65), c_wall, MAT_CONC, bevel=0.020, segments=1)
+    b.add_box(W(10.92, 1.10, -8.35), (0.14, 1.10, 0.04), c_dark, MAT_STEEL, bevel=0.008)
+    b.add_box(W(10.92, 1.10, -7.05), (0.14, 1.10, 0.04), c_dark, MAT_STEEL, bevel=0.008)
+    b.add_box(W(10.92, 2.19, -7.70), (0.14, 0.04, 0.68), c_dark, MAT_STEEL, bevel=0.008)
+    b.add_box(W(10.72, 1.08, -8.82), (0.035, 1.06, 0.50), c_door, MAT_STEEL, bevel=0.01, rot_xyz=(0, 0.14, 0))
+
+    # 3. North wall (open doorway x in [12.35, 13.65], height 2.20m)
+    b.add_box(W(11.695, 1.43, -9.33), (0.655, 1.51, 0.12), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W(14.305, 1.43, -9.33), (0.655, 1.51, 0.12), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W(13.00,  2.57, -9.33), (0.65,  0.37, 0.12), c_wall, MAT_CONC, bevel=0.020, segments=1)
+    b.add_box(W(12.35, 1.10, -9.33), (0.04, 1.10, 0.14), c_dark, MAT_STEEL, bevel=0.008)
+    b.add_box(W(13.65, 1.10, -9.33), (0.04, 1.10, 0.14), c_dark, MAT_STEEL, bevel=0.008)
+    b.add_box(W(13.00, 2.19, -9.33), (0.68, 0.04, 0.14), c_dark, MAT_STEEL, bevel=0.008)
+
+    # 4. South wall (open observation window x in [12.25, 13.75], sill y=1.05, header y=2.00)
+    b.add_box(W(11.645, 1.43,  -6.27), (0.605, 1.51,  0.12), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W(14.355, 1.43,  -6.27), (0.605, 1.51,  0.12), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W(13.00,  0.485, -6.27), (0.75,  0.565, 0.12), c_wall, MAT_CONC, bevel=0.025, segments=1)
+    b.add_box(W(13.00,  2.47,  -6.27), (0.75,  0.47,  0.12), c_wall, MAT_CONC, bevel=0.020, segments=1)
+    b.add_box(W(13.00, 1.06, -6.27), (0.77, 0.03, 0.15), c_dark, MAT_STEEL, bevel=0.008)
+    b.add_box(W(13.00, 1.99, -6.27), (0.77, 0.03, 0.15), c_dark, MAT_STEEL, bevel=0.008)
+
+    # 5. Roof slab (y in [2.92, 3.16]) + rooftop HVAC + tall comms mast
+    b.add_box(W(13.00, 3.04, -7.80), (2.32, 0.12, 1.77), (0.34, 0.35, 0.36), MAT_STEEL, bevel=0.03)
+    b.add_box(W(13.60, 3.48, -7.50), (0.62, 0.34, 0.56), (0.48, 0.47, 0.44), MAT_STEEL, bevel=0.03)
+    b.add_cyl(W(13.60, 3.82, -7.50), W(13.60, 3.87, -7.50), 0.36, 0.36, segs=14, color=c_dark, mat_id=MAT_GUNMET)
+    b.add_cyl(W(12.05, 3.14, -8.35), W(12.05, 6.20, -8.35), 0.034, 0.018, segs=8, color=c_dark, mat_id=MAT_STEEL)
+    b.add_box(W(12.05, 5.45, -8.35), (0.48, 0.03, 0.03), c_dark, MAT_STEEL)
+
+    # 6. Interior radio equipment cabinet flush against East wall + warm ceiling bulkhead light
+    b.add_box(W(14.66, 0.88, -7.75), (0.28, 0.90, 0.62), (0.26, 0.28, 0.30), MAT_STEEL, bevel=0.02)
+    b.add_box(W(14.37, 1.25, -7.75), (0.02, 0.12, 0.45), (0.16, 0.18, 0.20), MAT_GUNMET)
+    b.add_box(W(13.00, 2.88, -7.80), (0.45, 0.04, 0.12), (0.98, 0.88, 0.68), MAT_EMISS)
+
+
+def add_pumpjack(b, cx, cz, base_y=0.0, yaw=0.0, scale=1.0):
+    """Distant desert oilfield nodding pumpjack firmly planted into exterior dune terrain."""
     c_rust = (0.44, 0.26, 0.18)
     c_dark = (0.22, 0.23, 0.24)
     ca, sa = math.cos(yaw), math.sin(yaw)
+
     def P(lx, ly, lz):
-        return W(cx + (lx * ca - lz * sa) * scale, ly * scale, cz + (lx * sa + lz * ca) * scale)
-    # Concrete base pad
-    b.add_box(P(0, 0.25, 0), (3.4 * scale, 0.25 * scale, 1.6 * scale), (0.56, 0.50, 0.42), MAT_CONC, rot_xyz=(0, -yaw, 0))
-    # Sampson A-frame steel legs
+        return W(cx + (lx * ca - lz * sa) * scale, base_y + ly * scale, cz + (lx * sa + lz * ca) * scale)
+
+    # Deep concrete foundation pad sunk well into dune slope so corners never float
+    b.add_box(P(0, -0.15, 0), (3.5 * scale, 0.65 * scale, 1.7 * scale), (0.56, 0.50, 0.42), MAT_CONC, rot_xyz=(0, -yaw, 0))
     for sz in (-0.85, 0.85):
-        b.add_cyl(P(-1.3, 0.4, sz), P(0.0, 5.2, sz * 0.35), 0.14 * scale, 0.11 * scale, segs=6, color=c_rust, mat_id=MAT_STEEL)
-        b.add_cyl(P( 1.3, 0.4, sz), P(0.0, 5.2, sz * 0.35), 0.14 * scale, 0.11 * scale, segs=6, color=c_rust, mat_id=MAT_STEEL)
-    # Tilted walking beam + curved horsehead
+        b.add_cyl(P(-1.3, 0.35, sz), P(0.0, 5.2, sz * 0.35), 0.14 * scale, 0.11 * scale, segs=6, color=c_rust, mat_id=MAT_STEEL)
+        b.add_cyl(P( 1.3, 0.35, sz), P(0.0, 5.2, sz * 0.35), 0.14 * scale, 0.11 * scale, segs=6, color=c_rust, mat_id=MAT_STEEL)
     b.add_cyl(P(-3.4, 4.3, 0.0), P(3.6, 6.2, 0.0), 0.26 * scale, 0.26 * scale, segs=8, color=c_dark, mat_id=MAT_STEEL)
-    b.add_box(P(3.8, 5.6, 0.0), (0.55 * scale, 1.45 * scale, 0.38 * scale), c_rust, MAT_RUST, bevel=0.12, rot_xyz=(0, -yaw, 0.22))
-    # Polished sucker rod dropping into wellhead
-    b.add_cyl(P(4.2, 0.3, 0.0), P(4.2, 5.0, 0.0), 0.06 * scale, 0.06 * scale, segs=6, color=c_dark, mat_id=MAT_STEEL)
-    # Rear counterweight crank + pitman arms
+    b.add_box(P(3.8, 5.6, 0.0), (0.55 * scale, 1.45 * scale, 0.38 * scale), c_rust, MAT_DRUM, bevel=0.12, rot_xyz=(0, -yaw, 0.22))
+    b.add_cyl(P(4.2, 0.2, 0.0), P(4.2, 5.0, 0.0), 0.06 * scale, 0.06 * scale, segs=6, color=c_dark, mat_id=MAT_STEEL)
     b.add_cyl(P(-2.8, 1.6, -0.9), P(-2.8, 1.6, 0.9), 0.95 * scale, 0.95 * scale, segs=12, color=c_dark, mat_id=MAT_STEEL)
     b.add_cyl(P(-2.8, 1.8, 0.0), P(-3.2, 4.3, 0.0), 0.10 * scale, 0.10 * scale, segs=6, color=c_rust, mat_id=MAT_STEEL)
 
 
 # =============================================================================
-# 3. FULL HYPER-REALISTIC 12-ZONE DESERT OIL-YARD ARCHITECTURAL WORLD MESH
+# 3. INNER PLAYABLE OIL-YARD ARENA (oilyard_props.snapmesh, |x|,|z| <= 21m)
 # =============================================================================
 def build_oilyard_props():
     """
-    100% architectural replacement for all SnapSim world colliders + sculpted desert terrain,
-    eroded sandstone boulders, 3D exterior dunes & mesas, corrugated shipping containers, H-beams,
-    beveled concrete T-walls, organic sandbags, refinery tower, pipelines, silos & fuel tanker!
+    Tight-bounded shadow-casting playable Oil-Yard inner arena (|x|<=21m, |z|<=21m).
+    Zero exterior dunes so the directional shadow map stays razor-sharp across the playable arena!
     """
     b = SnapMeshBuilder(world_ao_mode=True)
 
-    c_sand  = (0.76, 0.65, 0.50)
     c_conc  = (0.64, 0.59, 0.50)
     c_rust  = (0.54, 0.29, 0.18)
     c_red   = (0.54, 0.22, 0.16)
@@ -585,111 +739,104 @@ def build_oilyard_props():
     c_olive = (0.34, 0.40, 0.27)
     c_steel = (0.28, 0.30, 0.33)
     c_haz   = (0.78, 0.62, 0.14)
-    c_silo  = (0.66, 0.59, 0.47)
+    c_silo  = (0.64, 0.58, 0.47)
     c_pipe  = (0.50, 0.33, 0.22)
     c_truck = (0.48, 0.41, 0.31)
     c_dark  = (0.14, 0.15, 0.16)
+    c_wood  = (0.52, 0.40, 0.27)
+
+    # Oil drum cluster locations (reused for ground oil-stain baking!)
+    drum_spots = [
+        (-8.6,  5.4, (0.58, 0.22, 0.14)), (-7.8,  5.9, (0.54, 0.24, 0.15)),
+        ( 7.6, -4.4, (0.52, 0.26, 0.16)), ( 8.4, -4.8, (0.24, 0.34, 0.42)),
+        ( 9.5,  8.6, (0.58, 0.22, 0.14)), (10.3,  8.2, (0.34, 0.38, 0.26)),
+        (-11.2, -10.2, (0.54, 0.24, 0.15)),
+    ]
 
     # -------------------------------------------------------------------------
-    # A. SCULPTED DESERT SAND PLAYABLE TERRAIN (56x56) + EXTERIOR 3D DUNES & MESAS!
+    # A. PLAYABLE DESERT SAND FLOOR (64x64, strictly upward +Y normals!)
     # -------------------------------------------------------------------------
     def yard_height(x, z_exp):
         zw = -z_exp
-        # Subtle micro-relief (+/- 0.032m) so physics ground at y=0 stays exact while light catches sand ripples & ruts!
-        rip = 0.018 * math.sin(x * 0.55 + zw * 0.35 + noise.noise(Vector((x * 0.18, zw * 0.18, 1.0))) * 2.5)
-        n = noise.noise(Vector((x * 0.14, zw * 0.14, 2.7))) * 0.024
-        # Soft wind-blown sand drifts piled near perimeter walls (|x|>18.2 or |z|>18.2)
-        edge = max(0.0, max(abs(x), abs(zw)) - 18.0) / 2.2
-        drift = min(0.24, edge * edge * 0.20) * (0.7 + 0.3 * noise.noise(Vector((x * 0.3, zw * 0.3, 4.1))))
-        # Flatten concrete refinery pad directly under central tower
+        rip = 0.008 * math.sin(x * 0.55 + zw * 0.35 + noise.noise(Vector((x * 0.18, zw * 0.18, 1.0))) * 2.2)
+        n = noise.noise(Vector((x * 0.14, zw * 0.14, 2.7))) * 0.010
+        # Soft wind-blown sand drifts banked against perimeter T-walls (|x|>18.4 or |z|>18.4)
+        edge = max(0.0, max(abs(x), abs(zw)) - 18.4) / 1.8
+        drift = min(0.22, edge * edge * 0.17) * (0.7 + 0.3 * noise.noise(Vector((x * 0.3, zw * 0.3, 4.1))))
         r_tower = math.hypot(x, zw)
-        pad_mask = min(1.0, max(0.0, (r_tower - 4.2) / 2.0))
-        return -0.015 + (rip + n) * pad_mask + drift
+        pad_mask = min(1.0, max(0.0, (r_tower - 4.0) / 2.0))
+        # Keep interior floors of hollowed Control Room & Comms Shack flat
+        in_ctrl = (-2.1 < x < 2.5) and (9.5 < zw < 13.3)
+        in_comm = (10.6 < x < 15.4) and (-9.7 < zw < -5.9)
+        if in_ctrl or in_comm:
+            return -0.02
+        return 0.0 + (rip + n) * pad_mask + drift
 
     def yard_color(co, _n):
         x, zw = co.x, -co.z
-        # Base warm desert sand with organic wind-swept ochre / alkali / gravel variation
         n1 = noise.noise(Vector((x * 0.11, zw * 0.11, 0.5)))
         n2 = noise.noise(Vector((x * 0.35, zw * 0.35, 3.2)))
-        r = 0.77 + 0.07 * n1 + 0.04 * n2
-        g = 0.66 + 0.06 * n1 + 0.03 * n2
-        bl = 0.50 + 0.05 * n1 + 0.02 * n2
-        # Dark oil-stained grime beneath central tower & around SE fuel tanker/silos!
+        n3 = noise.noise(Vector((x * 0.90, zw * 0.90, 7.1)))
+        r = 0.77 + 0.07 * n1 + 0.04 * n2 + 0.02 * n3
+        g = 0.65 + 0.06 * n1 + 0.03 * n2 + 0.015 * n3
+        bl = 0.49 + 0.05 * n1 + 0.02 * n2 + 0.01 * n3
+
+        # Dark oil-stained grime beneath central tower, SE tanker, silos & west pipe joints
         d_tower = math.hypot(x, zw)
-        if d_tower < 5.2:
-            oil = max(0.0, 1.0 - d_tower / 5.2) * (0.65 + 0.35 * n2)
-            r *= (1.0 - 0.42 * oil); g *= (1.0 - 0.44 * oil); bl *= (1.0 - 0.42 * oil)
+        if d_tower < 5.4:
+            oil = max(0.0, 1.0 - d_tower / 5.4) * (0.65 + 0.35 * n2)
+            r *= (1.0 - 0.44 * oil); g *= (1.0 - 0.46 * oil); bl *= (1.0 - 0.44 * oil)
         d_tanker = math.hypot(x - 11.2, zw - 13.5)
-        if d_tanker < 5.5:
-            oil = max(0.0, 1.0 - d_tanker / 5.5) * 0.55
-            r *= (1.0 - 0.38 * oil); g *= (1.0 - 0.40 * oil); bl *= (1.0 - 0.38 * oil)
-        # Tire track ruts leading from NE Front Gate toward SE Fuel Tanker!
+        if d_tanker < 5.8:
+            oil = max(0.0, 1.0 - d_tanker / 5.8) * 0.58
+            r *= (1.0 - 0.40 * oil); g *= (1.0 - 0.42 * oil); bl *= (1.0 - 0.40 * oil)
+        d_pipe_w = math.hypot(x + 6.0, zw)
+        if d_pipe_w < 3.4:
+            oil = max(0.0, 1.0 - d_pipe_w / 3.4) * 0.34
+            r *= (1.0 - oil); g *= (1.0 - oil * 1.05); bl *= (1.0 - oil * 1.05)
+
+        # Oil leakage puddles beneath every oil drum cluster
+        for (dx, dz, _) in drum_spots:
+            dd = math.hypot(x - dx, zw - dz)
+            if dd < 1.85:
+                spill = ((1.0 - dd / 1.85) ** 1.4) * 0.48 * (0.75 + 0.25 * n3)
+                r *= (1.0 - spill); g *= (1.0 - spill * 1.05); bl *= (1.0 - spill * 1.05)
+
+        # Tire track ruts leading from NE Front Gate toward SE Fuel Tanker
         for tx in (8.2, 9.8):
             dt = abs(x - tx)
             if dt < 0.55 and -18.0 < zw < 14.0:
-                rut = (1.0 - dt / 0.55) * 0.22
+                rut = (1.0 - dt / 0.55) * 0.24
                 r *= (1.0 - rut); g *= (1.0 - rut * 1.05); bl *= (1.0 - rut * 1.1)
-        return (min(1.0, max(0.18, r)), min(1.0, max(0.16, g)), min(1.0, max(0.12, bl)))
 
-    b.add_terrain_grid(56, 56, -20.6, 20.6, -20.6, 20.6, yard_height, yard_color, mat_id=MAT_SAND, smooth_deg=85.0)
+        # Slight gravel/damp edge darkening against perimeter T-walls
+        edge_d = max(abs(x), abs(zw))
+        if edge_d > 18.2:
+            ed = min(1.0, (edge_d - 18.2) / 2.2) * 0.16
+            r *= (1.0 - ed); g *= (1.0 - ed * 1.04); bl *= (1.0 - ed * 1.08)
 
-    # Surrounding 3D Desert Dunes & Jagged Arid Sandstone Mesas outside the ±20.5m compound walls!
-    def mesa_height(x, z_exp):
-        zw = -z_exp
-        d_box = max(abs(x), abs(zw))
-        if d_box < 20.2:
-            return -1.4  # Tucked cleanly below playable floor
-        t = min(1.0, max(0.0, (d_box - 21.5) / 28.0))
-        dunes = 2.6 * t * (0.5 + 0.5 * noise.noise(Vector((x * 0.025, zw * 0.025, 1.2))))
-        # Dramatic flat-topped arid desert mesas & ridges in the far horizon (48m .. 115m)!
-        t_far = min(1.0, max(0.0, (d_box - 44.0) / 42.0))
-        ridge = abs(noise.noise(Vector((x * 0.018 + 3.1, zw * 0.018 - 1.7, 5.4))))
-        # Stepped sandstone strata plateau effect
-        mesa = 24.0 * (t_far ** 1.35) * min(1.0, max(0.0, ridge * 1.85 - 0.15))
-        mesa = math.floor(mesa / 4.5) * 3.2 + (mesa % 4.5) * 0.72 if mesa > 5.0 else mesa
-        return -0.08 + dunes + mesa
+        return (min(1.0, max(0.14, r)), min(1.0, max(0.13, g)), min(1.0, max(0.10, bl)))
 
-    def mesa_color(co, n):
-        # Warm sun-baked terracotta sandstone strata on steep mesa cliffs + golden desert sand dunes
-        slope = 1.0 - max(0.0, n.y)
-        strata = 0.5 + 0.5 * math.sin(co.y * 1.35 + noise.noise(co * 0.06) * 2.2)
-        r = 0.74 - 0.14 * slope + 0.07 * strata
-        g = 0.61 - 0.18 * slope + 0.04 * strata
-        bl = 0.45 - 0.16 * slope + 0.02 * strata
-        return (min(1.0, max(0.22, r)), min(1.0, max(0.18, g)), min(1.0, max(0.14, bl)))
+    b.add_terrain_grid(64, 64, -20.8, 20.8, -20.8, 20.8, yard_height, yard_color, mat_id=MAT_SAND, smooth_deg=85.0)
 
-    b.add_terrain_grid(44, 44, -115.0, 115.0, -115.0, 115.0, mesa_height, mesa_color, mat_id=MAT_SAND, smooth_deg=72.0)
-
-    # 32 Sculpted Eroded Desert Sandstone Boulders & Rock Outcrops (corners, wall bases & exterior dunes!)
-    rock_spots = [
-        (-19.0, 0.22, -19.0, (0.95, 0.52, 0.78)), (-18.1, 0.15, -18.5, (0.52, 0.30, 0.46)),
-        ( 18.8, 0.24, -18.8, (1.05, 0.56, 0.85)), ( 17.6, 0.14, -19.2, (0.48, 0.28, 0.45)),
-        (-19.0, 0.22,  18.8, (0.92, 0.48, 0.82)), ( 19.0, 0.20,  18.9, (0.85, 0.44, 0.74)),
-        (-19.1, 0.14,  -8.2, (0.58, 0.30, 0.65)), (-19.1, 0.16,   9.0, (0.62, 0.34, 0.55)),
-        ( 19.1, 0.15,  -4.2, (0.55, 0.28, 0.62)), ( 19.0, 0.16,   7.5, (0.60, 0.32, 0.58)),
-        ( -8.5, 0.14, -19.2, (0.64, 0.32, 0.48)), (  6.4, 0.15, -19.2, (0.72, 0.34, 0.50)),
-        ( -6.8, 0.14,  19.1, (0.65, 0.30, 0.52)), (  5.4, 0.14,  19.1, (0.58, 0.28, 0.48)),
-        # Large dramatic sandstone rock outcrops outside perimeter fence!
-        (-30.0, 1.4, -28.0, (4.2, 2.4, 3.5)), ( 34.0, 1.8, -32.0, (5.0, 3.0, 4.2)),
-        (-36.0, 1.6,  24.0, (4.6, 2.6, 3.8)), ( 32.0, 1.5,  30.0, (4.4, 2.4, 3.6)),
-        (  0.0, 2.0, -44.0, (6.5, 3.6, 4.5)), ( 44.0, 2.2,   4.0, (5.2, 3.2, 4.8)),
-        (-46.0, 2.0,  -4.0, (5.8, 3.0, 4.4)), ( -8.0, 1.8,  42.0, (5.4, 2.8, 4.0)),
+    # Inner perimeter sandstone boulders tucked naturally into T-wall corners & footings (all embedded below y=0)
+    inner_rocks = [
+        (-19.0, 0.14, -19.0, (0.95, 0.50, 0.78)), (-18.1, 0.08, -18.5, (0.52, 0.28, 0.46)),
+        ( 18.8, 0.15, -18.8, (1.05, 0.52, 0.85)), ( 17.6, 0.08, -19.2, (0.48, 0.26, 0.45)),
+        (-19.0, 0.14,  18.8, (0.92, 0.46, 0.82)), ( 19.0, 0.12,  18.9, (0.85, 0.42, 0.74)),
+        (-19.1, 0.08,  -8.2, (0.58, 0.28, 0.65)), (-19.1, 0.10,   9.0, (0.62, 0.32, 0.55)),
+        ( 19.1, 0.08,  -4.2, (0.55, 0.26, 0.62)), ( 19.0, 0.10,   7.5, (0.60, 0.30, 0.58)),
+        ( -8.5, 0.08, -19.2, (0.64, 0.30, 0.48)), (  6.4, 0.09, -19.2, (0.72, 0.32, 0.50)),
+        ( -6.8, 0.08,  19.1, (0.65, 0.28, 0.52)), (  5.4, 0.08,  19.1, (0.58, 0.26, 0.48)),
     ]
-    for idx, (rx, ry, rz, rads) in enumerate(rock_spots):
+    for idx, (rx, ry, rz, rads) in enumerate(inner_rocks):
         b.add_sculpted_rock(W(rx, ry, rz), rads, (0.64, 0.53, 0.41), MAT_SAND, seed=idx * 1.37 + 0.5, subdiv=2, crag=0.34)
 
-    # Distant Arid Oilfield Landmarks outside compound: 3 Nodding Pumpjacks + Flare Tower!
-    add_pumpjack(b, -32.0, -34.0, yaw= 0.45, scale=1.25)
-    add_pumpjack(b,  36.0, -26.0, yaw=-0.85, scale=1.18)
-    add_pumpjack(b, -38.0,  16.0, yaw= 1.20, scale=1.15)
-    # Distant refinery flare stack with subtle glowing orange flame tip
-    b.add_cyl(W(42.0, 0.0, -42.0), W(42.0, 26.0, -42.0), 0.70, 0.42, segs=12, color=c_steel, mat_id=MAT_STEEL)
-    b.add_sphere(W(42.0, 26.8, -42.0), (0.65, 1.25, 0.65), (1.0, 0.52, 0.14), MAT_EMISS, segs=10, rings=8)
-
     # -------------------------------------------------------------------------
-    # B. PERIMETER CONCRETE T-WALL BLAST BARRIERS + Y-BRACKET SECURITY FENCE + FLOODLIGHTS
+    # B. PERIMETER CONCRETE T-WALLS + CHAINLINK FENCE + Y-BRACKET BARBED WIRE
     # -------------------------------------------------------------------------
-    # Build segmented military concrete T-walls around ±20.2m (with angled foot buttresses & expansion seams!)
+    twall_col = _make_wall_weather_fn(c_conc, top_y=5.0, rust_streak=0.22, base_dust=0.18)
+    butt_col  = _make_wall_weather_fn((0.55, 0.50, 0.42), top_y=0.8, rust_streak=0.06, base_dust=0.22)
     seg_len = 4.0
     for side in ('N', 'S', 'W', 'E'):
         for k in range(-5, 5):
@@ -697,52 +844,55 @@ def build_oilyard_props():
             if side in ('N', 'S'):
                 z_w = -20.2 if side == 'N' else 20.2
                 sgn = 1.0 if side == 'N' else -1.0
-                # Beveled T-wall vertical panel + inner sloped buttress footing + top hazard steel coping!
-                b.add_box(W(pos, 2.50, z_w), (seg_len * 0.492, 2.50, 0.42), c_conc, MAT_CONC, bevel=0.045, segments=1)
-                b.add_box(W(pos, 0.34, z_w + sgn * 0.48), (seg_len * 0.48, 0.34, 0.24), (0.56, 0.52, 0.44), MAT_CONC, bevel=0.06, segments=1)
+                # Sunk -0.12m below ground, top at 5.00m
+                b.add_box(W(pos, 2.44, z_w), (seg_len * 0.492, 2.56, 0.42), twall_col, MAT_CONC, bevel=0.045, segments=1)
+                b.add_box(W(pos, 0.28, z_w + sgn * 0.48), (seg_len * 0.48, 0.40, 0.24), butt_col, MAT_CONC, bevel=0.06, segments=1)
                 b.add_box(W(pos, 5.14, z_w), (seg_len * 0.495, 0.16, 0.50), c_haz, MAT_HAZARD, bevel=0.02, segments=1)
             else:
                 x_w = -20.2 if side == 'W' else 20.2
                 sgn = 1.0 if side == 'W' else -1.0
-                b.add_box(W(x_w, 2.50, pos), (0.42, 2.50, seg_len * 0.492), c_conc, MAT_CONC, bevel=0.045, segments=1)
-                b.add_box(W(x_w + sgn * 0.48, 0.34, pos), (0.24, 0.34, seg_len * 0.48), (0.56, 0.52, 0.44), MAT_CONC, bevel=0.06, segments=1)
+                b.add_box(W(x_w, 2.44, pos), (0.42, 2.56, seg_len * 0.492), twall_col, MAT_CONC, bevel=0.045, segments=1)
+                b.add_box(W(x_w + sgn * 0.48, 0.28, pos), (0.24, 0.40, seg_len * 0.48), butt_col, MAT_CONC, bevel=0.06, segments=1)
                 b.add_box(W(x_w, 5.14, pos), (0.50, 0.16, seg_len * 0.495), c_haz, MAT_HAZARD, bevel=0.02, segments=1)
 
-    # Perimeter chain-link/barbed-wire security fence posts & taut steel wires on top of T-walls!
+    # Security fence posts + angled Y-bracket barbed wire arms + horizontal wire strands
     for s in range(-18, 22, 4):
-        for (px, pz) in ((s, -20.2), (s, 20.2), (-20.2, s), (20.2, s)):
-            b.add_cyl(W(px, 5.25, pz), W(px, 7.15, pz), 0.042, 0.038, segs=6, color=c_steel, mat_id=MAT_STEEL)
-    for ry in (5.95, 6.55, 7.10):
+        for (px, pz, ax, az) in (
+            (s, -20.2, 0.0, 0.35), (s, 20.2, 0.0, -0.35),
+            (-20.2, s, 0.35, 0.0), (20.2, s, -0.35, 0.0),
+        ):
+            b.add_cyl(W(px, 5.25, pz), W(px, 6.85, pz), 0.042, 0.038, segs=6, color=c_steel, mat_id=MAT_STEEL)
+            # Angled Y-bracket barbed-wire outrigger arms
+            b.add_cyl(W(px, 6.82, pz), W(px + ax, 7.25, pz + az), 0.026, 0.022, segs=6, color=c_steel, mat_id=MAT_STEEL)
+            b.add_cyl(W(px, 6.82, pz), W(px - ax, 7.25, pz - az), 0.026, 0.022, segs=6, color=c_steel, mat_id=MAT_STEEL)
+    for ry in (5.85, 6.40, 6.85):
         b.add_cyl(W(-20.2, ry, -20.2), W( 20.2, ry, -20.2), 0.018, 0.018, segs=6, color=c_steel, mat_id=MAT_STEEL)
         b.add_cyl(W(-20.2, ry,  20.2), W( 20.2, ry,  20.2), 0.018, 0.018, segs=6, color=c_steel, mat_id=MAT_STEEL)
         b.add_cyl(W(-20.2, ry, -20.2), W(-20.2, ry,  20.2), 0.018, 0.018, segs=6, color=c_steel, mat_id=MAT_STEEL)
         b.add_cyl(W( 20.2, ry, -20.2), W( 20.2, ry,  20.2), 0.018, 0.018, segs=6, color=c_steel, mat_id=MAT_STEEL)
-
-    # 4 Industrial Perimeter Floodlight Towers (corners of compound!)
-    for (lx, lz) in ((-19.4, -19.4), (19.4, -19.4), (-19.4, 19.4), (19.4, 19.4)):
-        b.add_cyl(W(lx, 0.0, lz), W(lx, 12.6, lz), 0.24, 0.14, segs=10, color=c_steel, mat_id=MAT_STEEL)
-        b.add_box(W(lx, 12.7, lz), (1.05, 0.14, 0.18), c_steel, MAT_STEEL, bevel=0.02)
-        for ox in (-0.65, 0.0, 0.65):
-            b.add_box(W(lx + ox, 12.65, lz + (-0.20 if lz > 0 else 0.20)), (0.20, 0.14, 0.08), (1.0, 0.94, 0.78), MAT_EMISS)
+    # Top barbed wire strands along angled Y-arms
+    for off in (-0.34, 0.34):
+        b.add_cyl(W(-20.2, 7.24, -20.2 + off), W( 20.2, 7.24, -20.2 + off), 0.012, 0.012, segs=5, color=c_dark, mat_id=MAT_STEEL)
+        b.add_cyl(W(-20.2, 7.24,  20.2 + off), W( 20.2, 7.24,  20.2 + off), 0.012, 0.012, segs=5, color=c_dark, mat_id=MAT_STEEL)
+        b.add_cyl(W(-20.2 + off, 7.24, -20.2), W(-20.2 + off, 7.24,  20.2), 0.012, 0.012, segs=5, color=c_dark, mat_id=MAT_STEEL)
+        b.add_cyl(W( 20.2 + off, 7.24, -20.2), W( 20.2 + off, 7.24,  20.2), 0.012, 0.012, segs=5, color=c_dark, mat_id=MAT_STEEL)
 
     # -------------------------------------------------------------------------
-    # C. ZONE 1: CENTRAL 3-TIER STEEL REFINERY TOWER (H-Beams, Decks, Smokestack, Guy-Wires!)
+    # C. ZONE 1: CENTRAL 3-TIER STEEL REFINERY TOWER + SOOT-STAINED SMOKESTACK
     # -------------------------------------------------------------------------
-    # 4 Heavy Flanged H-Profile Steel I-Beam Corner Columns at (±3.0, ±3.0)
     for (cx, cz) in ((-3.0, -3.0), (3.0, -3.0), (-3.0, 3.0), (3.0, 3.0)):
-        add_ibeam(b, (cx, 0.0, cz), (cx, 5.70, cz), w=0.62, d=0.62, flange=0.10, web=0.10, color=c_steel, mat_id=MAT_STEEL)
+        add_ibeam(b, (cx, -0.08, cz), (cx, 5.70, cz), w=0.62, d=0.62, flange=0.10, web=0.10, color=c_steel, mat_id=MAT_STEEL)
 
-    # Under-tower concrete blast foundation piers & dark steel crawlspace ceiling slab (y=1.32..1.80)
-    b.add_box(W(-1.8, 0.66, 0.0), (0.72, 0.66, 2.20), c_conc, MAT_CONC, bevel=0.06, segments=2)
-    b.add_box(W( 1.8, 0.66, 0.0), (0.72, 0.66, 2.20), c_conc, MAT_CONC, bevel=0.06, segments=2)
+    # Under-tower concrete blast foundation piers (sunk -0.08m) & crawlspace ceiling
+    pier_col = _make_wall_weather_fn(c_conc, top_y=1.32, rust_streak=0.12, base_dust=0.22)
+    b.add_box(W(-1.8, 0.62, 0.0), (0.72, 0.70, 2.20), pier_col, MAT_CONC, bevel=0.06, segments=2)
+    b.add_box(W( 1.8, 0.62, 0.0), (0.72, 0.70, 2.20), pier_col, MAT_CONC, bevel=0.06, segments=2)
     b.add_box(W( 0.0, 1.56, 0.0), (2.45, 0.24, 2.20), c_steel, MAT_STEEL, bevel=0.03)
-    # Exposed steel joists under crawlspace ceiling
     for jz in (-1.6, -0.8, 0.0, 0.8, 1.6):
         b.add_box(W(0.0, 1.32, jz), (2.40, 0.05, 0.08), c_dark, MAT_STEEL)
 
-    # Mid Wrap-Around Grated Platform (y=2.43..2.55) + structural edge fascia + guardrails!
+    # Mid Wrap-Around Grated Platform (y=2.43..2.55) + chest-high cover plates
     b.add_box(W(0.0, 2.43, 0.0), (3.35, 0.12, 3.35), c_steel, MAT_STEEL, bevel=0.025)
-    # Mid-deck chest-high armored cover plates matching SnapSim colliders exactly!
     for (gx, gy, gz, ghx, ghy, ghz) in [
         (-2.1, 3.08, -3.25, 0.95, 0.52, 0.14),
         ( 2.1, 3.08, -3.25, 0.95, 0.52, 0.14),
@@ -753,7 +903,7 @@ def build_oilyard_props():
         b.add_box(W(gx, gy, gz), (ghx, ghy, ghz), (0.31, 0.33, 0.36), MAT_STEEL, bevel=0.025)
         b.add_box(W(gx, gy + ghy + 0.02, gz), (ghx + 0.02, 0.03, ghz + 0.02), c_dark, MAT_STEEL, bevel=0.01)
 
-    # Top Sniper Nest Deck (y=5.23..5.35) with hazard steel kickplate rim + corner shield plates!
+    # Top Sniper Nest Deck (y=5.23..5.35) + hazard rim + shield plates
     b.add_box(W(0.0, 5.23, 0.0), (3.15, 0.12, 3.15), c_haz, MAT_HAZARD, bevel=0.025)
     b.add_box(W(0.0, 5.34, 0.0), (2.98, 0.025, 2.98), (0.32, 0.34, 0.36), MAT_STEEL)
     for (gx, gy, gz, ghx, ghy, ghz) in [
@@ -764,182 +914,361 @@ def build_oilyard_props():
     ]:
         b.add_box(W(gx, gy, gz), (ghx, ghy, ghz), (0.30, 0.32, 0.35), MAT_STEEL, bevel=0.025)
 
-    # Diagonal Steel X-Bracing struts on all open tower bays + bolted corner gusset plates
+    # Diagonal X-Bracing struts + top safety rails
     corners = [(-3.0, -3.0), (3.0, -3.0), (3.0, 3.0), (-3.0, 3.0)]
     for i in range(4):
         x0, z0 = corners[i]
         x1, z1 = corners[(i + 1) % 4]
-        if i != 2:  # Keep south ladder clear
+        if i != 2:
             b.add_cyl(W(x0, 2.65, z0), W(x1, 5.20, z1), 0.085, 0.085, segs=8, color=c_steel, mat_id=MAT_STEEL)
             b.add_cyl(W(x1, 2.65, z1), W(x0, 5.20, z0), 0.085, 0.085, segs=8, color=c_steel, mat_id=MAT_STEEL)
-    # Top deck tubular safety posts & rails
     for (cx, cz) in [(-3.0,-3.0),(0.0,-3.0),(3.0,-3.0),(3.0,0.0),(3.0,3.0),(-3.0,3.0),(-3.0,0.0)]:
         b.add_cyl(W(cx, 5.38, cz), W(cx, 6.55, cz), 0.052, 0.048, segs=8, color=c_steel, mat_id=MAT_STEEL)
     b.add_cyl(W(-3.0, 6.50, -3.0), W( 3.0, 6.50, -3.0), 0.042, 0.042, segs=8, color=c_steel, mat_id=MAT_STEEL)
     b.add_cyl(W( 3.0, 6.50, -3.0), W( 3.0, 6.50,  3.0), 0.042, 0.042, segs=8, color=c_steel, mat_id=MAT_STEEL)
     b.add_cyl(W(-3.0, 6.50, -3.0), W(-3.0, 6.50,  3.0), 0.042, 0.042, segs=8, color=c_steel, mat_id=MAT_STEEL)
 
-    # Towering Rusted Multi-Section Refinery Smokestack (y=0..19.5m) + Guy-Wires + Red FAA Beacon!
-    b.add_cyl(W(-1.05, 0.0, -1.05), W(-1.05, 18.8, -1.05), 0.74, 0.54, segs=22, color=c_rust, mat_id=MAT_RUST)
-    b.add_cyl(W(-1.05, 18.2, -1.05), W(-1.05, 19.6, -1.05), 0.62, 0.62, segs=22, color=c_dark, mat_id=MAT_STEEL)
-    for sy in (2.8, 6.0, 9.2, 12.4, 15.6):
+    # Multi-section Smooth Welded Refinery Smokestack (MAT_DRUM!) with soot gradient near top!
+    stack_col = _make_smokestack_color_fn((0.52, 0.30, 0.19))
+    # Build in 6 stacked vertical sections so vertex-baked soot gradient transitions smoothly
+    y_levels = [(-0.10, 0.74), (3.2, 0.71), (6.4, 0.67), (9.6, 0.63), (12.8, 0.60), (16.0, 0.56), (18.8, 0.54)]
+    for i in range(len(y_levels) - 1):
+        ya, ra = y_levels[i]
+        yb, rb = y_levels[i + 1]
+        b.add_cyl(W(-1.05, ya, -1.05), W(-1.05, yb, -1.05), ra, rb, segs=22, color=stack_col, mat_id=MAT_DRUM, smooth_deg=75.0)
+    # Charred top crown + collar rings + red FAA aviation warning beacon
+    b.add_cyl(W(-1.05, 18.2, -1.05), W(-1.05, 19.6, -1.05), 0.62, 0.62, segs=22, color=(0.10, 0.10, 0.10), mat_id=MAT_DRUM)
+    for sy in (3.1, 6.3, 9.5, 12.7, 15.9):
         b.add_cyl(W(-1.05, sy, -1.05), W(-1.05, sy + 0.24, -1.05), 0.80 - sy * 0.01, 0.80 - sy * 0.01, segs=22, color=c_steel, mat_id=MAT_STEEL)
-    # Red FAA aviation warning beacon on top of smokestack
     b.add_cyl(W(-1.05, 19.6, -1.05), W(-1.05, 20.4, -1.05), 0.03, 0.03, segs=6, color=c_dark, mat_id=MAT_STEEL)
     b.add_sphere(W(-1.05, 20.5, -1.05), 0.14, (1.0, 0.18, 0.10), MAT_EMISS, segs=8, rings=6)
-    # Secondary exhaust stack + guy-wires anchoring smokestack to outer refinery structures!
-    b.add_cyl(W(1.25, 2.5, -1.25), W(1.25, 12.2, -1.25), 0.34, 0.28, segs=16, color=c_steel, mat_id=MAT_STEEL)
-    b.add_catenary(W(-1.05, 14.5, -1.05), W(-14.5, 5.2, -14.5), sag=0.55, radius=0.018, color=c_dark)
-    b.add_catenary(W(-1.05, 14.5, -1.05), W( 14.5, 4.4,  14.5), sag=0.55, radius=0.018, color=c_dark)
-    b.add_catenary(W(-1.05, 12.2, -1.05), W( 13.0, 5.2,  -7.8), sag=0.40, radius=0.016, color=c_dark)
+    # Secondary exhaust stack (MAT_DRUM) + guy wires anchored cleanly inside |x|,|z| <= 20.0
+    b.add_cyl(W(1.25, 2.45, -1.25), W(1.25, 12.2, -1.25), 0.34, 0.28, segs=16, color=c_steel, mat_id=MAT_DRUM)
+    b.add_catenary(W(-1.05, 14.5, -1.05), W(-15.0,  9.65, -15.0), sag=0.45, radius=0.018, color=c_dark)
+    b.add_catenary(W(-1.05, 14.5, -1.05), W( 19.8,  5.25,  19.8), sag=0.55, radius=0.018, color=c_dark)
+    b.add_catenary(W(-1.05, 12.4, -1.05), W( 19.8,  5.25, -19.8), sag=0.50, radius=0.016, color=c_dark)
+    b.add_catenary(W(-1.05, 12.4, -1.05), W(-19.8,  5.25,  19.8), sag=0.50, radius=0.016, color=c_dark)
 
-    # Flush Industrial Steel Rung Ladders (Main South + East Maintenance)
+    # Flush Industrial Steel Rung Ladders
     add_ladder_mesh(b, 0.0, 3.44, 0.0, 5.60, width=0.60, face='S')
     add_ladder_mesh(b, 3.44, 1.60, 0.0, 2.72, width=0.58, face='E')
 
     # -------------------------------------------------------------------------
     # D. ZONE 2 & 3: NORTH ELEVATED PIPELINE + WEST PIPE RAMP + NW OIL DERRICK
     # -------------------------------------------------------------------------
-    # Smooth Large-Diameter West Exhaust Pipe Ramp (replaces blocky stepped stairs cleanly!)
-    add_flanged_pipe(b, (-8.8, 0.36, 0.0), (-3.1, 2.40, 0.0), radius=0.54, color=c_rust, mat_id=MAT_RUST)
+    add_flanged_pipe(b, (-8.8, 0.36, 0.0), (-3.1, 2.40, 0.0), radius=0.54, color=c_rust, mat_id=MAT_DRUM)
     for (px, py) in ((-7.6, 0.38), (-5.8, 0.92), (-4.0, 1.50)):
-        b.add_box(W(px, py * 0.5, 0.0), (0.34, py * 0.5, 0.72), c_conc, MAT_CONC, bevel=0.04)
-    # Bolted hazard intake collar where West Pipe joins Central Tower
+        b.add_box(W(px, py * 0.5 - 0.04, 0.0), (0.34, py * 0.5 + 0.04, 0.72), c_conc, MAT_CONC, bevel=0.04)
     b.add_box(W(-3.35, 1.55, 0.0), (0.35, 0.95, 0.85), c_haz, MAT_HAZARD, bevel=0.03)
     add_valve_wheel(b, (-3.9, 1.85, 0.72), axis='Z', radius=0.28)
 
-    # Elevated Northern Pipeline Catwalk (z=-12.8) + Tower Connector Bridge
-    add_flanged_pipe(b, (-14.2, 2.22, -12.8), (13.6, 2.22, -12.8), radius=0.50, color=c_pipe, mat_id=MAT_RUST)
-    b.add_box(W(-0.5, 2.48, -12.8), (13.8, 0.07, 0.66), c_steel, MAT_STEEL, bevel=0.015)  # Grated steel top walkway
-    add_flanged_pipe(b, (0.0, 2.22, -12.8), (0.0, 2.22, -3.1), radius=0.46, color=c_pipe, mat_id=MAT_RUST)
+    add_flanged_pipe(b, (-14.2, 2.22, -12.8), (13.6, 2.22, -12.8), radius=0.50, color=c_pipe, mat_id=MAT_DRUM)
+    b.add_box(W(-0.5, 2.48, -12.8), (13.8, 0.07, 0.66), c_steel, MAT_STEEL, bevel=0.015)
+    add_flanged_pipe(b, (0.0, 2.22, -12.8), (0.0, 2.22, -3.1), radius=0.46, color=c_pipe, mat_id=MAT_DRUM)
     b.add_box(W(0.0, 2.48, -8.0), (0.62, 0.07, 4.9), c_steel, MAT_STEEL, bevel=0.015)
     add_valve_wheel(b, (-1.1, 2.25, -12.1), axis='Z', radius=0.26)
     add_valve_wheel(b, ( 6.5, 2.25, -12.1), axis='Z', radius=0.26)
-    # Steel A-frame trestle legs with concrete footings under North Pipeline
     for px in (-10.0, -4.0, 2.0, 8.0, 12.6):
-        b.add_cyl(W(px, 0.0, -13.35), W(px, 2.22, -12.8), 0.11, 0.09, segs=8, color=c_steel, mat_id=MAT_STEEL)
-        b.add_cyl(W(px, 0.0, -12.25), W(px, 2.22, -12.8), 0.11, 0.09, segs=8, color=c_steel, mat_id=MAT_STEEL)
-        b.add_box(W(px, 0.14, -12.8), (0.34, 0.14, 0.72), c_conc, MAT_CONC, bevel=0.03)
+        b.add_cyl(W(px, -0.06, -13.35), W(px, 2.22, -12.8), 0.11, 0.09, segs=8, color=c_steel, mat_id=MAT_STEEL)
+        b.add_cyl(W(px, -0.06, -12.25), W(px, 2.22, -12.8), 0.11, 0.09, segs=8, color=c_steel, mat_id=MAT_STEEL)
+        b.add_box(W(px, 0.06, -12.8), (0.36, 0.18, 0.74), c_conc, MAT_CONC, bevel=0.03)
 
-    # NW Oil Derrick Elevated Corner Platform + Tunnel Support Walls + Smooth Sloped Ascent Pipe!
+    # NW Oil Derrick Elevated Corner Platform + Tunnel Support Walls + Smooth Ascent Pipe
     b.add_box(W(-14.8, 2.30, -14.8), (3.0, 0.15, 2.6), c_steel, MAT_STEEL, bevel=0.03)
-    b.add_box(W(-17.5, 1.15, -14.8), (0.35, 1.15, 2.5), c_steel, MAT_STEEL, bevel=0.03)
-    b.add_box(W(-14.8, 1.15, -17.1), (2.9, 1.15, 0.35), c_conc, MAT_CONC, bevel=0.04)
-    add_flanged_pipe(b, (-15.0, 0.32, -7.2), (-15.0, 2.22, -13.2), radius=0.50, color=c_pipe, mat_id=MAT_RUST)
+    b.add_box(W(-17.5, 1.11, -14.8), (0.35, 1.19, 2.5), c_steel, MAT_STEEL, bevel=0.03)
+    b.add_box(W(-14.8, 1.11, -17.1), (2.9, 1.19, 0.35), pier_col, MAT_CONC, bevel=0.04)
+    add_flanged_pipe(b, (-15.0, 0.32, -7.2), (-15.0, 2.22, -13.2), radius=0.50, color=c_pipe, mat_id=MAT_DRUM)
     for (pz, py) in ((-8.6, 0.48), (-10.6, 1.05)):
-        b.add_box(W(-15.0, py * 0.5, pz), (0.68, py * 0.5, 0.34), c_conc, MAT_CONC, bevel=0.03)
-    # Derrick steel crane mast rising from NW platform
+        b.add_box(W(-15.0, py * 0.5 - 0.04, pz), (0.68, py * 0.5 + 0.04, 0.34), c_conc, MAT_CONC, bevel=0.03)
     for (dx, dz) in ((-16.8, -16.6), (-13.2, -16.6), (-16.8, -13.4), (-13.2, -13.4)):
         b.add_cyl(W(dx, 2.45, dz), W(-15.0, 9.8, -15.0), 0.10, 0.07, segs=8, color=c_steel, mat_id=MAT_STEEL)
-    b.add_box(W(-15.0, 9.8, -15.0), (0.58, 0.28, 0.58), c_rust, MAT_RUST, bevel=0.04)
+    b.add_box(W(-15.0, 9.8, -15.0), (0.58, 0.28, 0.58), c_rust, MAT_DRUM, bevel=0.04)
 
     # -------------------------------------------------------------------------
-    # E. ZONE 4, 5 & 10: REAL 3D CORRUGATED STEEL SHIPPING CONTAINERS!
+    # E. ZONE 4, 5 & 10: CORRUGATED STEEL SHIPPING CONTAINERS + NORTH BLUE CLIMB CRATE!
     # -------------------------------------------------------------------------
-    # North solid Blue Container (x=-14.2, z=-3.6)
     add_corrugated_container(b, -14.2, 1.32, -3.6, 1.45, 1.32, 3.10, c_blue, MAT_BLUE, hollow=False)
-    # South HOLLOW Walk-Through Blue Container (x=-14.2, z=4.4) with swung-open double cargo doors!
+    # Dedicated North Blue Container climb crate flush against East wall (x=-12.75), top y=1.32m!
+    # Exact AABB: cx=-12.05, cy=0.66, cz=-3.60, hx=0.70, hy=0.66, hz=1.15
+    add_military_crate(b, -12.05, 0.66, -3.60, 0.70, 0.66, 1.15, c_wood, MAT_WOOD)
+
     add_corrugated_container(b, -14.2, 1.32,  4.4, 1.50, 1.32, 3.20, c_blue, MAT_BLUE, hollow=True, open_doors_ns=True)
-    # SW Loading Dock Olive Container (x=-13.6, z=14.8)
     add_corrugated_container(b, -13.6, 1.32, 14.8, 3.60, 1.32, 1.35, c_olive, MAT_OLIVE, hollow=False)
-    # East Red Shipping Container (x=14.6, z=1.8)
     add_corrugated_container(b,  14.6, 1.32,  1.8, 1.45, 1.32, 3.60, c_red, MAT_RUST, hollow=False)
 
     # -------------------------------------------------------------------------
-    # F. ZONE 6, 7, 8 & 11: ARCHITECTURAL BUILDINGS (CONTROL ROOM, COMMS SHACK, GENERATORS)
+    # F. ZONE 6, 7, 8 & 11: GENERATORS + HOLLOW CONTROL ROOM + HOLLOW COMMS SHACK
     # -------------------------------------------------------------------------
-    # South-West Diesel Generator Housing (louvered radiator vents + twin chrome exhaust stacks + skid!)
-    b.add_box(W(-5.4, 0.10, 10.2), (2.15, 0.10, 1.40), c_dark, MAT_STEEL, bevel=0.02)
+    b.add_box(W(-5.4, 0.04, 10.2), (2.18, 0.16, 1.42), c_dark, MAT_STEEL, bevel=0.02)
     b.add_box(W(-5.4, 0.96, 10.2), (2.05, 0.84, 1.30), (0.34, 0.36, 0.38), MAT_STEEL, bevel=0.05, segments=2)
     for lx in (-6.6, -5.8, -5.0, -4.2):
         b.add_box(W(lx, 1.05, 8.89), (0.28, 0.44, 0.04), c_dark, MAT_GUNMET, bevel=0.01)
     b.add_cyl(W(-6.8, 1.78, 10.6), W(-6.8, 2.75, 10.6), 0.085, 0.075, segs=12, color=(0.56, 0.56, 0.54), mat_id=MAT_BRASS)
     b.add_cyl(W(-6.4, 1.78, 10.6), W(-6.4, 2.55, 10.6), 0.075, 0.068, segs=12, color=(0.56, 0.56, 0.54), mat_id=MAT_BRASS)
-    add_military_crate(b, -5.4, 0.44, 8.3, 1.2, 0.44, 0.65, c_olive, MAT_OLIVE)  # Step crate onto Generators
+    add_military_crate(b, -5.4, 0.44, 8.3, 1.2, 0.44, 0.65, c_olive, MAT_OLIVE)
 
-    # Control Room (x=0.2, z=11.4, roof y=2.50)
-    add_concrete_building(b,  0.2, 11.4, 2.1, 1.22, 1.65, 2.50, door_face='N', win_face='W')
-    # Comms Station L-Shack (x=13.0, z=-7.8, roof y=3.04)
-    add_concrete_building(b, 13.0, -7.8, 2.2, 1.48, 1.65, 3.04, door_face='W', win_face='S')
+    # Hollow walk-through Control Room & Comms Shack!
+    add_hollow_control_room(b)
+    add_hollow_comms_shack(b)
 
     # -------------------------------------------------------------------------
-    # G. ZONE 9: SE FUEL DEPOT (TWIN WELDED OIL SILOS + DETAILED DESERT FUEL TANKER TRUCK!)
+    # G. ZONE 9: SE FUEL DEPOT (TWIN WELDED STEEL OIL SILOS + DESERT FUEL TANKER)
     # -------------------------------------------------------------------------
     for (sx, sz, sh) in ((14.6, 14.5, 4.4), (14.6, 10.6, 3.6)):
-        b.add_cyl(W(sx, 0.0, sz), W(sx, sh, sz), 1.46, 1.46, segs=24, color=c_silo, mat_id=MAT_CONC)
+        b.add_cyl(W(sx, -0.08, sz), W(sx, sh, sz), 1.46, 1.46, segs=24, color=c_silo, mat_id=MAT_DRUM)
         b.add_cyl(W(sx, sh, sz), W(sx, sh + 0.52, sz), 1.48, 0.36, segs=24, color=c_steel, mat_id=MAT_STEEL)
         for ry in (0.18, sh * 0.42, sh * 0.78, sh - 0.14):
-            b.add_cyl(W(sx, ry, sz), W(sx, ry + 0.12, sz), 1.50, 1.50, segs=24, color=c_rust, mat_id=MAT_RUST)
-        # Concrete containment ring base
-        b.add_cyl(W(sx, 0.0, sz), W(sx, 0.24, sz), 1.65, 1.62, segs=24, color=(0.54, 0.50, 0.43), mat_id=MAT_CONC)
-    add_flanged_pipe(b, (14.6, 3.2, 14.5), (14.6, 3.2, 10.6), radius=0.22, color=c_steel, mat_id=MAT_STEEL)
+            b.add_cyl(W(sx, ry, sz), W(sx, ry + 0.12, sz), 1.50, 1.50, segs=24, color=c_rust, mat_id=MAT_DRUM)
+        b.add_cyl(W(sx, -0.12, sz), W(sx, 0.24, sz), 1.66, 1.62, segs=24, color=(0.54, 0.50, 0.43), mat_id=MAT_CONC)
+    add_flanged_pipe(b, (14.6, 3.2, 14.5), (14.6, 3.2, 10.6), radius=0.22, color=c_steel, mat_id=MAT_DRUM)
 
-    # Detailed Desert Fuel Tanker Truck at (10.2, 14.0)
+    # Desert Fuel Tanker Truck at (10.2, 14.0) with tires slightly pressed into sand (min_y = -0.015)
     tx, tz = 10.2, 14.0
-    b.add_box(W(tx, 0.56, tz), (2.48, 0.18, 0.86), c_dark, MAT_STEEL, bevel=0.03)  # Steel chassis frame
-    b.add_box(W(tx - 1.68, 1.32, tz), (0.76, 0.78, 0.90), c_truck, MAT_STEEL, bevel=0.08, segments=2)  # Cab
-    b.add_box(W(tx - 2.40, 0.92, tz), (0.16, 0.36, 0.88), c_truck, MAT_STEEL, bevel=0.05)  # Hood nose
-    b.add_box(W(tx - 2.52, 0.88, tz), (0.04, 0.26, 0.62), c_dark, MAT_GUNMET, bevel=0.01)  # Radiator grille
-    b.add_box(W(tx - 2.40, 1.56, tz), (0.05, 0.34, 0.74), (0.07, 0.11, 0.14), MAT_GLASS)   # Dark reflective windshield!
-    b.add_box(W(tx - 2.55, 0.54, tz), (0.08, 0.12, 0.94), c_steel, MAT_STEEL, bevel=0.02)  # Front bumper
+    b.add_box(W(tx, 0.55, tz), (2.48, 0.18, 0.86), c_dark, MAT_STEEL, bevel=0.03)
+    b.add_box(W(tx - 1.68, 1.31, tz), (0.76, 0.78, 0.90), c_truck, MAT_DRUM, bevel=0.08, segments=2)
+    b.add_box(W(tx - 2.40, 0.91, tz), (0.16, 0.36, 0.88), c_truck, MAT_DRUM, bevel=0.05)
+    b.add_box(W(tx - 2.52, 0.87, tz), (0.04, 0.26, 0.62), c_dark, MAT_GUNMET, bevel=0.01)
+    b.add_box(W(tx - 2.40, 1.55, tz), (0.05, 0.34, 0.74), (0.07, 0.11, 0.14), MAT_GLASS)
+    b.add_box(W(tx - 2.55, 0.53, tz), (0.08, 0.12, 0.94), c_steel, MAT_STEEL, bevel=0.02)
     for lz in (-0.68, 0.68):
-        b.add_box(W(tx - 2.54, 0.82, tz + lz), (0.04, 0.08, 0.12), (0.95, 0.88, 0.68), MAT_EMISS)  # Headlights
-    b.add_cyl(W(tx - 0.92, 0.85, tz - 0.94), W(tx - 0.92, 2.48, tz - 0.94), 0.055, 0.050, segs=10, color=(0.56, 0.56, 0.54), mat_id=MAT_BRASS)  # Exhaust stack
-    # Cylindrical fuel tank + reinforcing ribs + manhole hatches + rear ladder
-    b.add_cyl(W(tx - 0.72, 1.48, tz), W(tx + 2.28, 1.48, tz), 0.78, 0.78, segs=22, color=c_silo, mat_id=MAT_STEEL)
+        b.add_box(W(tx - 2.54, 0.81, tz + lz), (0.04, 0.08, 0.12), (0.95, 0.88, 0.68), MAT_EMISS)
+    b.add_cyl(W(tx - 0.92, 0.84, tz - 0.94), W(tx - 0.92, 2.48, tz - 0.94), 0.055, 0.050, segs=10, color=(0.56, 0.56, 0.54), mat_id=MAT_BRASS)
+    b.add_cyl(W(tx - 0.72, 1.47, tz), W(tx + 2.28, 1.47, tz), 0.78, 0.78, segs=22, color=c_silo, mat_id=MAT_DRUM)
     for rx in (-0.30, 0.55, 1.40, 2.05):
-        b.add_cyl(W(tx + rx, 1.48, tz), W(tx + rx + 0.10, 1.48, tz), 0.81, 0.81, segs=22, color=c_rust, mat_id=MAT_RUST)
+        b.add_cyl(W(tx + rx, 1.47, tz), W(tx + rx + 0.10, 1.47, tz), 0.81, 0.81, segs=22, color=c_rust, mat_id=MAT_DRUM)
     for mx in (0.15, 1.05, 1.85):
-        b.add_cyl(W(tx + mx, 2.22, tz), W(tx + mx, 2.34, tz), 0.18, 0.16, segs=12, color=c_dark, mat_id=MAT_STEEL)
-    # 6 Heavy rubber tires with recessed steel hubs
+        b.add_cyl(W(tx + mx, 2.21, tz), W(tx + mx, 2.33, tz), 0.18, 0.16, segs=12, color=c_dark, mat_id=MAT_STEEL)
     for wx in (tx - 1.75, tx + 0.68, tx + 1.82):
         for wz in (tz - 0.90, tz + 0.90):
-            b.add_cyl(W(wx, 0.44, wz - 0.14), W(wx, 0.44, wz + 0.14), 0.44, 0.44, segs=16, color=c_dark, mat_id=MAT_CLOTH)
-            b.add_cyl(W(wx, 0.44, wz - 0.16), W(wx, 0.44, wz + 0.16), 0.22, 0.22, segs=12, color=(0.44, 0.44, 0.46), mat_id=MAT_STEEL)
+            b.add_cyl(W(wx, 0.425, wz - 0.14), W(wx, 0.425, wz + 0.14), 0.44, 0.44, segs=16, color=c_dark, mat_id=MAT_CLOTH)
+            b.add_cyl(W(wx, 0.425, wz - 0.16), W(wx, 0.425, wz + 0.16), 0.22, 0.22, segs=12, color=(0.44, 0.44, 0.46), mat_id=MAT_STEEL)
 
     # -------------------------------------------------------------------------
-    # H. ALL TACTICAL COVER COLLIDERS -> JERSEY BARRIERS, MILITARY CRATES & ORGANIC SANDBAGS!
+    # H. TACTICAL COVER: JERSEY BARRIERS, MILITARY CRATES, SANDBAGS, OIL DRUMS, WOODEN SPOOLS
     # -------------------------------------------------------------------------
-    # Concrete Jersey Barriers (matching every mat=2 cover brush in SnapSim.jl!)
     add_jersey_barrier(b, -16.8, 0.61,  10.6, 1.20, 0.61, 0.85, c_conc)
     add_jersey_barrier(b, -10.5, 0.61,   1.2, 0.65, 0.61, 1.85, c_conc)
     add_jersey_barrier(b,  15.2, 0.61, -15.2, 1.80, 0.61, 0.55, c_conc)
     add_jersey_barrier(b,   6.8, 0.61,  -8.2, 1.30, 0.61, 0.65, c_conc)
 
-    # Banded Military Supply Crates (matching every mat=6 & mat=3 low cover brush!)
     add_military_crate(b,  5.6, 0.61,  9.8, 1.50, 0.61, 0.95, c_olive, MAT_OLIVE)
-    add_military_crate(b,  6.2, 0.61,  5.2, 0.95, 0.61, 1.10, c_rust,  MAT_RUST)
+    add_military_crate(b,  6.2, 0.61,  5.2, 0.95, 0.61, 1.10, c_wood,  MAT_WOOD)
     add_military_crate(b, 12.6, 0.61,  1.8, 0.65, 0.61, 1.25, c_olive, MAT_OLIVE)
     add_military_crate(b, -6.8, 0.61, -7.8, 1.10, 0.61, 1.10, c_olive, MAT_OLIVE)
 
-    # Organic Catmull-Clark Subdivided Stacked Sandbag Fortifications at iconic sightlines!
+    # Extra grounded weathered timber pallet stacks near loading dock & yard corners
+    add_wooden_pallet_stack(b, -17.5, 13.0, layers=2, yaw=0.18)
+    add_wooden_pallet_stack(b,   4.8, 14.2, layers=2, yaw=-0.25)
+
     add_sandbag_cluster(b,  15.2, -14.3, count_x=4, rows=2, yaw=0.05)
     add_sandbag_cluster(b,  -9.6,   1.2, count_x=3, rows=2, yaw=math.pi * 0.5)
     add_sandbag_cluster(b,   6.8,  -7.3, count_x=3, rows=2, yaw=-0.08)
     add_sandbag_cluster(b,  -2.2,   4.1, count_x=3, rows=2, yaw=0.12)
 
-    # Ribbed 55-Gallon Oil Drums & Wooden Industrial Cable Spools
-    for (dx, dz, col) in [
-        (-8.6,  5.4, (0.58, 0.22, 0.14)), (-7.8,  5.9, (0.54, 0.24, 0.15)),
-        ( 7.6, -4.4, (0.52, 0.26, 0.16)), ( 8.4, -4.8, (0.24, 0.34, 0.42)),
-        ( 9.5,  8.6, (0.58, 0.22, 0.14)), (10.3,  8.2, (0.34, 0.38, 0.26)),
-        (-11.2, -10.2, (0.54, 0.24, 0.15)),
-    ]:
-        b.add_cyl(W(dx, 0.0, dz), W(dx, 0.92, dz), 0.31, 0.31, segs=16, color=col, mat_id=MAT_RUST)
+    # Ribbed 55-Gallon Oil Drums (MAT_DRUM = 15, smooth painted/pitted steel, ZERO corrugated ribs!)
+    for (dx, dz, col) in drum_spots:
+        d_col = _make_drum_oil_fn(col)
+        b.add_cyl(W(dx, -0.06, dz), W(dx, 0.92, dz), 0.31, 0.31, segs=18, color=d_col, mat_id=MAT_DRUM, smooth_deg=75.0)
         for ry in (0.28, 0.64):
-            b.add_cyl(W(dx, ry, dz), W(dx, ry + 0.045, dz), 0.335, 0.335, segs=16, color=c_dark, mat_id=MAT_STEEL)
+            b.add_cyl(W(dx, ry, dz), W(dx, ry + 0.045, dz), 0.334, 0.334, segs=18, color=c_dark, mat_id=MAT_DRUM)
+        # Top drum chime rim & bung caps
+        b.add_cyl(W(dx, 0.90, dz), W(dx, 0.94, dz), 0.315, 0.315, segs=18, color=c_dark, mat_id=MAT_STEEL)
+        b.add_cyl(W(dx + 0.14, 0.92, dz), W(dx + 0.14, 0.96, dz), 0.032, 0.032, segs=8, color=c_steel, mat_id=MAT_STEEL)
 
+    # Wooden Industrial Cable Spools (MAT_WOOD = 14, NEVER MAT_CONC!)
     for (sx, sz) in ((-11.2, 8.2), (10.6, -2.5), (-3.8, -15.4)):
-        b.add_cyl(W(sx, 0.0, sz), W(sx, 0.12, sz), 0.68, 0.68, segs=18, color=(0.50, 0.38, 0.25), mat_id=MAT_CONC)
-        b.add_cyl(W(sx, 0.12, sz), W(sx, 0.80, sz), 0.38, 0.38, segs=16, color=c_dark, mat_id=MAT_CLOTH)
-        b.add_cyl(W(sx, 0.80, sz), W(sx, 0.92, sz), 0.68, 0.68, segs=18, color=(0.50, 0.38, 0.25), mat_id=MAT_CONC)
+        b.add_cyl(W(sx, -0.06, sz), W(sx, 0.12, sz), 0.68, 0.68, segs=20, color=c_wood, mat_id=MAT_WOOD)
+        b.add_cyl(W(sx, 0.12, sz), W(sx, 0.80, sz), 0.38, 0.38, segs=18, color=(0.16, 0.16, 0.17), mat_id=MAT_GUNMET)
+        b.add_cyl(W(sx, 0.80, sz), W(sx, 0.92, sz), 0.68, 0.68, segs=20, color=c_wood, mat_id=MAT_WOOD)
+        # Center steel axle bolt flange on top of spool
+        b.add_cyl(W(sx, 0.92, sz), W(sx, 0.95, sz), 0.12, 0.12, segs=10, color=c_dark, mat_id=MAT_STEEL)
 
-    return b.export(os.path.join(OUT_DIR, "oilyard_props.snapmesh"))
+    return b.export(
+        os.path.join(OUT_DIR, "oilyard_props.snapmesh"),
+        bvh_ao=True,
+        ao_rays=18,
+        ao_max_dist=3.4,
+        ao_strength=0.68,
+        verify_inner_terrain=True,
+    )
+
+
+# =============================================================================
+# 4. EXTERIOR DESERT DUNES, LAYERED SANDSTONE MESAS & HORIZON LANDMARKS
+#    (oilyard_exterior.snapmesh - rendered OUTSIDE the tight inner shadow frustum!)
+# =============================================================================
+def build_oilyard_exterior():
+    """
+    230m exterior arid Southwest desert: wind-carved dunes, multi-octave ridged rocky sandstone
+    mesas/buttes/canyon ridges with horizontal geological strata ledges, exterior sandstone boulders,
+    nodding oilfield pumpjacks, distant refinery storage silos + flare stack, perimeter floodlight poles,
+    and wooden utility poles with catenary power lines.
+    """
+    b = SnapMeshBuilder(world_ao_mode=True)
+
+    c_steel = (0.28, 0.30, 0.33)
+    c_silo  = (0.62, 0.56, 0.45)
+    c_rust  = (0.50, 0.28, 0.18)
+    c_dark  = (0.14, 0.15, 0.16)
+    c_wood  = (0.44, 0.34, 0.23)
+
+    def _smoothstep(e0, e1, x):
+        t = min(1.0, max(0.0, (x - e0) / max(1e-6, e1 - e0)))
+        return t * t * (3.0 - 2.0 * t)
+
+    def mesa_height(x, z_exp):
+        zw = -z_exp
+        d_box = max(abs(x), abs(zw))
+        if d_box < 20.0:
+            return -0.20
+
+        # Midground wind-carved desert dunes (20.5m .. 52m)
+        t_dune = _smoothstep(20.6, 48.0, d_box)
+        dune_w = 0.5 + 0.5 * math.sin(x * 0.085 + zw * 0.045 + noise.noise(Vector((x * 0.028, zw * 0.028, 1.2))) * 2.4)
+        dunes = t_dune * (1.8 * dune_w + 1.9 * (0.5 + 0.5 * noise.noise(Vector((x * 0.022, zw * 0.022, 3.1)))))
+
+        # Far canyon ridges, flat-topped sandstone mesas & eroded buttes (40m .. 118m)
+        t_far = _smoothstep(38.0, 74.0, d_box)
+        # Multi-octave ridged multifractal noise (crisp canyons & rocky buttes, NOT smooth sine blobs)
+        r1 = 1.0 - abs(noise.noise(Vector((x * 0.015 + 2.3, zw * 0.015 - 1.9, 5.1))))
+        r2 = 1.0 - abs(noise.noise(Vector((x * 0.036 - 4.1, zw * 0.036 + 3.4, 8.7))))
+        r3 = 1.0 - abs(noise.noise(Vector((x * 0.082 + 1.1, zw * 0.082 - 2.6, 12.3))))
+        # Macro canyon mask so mesas form dramatic separate buttes & canyon rims around the horizon
+        butte_mask = _smoothstep(0.28, 0.72, 0.5 + 0.5 * noise.noise(Vector((x * 0.012 - 1.4, zw * 0.012 + 2.2, 2.5))))
+        ridged = (r1 ** 1.65) * 0.56 + (r2 ** 1.95) * 0.30 + (r3 ** 1.6) * 0.14
+        raw_mesa = 30.0 * t_far * (0.28 + 0.72 * butte_mask) * max(0.0, ridged * 1.48 - 0.18)
+
+        # Stepped horizontal geological strata ledges (flat caprock benches + steep striated risers)
+        if raw_mesa > 2.0:
+            step_h = 4.2
+            band = math.floor(raw_mesa / step_h)
+            frac = (raw_mesa / step_h) - band
+            # Crisp cliff riser in lower 45% of band, flat eroded sandstone ledge in upper 55%
+            terrace = band + _smoothstep(0.08, 0.52, frac) * 0.88 + frac * 0.12
+            mesa = terrace * step_h
+            # Flatten highest mesa caps slightly into iconic Southwest tabletop buttes
+            if mesa > 22.0:
+                mesa = 22.0 + (mesa - 22.0) * 0.28
+        else:
+            mesa = raw_mesa
+
+        return -0.06 + dunes + mesa
+
+    def mesa_color(co, n):
+        # Layered horizontal sandstone strata bands on cliff faces + warm golden desert sand on flats
+        slope = 1.0 - max(0.0, n.y)
+        n_warp = noise.noise(co * 0.055 + Vector((1.2, 0.4, 3.1))) * 1.6
+        strata_a = 0.5 + 0.5 * math.sin((co.y + n_warp) * 1.45)
+        strata_b = 0.5 + 0.5 * math.sin((co.y + n_warp * 0.5) * 3.8 + 1.1)
+        # Base warm desert sand vs iron-oxide terracotta rock cliff
+        rock_t = _smoothstep(0.16, 0.52, slope)
+        sand_r = 0.77 + 0.04 * strata_a
+        sand_g = 0.65 + 0.03 * strata_a
+        sand_b = 0.49 + 0.02 * strata_a
+        rock_r = 0.58 + 0.14 * strata_a - 0.06 * strata_b
+        rock_g = 0.38 + 0.11 * strata_a - 0.05 * strata_b
+        rock_b = 0.25 + 0.07 * strata_a - 0.04 * strata_b
+        r = sand_r * (1.0 - rock_t) + rock_r * rock_t
+        g = sand_g * (1.0 - rock_t) + rock_g * rock_t
+        bl = sand_b * (1.0 - rock_t) + rock_b * rock_t
+        return (min(1.0, max(0.18, r)), min(1.0, max(0.14, g)), min(1.0, max(0.10, bl)))
+
+    # Cut out interior playable square so exterior terrain never pokes through the inner floor
+    def skip_inner(cx, cz_exp):
+        return abs(cx) < 19.2 and abs(-cz_exp) < 19.2
+
+    b.add_terrain_grid(
+        88, 88, -118.0, 118.0, -118.0, 118.0,
+        mesa_height, mesa_color, mat_id=MAT_SAND, smooth_deg=68.0, skip_cell_fn=skip_inner,
+    )
+
+    # Dramatic eroded sandstone rock outcrops seated directly into dune terrain
+    ext_rocks = [
+        (-30.0, -28.0, (4.4, 2.6, 3.6)), ( 34.0, -32.0, (5.2, 3.2, 4.4)),
+        (-36.0,  24.0, (4.8, 2.8, 3.9)), ( 32.0,  30.0, (4.5, 2.5, 3.7)),
+        (  0.0, -44.0, (6.8, 3.8, 4.6)), ( 44.0,   4.0, (5.4, 3.4, 4.8)),
+        (-46.0,  -4.0, (6.0, 3.2, 4.5)), ( -8.0,  42.0, (5.6, 3.0, 4.2)),
+        (-25.0,  36.0, (3.6, 2.0, 3.0)), ( 26.0, -48.0, (5.8, 3.5, 4.2)),
+        (-52.0, -34.0, (6.4, 4.0, 5.2)), ( 54.0,  28.0, (6.2, 3.8, 4.8)),
+    ]
+    for idx, (rx, rz, rads) in enumerate(ext_rocks):
+        ry = mesa_height(rx, -rz) + rads[1] * 0.25
+        b.add_sculpted_rock(W(rx, ry, rz), rads, (0.62, 0.48, 0.35), MAT_SAND, seed=idx * 2.13 + 7.5, subdiv=3, crag=0.38)
+
+    # 3 Distant Arid Oilfield Nodding Pumpjacks seated firmly on exterior dune height
+    add_pumpjack(b, -32.0, -34.0, base_y=mesa_height(-32.0,  34.0) - 0.15, yaw= 0.45, scale=1.25)
+    add_pumpjack(b,  36.0, -26.0, base_y=mesa_height( 36.0,  26.0) - 0.15, yaw=-0.85, scale=1.18)
+    add_pumpjack(b, -38.0,  16.0, base_y=mesa_height(-38.0, -16.0) - 0.15, yaw= 1.20, scale=1.15)
+
+    # Distant NE Refinery Silo Cluster + Elevated Pipe Bridge + Towering Flare Stack!
+    silo_base = mesa_height(42.0, 42.0) - 0.4
+    for (sx, sz, rad, sh) in (
+        (36.0, -44.0, 3.4, 11.5),
+        (44.5, -45.5, 3.0,  9.8),
+        (39.0, -52.5, 3.2, 10.6),
+    ):
+        sb = mesa_height(sx, -sz) - 0.4
+        b.add_cyl(W(sx, sb, sz), W(sx, sb + sh, sz), rad, rad, segs=20, color=c_silo, mat_id=MAT_DRUM)
+        b.add_cyl(W(sx, sb + sh, sz), W(sx, sb + sh + 1.2, sz), rad * 1.02, rad * 0.25, segs=20, color=c_steel, mat_id=MAT_STEEL)
+        b.add_cyl(W(sx, sb + sh * 0.5, sz), W(sx, sb + sh * 0.5 + 0.25, sz), rad * 1.03, rad * 1.03, segs=20, color=c_rust, mat_id=MAT_DRUM)
+    # Pipe connecting distant silos
+    b.add_cyl(W(36.0, silo_base + 8.0, -44.0), W(44.5, silo_base + 8.0, -45.5), 0.35, 0.35, segs=12, color=c_steel, mat_id=MAT_DRUM)
+    # Distant refinery flare stack with orange gas flame
+    fx, fz = 48.0, -38.0
+    fb = mesa_height(fx, -fz) - 0.5
+    b.add_cyl(W(fx, fb, fz), W(fx, fb + 26.5, fz), 0.68, 0.40, segs=12, color=c_steel, mat_id=MAT_DRUM)
+    b.add_sphere(W(fx, fb + 27.3, fz), (0.65, 1.35, 0.65), (1.0, 0.52, 0.14), MAT_EMISS, segs=10, rings=8)
+
+    # 4 Industrial Perimeter Floodlight Towers positioned just outside compound corners (±20.9, ±20.9)
+    flood_corners = [(-20.9, -20.9), (20.9, -20.9), (20.9, 20.9), (-20.9, 20.9)]
+    for (lx, lz) in flood_corners:
+        ly0 = mesa_height(lx, -lz) - 0.35
+        b.add_cyl(W(lx, ly0, lz), W(lx, 12.6, lz), 0.25, 0.14, segs=10, color=c_steel, mat_id=MAT_STEEL)
+        b.add_box(W(lx, 12.7, lz), (1.05, 0.14, 0.18), c_steel, MAT_STEEL, bevel=0.02)
+        for ox in (-0.65, 0.0, 0.65):
+            b.add_box(W(lx + ox, 12.65, lz + (-0.20 if lz > 0 else 0.20)), (0.20, 0.14, 0.08), (1.0, 0.94, 0.78), MAT_EMISS)
+
+    # Exterior Wooden Utility Power Poles (MAT_WOOD!) + Drooping Catenary Power Lines!
+    pole_coords = [
+        (-25.0, -25.0), (-25.0,   0.0), (-25.0,  25.0),
+        ( 25.0, -25.0), ( 25.0,   0.0), ( 25.0,  25.0),
+    ]
+    pole_tops = []
+    for (px, pz) in pole_coords:
+        py0 = mesa_height(px, -pz) - 0.45
+        top_y = py0 + 10.2
+        b.add_cyl(W(px, py0, pz), W(px, top_y, pz), 0.19, 0.13, segs=10, color=c_wood, mat_id=MAT_WOOD)
+        # Wooden crossarm + ceramic insulators
+        b.add_box(W(px, top_y - 0.55, pz), (1.25, 0.10, 0.10), c_wood, MAT_WOOD, bevel=0.015)
+        for ix in (-1.05, 0.0, 1.05):
+            b.add_cyl(W(px + ix, top_y - 0.45, pz), W(px + ix, top_y - 0.26, pz), 0.045, 0.032, segs=6, color=(0.45, 0.48, 0.50), mat_id=MAT_STEEL)
+        pole_tops.append((px, top_y - 0.30, pz))
+
+    # Connect utility poles along West and East lines + tap lines into corner floodlight towers
+    for (ia, ib) in ((0, 1), (1, 2), (3, 4), (4, 5)):
+        pa, pb = pole_tops[ia], pole_tops[ib]
+        for ox in (-1.05, 1.05):
+            b.add_catenary(W(pa[0] + ox, pa[1], pa[2]), W(pb[0] + ox, pb[1], pb[2]), sag=0.85, radius=0.022, steps=10, color=c_dark)
+    # Tap catenary lines from outer poles to corner floodlight masts
+    b.add_catenary(W(pole_tops[0][0], pole_tops[0][1], pole_tops[0][2]), W(-20.9, 12.2, -20.9), sag=0.35, radius=0.018, steps=8, color=c_dark)
+    b.add_catenary(W(pole_tops[2][0], pole_tops[2][1], pole_tops[2][2]), W(-20.9, 12.2,  20.9), sag=0.35, radius=0.018, steps=8, color=c_dark)
+    b.add_catenary(W(pole_tops[3][0], pole_tops[3][1], pole_tops[3][2]), W( 20.9, 12.2, -20.9), sag=0.35, radius=0.018, steps=8, color=c_dark)
+    b.add_catenary(W(pole_tops[5][0], pole_tops[5][1], pole_tops[5][2]), W( 20.9, 12.2,  20.9), sag=0.35, radius=0.018, steps=8, color=c_dark)
+
+    return b.export(
+        os.path.join(OUT_DIR, "oilyard_exterior.snapmesh"),
+        bvh_ao=True,
+        ao_rays=14,
+        ao_max_dist=10.0,
+        ao_strength=0.58,
+        verify_exterior_terrain=True,
+    )
 
 
 if __name__ == "__main__":
-    print("=== Building PLAY.SNAPSHOT Hyper-Realistic Organic Operators & Architectural Oil-Yard ===")
+    print("=== Building PLAY.SNAPSHOT Round 1 Operators, Inner Arena & Exterior Mesas ===")
     build_operator_torso()
     build_operator_leg()
     build_oilyard_props()
+    build_oilyard_exterior()
     print("=== World & Operator Blender Build Complete ===")

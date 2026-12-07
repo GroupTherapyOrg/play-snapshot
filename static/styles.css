@@ -1,4 +1,4 @@
-/* play.snapshot.show — Authentic 2009 Xbox 360 MW2 UI/UX & HUD Styling */
+/* play.snapshot.show - Minimalist snapshot.show x Classic 2009 Arena UI/UX & HUD */
 
 :root {
   /* Authentic snapshot.show dark palette fused onto classic 2009 arena layout */
@@ -15,7 +15,7 @@
   --snap-sage:     #66ad7b;
   --snap-coral:    #d57f7f;
   /* Legacy aliases mapped cleanly to snapshot.show theme */
-  --mw2-green: var(--snap-violet);
+  --mw2-green: var(--snap-sage);
   --mw2-mint:  #dfd8f6;
   --mw2-gold:  var(--snap-gold);
   --mw2-amber: rgba(207, 159, 86, 0.75);
@@ -35,23 +35,31 @@ html, body {
 .is-hidden { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
 
-/* Subtle Warm Snapshot Charcoal Edge Vignette — keeps the right 3D sunlit Oil-Yard crystal clear & vivid! */
+/* Subtle Warm Snapshot Charcoal Edge Vignette - keeps the right 3D sunlit Oil-Yard clear */
 .mw2-backdrop {
   position: fixed; inset: 0; z-index: 10; pointer-events: none;
   background:
-    radial-gradient(ellipse 46% 42% at 12% 96%, rgba(207, 159, 86, 0.24) 0%, rgba(154, 143, 207, 0.08) 45%, transparent 72%),
-    linear-gradient(90deg, rgba(24, 20, 16, 0.62) 0%, rgba(24, 20, 16, 0.22) 38%, rgba(24, 20, 16, 0.04) 72%, rgba(24, 20, 16, 0.18) 100%);
+    radial-gradient(ellipse 46% 42% at 12% 96%, rgba(207, 159, 86, 0.22) 0%, rgba(154, 143, 207, 0.08) 45%, transparent 72%),
+    linear-gradient(90deg, rgba(24, 20, 16, 0.60) 0%, rgba(24, 20, 16, 0.22) 38%, rgba(24, 20, 16, 0.04) 72%, rgba(24, 20, 16, 0.18) 100%);
 }
 
-/* Top-Right Version + Engine Tag (matches Xbox 360 1.0.557.0 placement) */
-.mw2-version-bar {
-  position: fixed; top: 12px; right: 16px; z-index: 45;
-  display: inline-flex; align-items: center;
-  padding: 3px 9px; border-radius: 4px;
-  background: rgba(20, 17, 14, 0.56);
-  font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.04em;
-  color: rgba(251, 248, 241, 0.92);
+/* Gameplay-only perf readout: strictly hidden on Title and ALL Menu screens */
+.mw2-version-bar,
+.snap-perf-pill {
+  position: fixed; top: 14px; right: 16px; z-index: 45;
+  display: none; align-items: center;
+  padding: 4px 10px; border-radius: 4px;
+  background: rgba(28, 24, 20, 0.62);
+  border: 1px solid rgba(242, 236, 225, 0.12);
+  font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.03em;
+  color: rgba(242, 236, 225, 0.86);
+  white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis;
   pointer-events: none;
+}
+body.screen-play .snap-perf-pill,
+.snap-stage.screen-play .snap-perf-pill,
+.snap-stage:has(.snap-hud:not(.is-hidden)):not(:has(.snap-pause:not(.is-hidden))) .snap-perf-pill {
+  display: inline-flex;
 }
 
 /* Generic Full-Screen Menu Layer */
@@ -67,28 +75,28 @@ html, body {
   display: inline-flex; align-items: center; gap: 12px;
   padding: 0; background: none; border: none; box-shadow: none;
 }
-.snap-svg-mark { width: 32px; height: 32px; filter: drop-shadow(0 2px 8px rgba(0,0,0,0.65)); }
+.snap-svg-mark { width: 32px; height: 32px; filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.65)); }
 .snap-brand-lockup.is-large .snap-svg-mark { width: 48px; height: 48px; }
 .snap-wordmark {
   display: inline-flex; align-items: baseline;
   font-family: var(--font-wide); font-size: 28px; font-weight: 700;
-  letter-spacing: -0.02em; color: #fbf8f1; line-height: 1;
+  letter-spacing: -0.025em; color: #fbf8f1; line-height: 1;
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.78), 0 1px 2px rgba(0, 0, 0, 0.92);
 }
-.snap-brand-lockup.is-large .snap-wordmark { font-size: clamp(38px, 4.8vw, 60px); letter-spacing: -0.025em; }
-.snap-wordmark .wm-play { font-weight: 500; color: rgba(242, 236, 225, 0.72); }
+.snap-brand-lockup.is-large .snap-wordmark { font-size: clamp(40px, 5vw, 62px); letter-spacing: -0.028em; }
+.snap-wordmark .wm-play { font-weight: 600; color: rgba(242, 236, 225, 0.76); }
 .snap-wordmark .wm-dot  { color: var(--snap-gold); }
 .snap-wordmark .wm-snap { font-weight: 700; color: #fbf8f1; }
 .snap-wordmark .wm-shot {
   display: inline-flex; align-items: center;
-  font-weight: 700; color: #c7bee8;
+  font-weight: 700; color: #cfc7ec;
 }
 .snap-wordmark .wm-reticle {
-  width: 0.68em; height: 0.68em;
-  margin: 0 0.015em;
-  transform: translateY(0.06em);
-  color: #fbf8f1;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.8));
+  width: 0.62em; height: 0.62em;
+  margin: 0 -0.015em;
+  transform: translateY(0.055em);
+  color: #ddd7f3;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.78));
 }
 
 /* SCREEN 0: TITLE SCREEN */
@@ -96,103 +104,120 @@ html, body {
   flex-direction: column; align-items: center; justify-content: center;
   cursor: pointer;
 }
-.title-center { text-align: center; }
-.title-pre {
-  font-family: var(--font-wide); font-size: 11px; letter-spacing: 0.45em;
-  color: rgba(226, 236, 240, 0.72); margin-bottom: 12px;
+/* Soft unconstrained centered radial vignette for effortless legibility with zero boxed edges */
+.mw2-title-screen::before {
+  content: '';
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background: radial-gradient(
+    ellipse 54% 46% at 50% 50%,
+    rgba(16, 13, 10, 0.74) 0%,
+    rgba(16, 13, 10, 0.44) 48%,
+    rgba(16, 13, 10, 0) 78%
+  );
+}
+.title-center {
+  position: relative; z-index: 1;
+  text-align: center;
+  padding: 24px 32px;
 }
 .press-start {
-  margin-top: 38px;
-  font-family: var(--font-wide); font-size: 13px; letter-spacing: 0.28em;
-  color: #ffffff;
-  text-shadow: 0 0 12px rgba(246, 201, 69, 0.6), 0 2px 6px #000;
-  animation: mw2Blink 1.35s ease-in-out infinite;
+  margin-top: 34px;
+  font-family: var(--font-wide); font-size: 13px; font-weight: 600; letter-spacing: 0.28em;
+  color: #fbf8f1;
+  text-shadow: 0 0 14px rgba(207, 159, 86, 0.58), 0 2px 8px rgba(0, 0, 0, 0.92);
+  animation: mw2Blink 1.45s ease-in-out infinite;
 }
-@keyframes mw2Blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes mw2Blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.38; } }
 .mw2-esrb {
-  position: fixed; bottom: 26px; left: 48px;
-  font-size: 13px; color: rgba(235, 240, 242, 0.78);
+  position: fixed; bottom: 26px; left: 48px; z-index: 1;
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em;
+  color: rgba(242, 236, 225, 0.72);
   text-shadow: 0 1px 4px #000;
 }
 
 /* ============================================================================
-   FULL-HEIGHT LEFT SMOKY GLASS COLUMN (EXACT XBOX 360 PROPORTIONS)
+   FULL-HEIGHT LEFT SMOKY GLASS COLUMN
    ============================================================================ */
 .mw2-left-col {
   width: 32vw; min-width: 320px; max-width: 440px;
   height: 100%;
   display: flex; flex-direction: column;
-  background: linear-gradient(180deg, rgba(28, 24, 20, 0.80) 0%, rgba(34, 29, 24, 0.74) 65%, rgba(24, 20, 16, 0.84) 100%);
-  border-right: 1px solid rgba(232, 225, 212, 0.16);
+  background: linear-gradient(180deg, rgba(28, 24, 20, 0.84) 0%, rgba(34, 29, 24, 0.78) 65%, rgba(22, 18, 15, 0.88) 100%);
+  border-right: 1px solid rgba(242, 236, 225, 0.14);
   position: relative; z-index: 5;
   padding-top: 34px;
 }
 
-.mw2-menu-spacer { height: 14vh; }
+.mw2-menu-spacer { height: 11vh; }
 
 .mw2-col-header {
   font-family: var(--font-wide);
-  font-size: 20px; letter-spacing: 0.12em;
-  color: #f3f7fa; text-align: right;
+  font-size: 20px; font-weight: 700; letter-spacing: 0.12em;
+  color: #fbf8f1; text-align: right;
   padding: 0 18px 10px 24px;
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+}
+.mw2-main-header {
+  margin: 0 18px 10px 24px;
+  padding: 0 0 8px 0;
+  font-size: 16px; letter-spacing: 0.18em;
+  color: rgba(242, 236, 225, 0.90);
+  border-bottom: 1px solid rgba(242, 236, 225, 0.16);
 }
 
 .mw2-lobby-status {
   font-family: var(--font-cond); font-size: 14px; font-weight: 700;
-  letter-spacing: 0.1em; color: var(--mw2-gold); text-align: right;
+  letter-spacing: 0.1em; color: var(--snap-gold); text-align: right;
   padding: 4px 18px 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(242, 236, 225, 0.12);
   margin-bottom: 8px;
 }
 
 .mw2-sub-bar {
-  background: rgba(0, 0, 0, 0.68);
-  color: #e4ecf2;
-  font-family: var(--font-wide); font-size: 11px; letter-spacing: 0.12em;
+  background: rgba(18, 15, 12, 0.72);
+  color: rgba(242, 236, 225, 0.78);
+  font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; letter-spacing: 0.14em;
   padding: 5px 18px 5px 24px;
   text-align: right;
   margin-top: 8px;
+  border-top: 1px solid rgba(242, 236, 225, 0.08);
 }
 
 .mw2-menu-list {
   display: flex; flex-direction: column; gap: 2px;
 }
 
-/* CLASSIC FULL-BLEED SLANTED SELECTION BAR — STRICTLY SINGLE .is-active (ZERO DUPLICATE BADGES!) */
+/* CLASSIC FULL-BLEED SLANTED SELECTION BAR (clean single active row, zero stray lines) */
 .mw2-item {
   position: relative;
   width: 100%;
   display: flex; align-items: center; justify-content: flex-end; gap: 10px;
   padding: 7px 20px 7px 24px;
   background: transparent; border: none;
-  color: rgba(232, 225, 212, 0.86);
+  color: rgba(232, 225, 212, 0.84);
   font-family: var(--font-cond); font-size: 21px; font-weight: 600;
   letter-spacing: 0.06em; text-transform: uppercase;
   cursor: pointer;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
   transition: background 0.08s, color 0.08s;
 }
+.mw2-item:hover { color: #fbf8f1; }
 .mw2-item .mi-chev, .mw2-item .mi-badge { display: none; }
 
 .mw2-item.is-active {
-  background: linear-gradient(90deg, rgba(20, 17, 14, 0.94) 0%, #14110e 100%);
+  background: linear-gradient(90deg, rgba(20, 17, 14, 0.90) 0%, #14110e 100%);
   color: #fbf8f1;
-  width: calc(100% + 22px);
+  width: calc(100% + 20px);
   padding-right: 16px;
-  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 11px) 100%, 0 100%);
 }
-.mw2-item.is-active::before {
-  content: '';
-  position: absolute; left: 16%; top: 3px; bottom: 3px; width: 2.5px;
-  background: rgba(232, 225, 212, 0.55);
-}
-/* Desktop Mouse/Keyboard: crisp Snapshot Gold chevron on the single active row */
 .mw2-item.is-active .mi-chev {
   display: inline-flex; align-items: center; justify-content: center;
-  color: var(--snap-gold); font-size: 16px; font-weight: 700;
+  color: var(--snap-gold);
 }
-/* Controller Connected: swap chevron cleanly for tactile [A] badge on the single active row ONLY */
+.ico-chev { width: 13px; height: 13px; display: block; }
+
+/* Controller Connected: swap chevron cleanly for tactile [A] badge on the single active row */
 body.has-gamepad .mw2-item.is-active .mi-chev { display: none; }
 body.has-gamepad .mw2-item.is-active .mi-badge {
   display: inline-flex; align-items: center; justify-content: center;
@@ -204,7 +229,7 @@ body.has-gamepad .mw2-item.is-active .mi-badge {
 
 .mw2-hr {
   height: 1px; margin: 8px 20px 8px 26%;
-  background: linear-gradient(90deg, transparent, rgba(232, 225, 212, 0.24));
+  background: linear-gradient(90deg, transparent, rgba(242, 236, 225, 0.22));
 }
 
 .mw2-esrb-left {
@@ -220,75 +245,68 @@ body.has-gamepad .mw2-item.is-active .mi-badge {
   padding: 0 7vw 18vh 0;
 }
 
-/* Bottom-left BACK (B) Xbox Prompt */
+/* Bottom-left BACK (B) Prompt */
 .mw2-back-row {
-  margin-top: auto; padding: 14px 18px 24px;
+  margin-top: auto; padding: 14px 18px 22px;
   display: flex; justify-content: flex-end;
 }
 .mw2-back-btn {
   display: inline-flex; align-items: center; gap: 9px;
-  background: transparent; border: none; color: #f2f5f8;
+  background: transparent; border: none; color: #f2ece1;
   font-family: var(--font-cond); font-size: 17px; font-weight: 700;
   letter-spacing: 0.08em; cursor: pointer;
   text-shadow: 0 1px 4px #000;
 }
-.mw2-back-btn:hover { color: var(--mw2-gold); }
+.mw2-back-btn:hover { color: var(--snap-gold); }
 body:not(.has-gamepad) .xbox-b { display: none; }
 .xbox-b {
   display: inline-flex; align-items: center; justify-content: center;
   width: 22px; height: 22px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fca5a5, #dc2626 65%, #7f1d1d 100%);
-  color: #fff; font-size: 13px; font-weight: 800;
-  box-shadow: 0 0 8px rgba(220, 38, 38, 0.6);
+  background: radial-gradient(circle at 35% 30%, #f5bcbc, var(--snap-coral) 65%, #7f2e2e 100%);
+  color: #1c1814; font-size: 13px; font-weight: 800;
+  box-shadow: 0 0 8px rgba(213, 127, 127, 0.55);
 }
 
 /* ============================================================================
-   PRE-GAME LOBBY RIGHT SIDE (PLAYER ROSTER + MAP PREVIEW + CALLING CARD)
+   PRE-GAME LOBBY (WARM SNAPSHOT.SHOW PALETTE + OIL YARD SVG BLUEPRINT)
    ============================================================================ */
 .mw2-map-card {
   margin: 14px 18px 0 28px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(8, 12, 15, 0.72);
+  border: 1px solid rgba(242, 236, 225, 0.22);
+  background: rgba(23, 19, 15, 0.86);
   overflow: hidden;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36);
 }
 .map-thumb {
-  position: relative; height: 108px;
-  background:
-    radial-gradient(circle at 52% 48%, rgba(217, 152, 22, 0.35), transparent 55%),
-    linear-gradient(135deg, #3a3428 0%, #584c3a 45%, #23282d 100%);
-  display: flex; align-items: flex-end; justify-content: flex-start; padding: 8px;
+  position: relative; height: 118px;
+  background: #17130f;
+  overflow: hidden;
 }
-.map-grid-lines {
-  position: absolute; inset: 0;
-  background-image: linear-gradient(rgba(255,255,255,0.08) 1px, transparent 1px),
-                    linear-gradient(90deg, rgba(255,255,255,0.08) 1px, transparent 1px);
-  background-size: 18px 18px;
-}
-.map-badge {
-  position: relative; z-index: 2;
-  font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.1em;
-  background: rgba(0,0,0,0.65); padding: 2px 7px; color: var(--mw2-mint);
+.map-blueprint-svg {
+  display: block; width: 100%; height: 100%;
 }
 .map-caption {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 6px 10px; background: rgba(0,0,0,0.78);
+  padding: 7px 11px;
+  background: rgba(20, 17, 14, 0.94);
+  border-top: 1px solid rgba(242, 236, 225, 0.12);
 }
-.map-name { font-family: var(--font-wide); font-size: 12px; color: #fff; }
-.map-mode { font-size: 12px; font-weight: 700; color: var(--mw2-gold); letter-spacing: 0.08em; }
+.map-name { font-family: var(--font-wide); font-size: 12px; font-weight: 700; letter-spacing: 0.08em; color: #fbf8f1; }
+.map-mode { font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; color: var(--snap-gold); letter-spacing: 0.08em; }
 
 .mw2-lobby-right {
-  flex: 1; padding: 66px 5vw 36px 4vw;
+  flex: 1; padding: 62px 5vw 32px 4vw;
   display: flex; flex-direction: column; max-width: 680px;
 }
 .roster-header {
   display: flex; justify-content: space-between; align-items: baseline;
   font-family: var(--font-cond); font-size: 16px; font-weight: 700;
-  letter-spacing: 0.08em; color: #eef3f7;
-  padding: 6px 10px;
-  background: rgba(0, 0, 0, 0.56);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+  letter-spacing: 0.08em; color: #fbf8f1;
+  padding: 7px 12px;
+  background: rgba(24, 20, 16, 0.78);
+  border-bottom: 1px solid rgba(242, 236, 225, 0.16);
 }
-.rh-sub { font-size: 13px; color: rgba(215, 224, 232, 0.78); font-weight: 500; }
+.rh-sub { font-size: 13px; color: rgba(242, 236, 225, 0.70); font-weight: 500; letter-spacing: 0.02em; }
 
 .roster-list {
   display: flex; flex-direction: column; gap: 2px; margin-top: 3px;
@@ -296,22 +314,24 @@ body:not(.has-gamepad) .xbox-b { display: none; }
 .roster-row {
   display: grid; grid-template-columns: 62px 1fr 42px; align-items: center;
   padding: 6px 12px;
-  background: rgba(14, 19, 24, 0.68);
-  border-left: 2px solid transparent;
+  background: rgba(28, 24, 20, 0.78);
+  border-left: 2.5px solid transparent;
+  color: var(--snap-ink);
   font-size: 16px; font-weight: 600; letter-spacing: 0.04em;
   cursor: pointer;
+  transition: background 0.1s, border-color 0.1s;
 }
-.roster-row:nth-child(even) { background: rgba(22, 29, 36, 0.68); }
-.roster-row:hover { background: rgba(0, 0, 0, 0.88); border-left-color: var(--mw2-gold); }
-.roster-row.is-self { color: var(--mw2-gold); border-left-color: var(--mw2-green); }
+.roster-row:nth-child(even) { background: rgba(38, 33, 27, 0.74); }
+.roster-row:hover { background: rgba(20, 17, 14, 0.92); border-left-color: var(--snap-gold); }
+.roster-row.is-self { color: var(--snap-gold); border-left-color: var(--snap-sage); }
 
 .r-rank { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: 13px; }
-.r-star { color: var(--mw2-gold); font-size: 14px; }
-.r-tag { color: rgba(255,255,255,0.62); margin-right: 4px; }
-.roster-row.is-self .r-tag { color: var(--mw2-gold); }
+.r-star { color: var(--snap-gold); font-size: 13px; }
+.r-tag { color: rgba(242, 236, 225, 0.56); margin-right: 4px; }
+.roster-row.is-self .r-tag { color: var(--snap-gold); }
 
 .r-ping { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; justify-content: flex-end; }
-.r-ping i { display: block; width: 4px; background: #4ade80; }
+.r-ping i { display: block; width: 4px; background: var(--snap-sage); border-radius: 1px; }
 .r-ping i:nth-child(1) { height: 4px; }
 .r-ping i:nth-child(2) { height: 7px; }
 .r-ping i:nth-child(3) { height: 10px; }
@@ -321,155 +341,260 @@ body:not(.has-gamepad) .xbox-b { display: none; }
   margin-top: 18px;
   display: flex; align-items: center; gap: 14px;
   padding: 12px 16px;
-  background: linear-gradient(90deg, rgba(15, 24, 30, 0.90) 0%, rgba(44, 62, 72, 0.78) 55%, rgba(18, 22, 26, 0.90) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(95deg, rgba(28, 24, 20, 0.92) 0%, rgba(48, 42, 46, 0.84) 55%, rgba(28, 24, 20, 0.92) 100%);
+  border: 1px solid rgba(242, 236, 225, 0.20);
+  border-left: 3px solid var(--snap-violet);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
 }
 .cc-emblem {
-  width: 48px; height: 48px;
+  width: 48px; height: 48px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
-  background: radial-gradient(circle, rgba(246, 201, 69, 0.35), rgba(0, 0, 0, 0.78));
-  border: 1.5px solid var(--mw2-gold);
-  font-size: 26px; color: var(--mw2-gold);
+  background: radial-gradient(circle, rgba(207, 159, 86, 0.24), rgba(20, 17, 14, 0.86));
+  border: 1px solid rgba(207, 159, 86, 0.68);
+  color: var(--snap-gold);
 }
+.cc-emblem .ico-crest { width: 26px; height: 26px; display: block; }
 .cc-title {
-  font-family: var(--font-wide); font-size: 14px; letter-spacing: 0.14em;
-  color: #ffffff; text-shadow: 0 1px 4px #000;
+  font-family: var(--font-wide); font-size: 14px; font-weight: 700; letter-spacing: 0.14em;
+  color: #fbf8f1; text-shadow: 0 1px 4px #000;
 }
 .cc-meta {
   display: flex; gap: 14px; margin-top: 4px;
-  font-family: var(--font-mono); font-size: 11.5px; color: var(--mw2-mint);
+  font-family: var(--font-mono); font-size: 11.5px; color: #cfc7ec;
 }
 
 /* ============================================================================
-   CREATE A CLASS — EXACT FROSTED HORIZONTAL SLATE BAND + 5 MINT STAT BARS
+   CREATE A CLASS - FLUSH LEFT ROWS + FROSTED BAND + INLINE 3-PERK STRIP
    ============================================================================ */
 .cac-list { display: flex; flex-direction: column; gap: 1px; }
 .cac-choice {
   width: 100%; display: flex; justify-content: flex-end; align-items: center; gap: 8px;
-  padding: 5px 18px 5px 24px;
-  background: transparent; border: none; color: rgba(235, 242, 248, 0.88);
+  padding: 6px 18px 6px 24px;
+  background: transparent; border: none; color: rgba(232, 225, 212, 0.82);
   font-family: var(--font-cond); font-size: 16.5px; font-weight: 600;
   letter-spacing: 0.05em; cursor: pointer;
+  transition: background 0.08s, color 0.08s;
 }
-.cac-choice .mi-slash { display: none; }
-.cac-choice:hover { background: rgba(20, 17, 14, 0.48); color: #fbf8f1; }
+.cac-choice:hover { background: rgba(242, 236, 225, 0.06); color: #fbf8f1; }
+/* Flush inside left column with crisp warm-gold hairline accent bar (zero jutting wedges!) */
 .cac-choice.is-active {
-  background: #14110e; color: #fbf8f1;
-  width: calc(100% + 16px); padding-right: 12px;
-  border-left: 2px solid var(--snap-gold);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-}
-.cac-choice.is-active .mi-slash {
-  display: inline-block; font-family: var(--font-mono); font-size: 14px; color: rgba(255,255,255,0.65);
+  width: 100%;
+  background: linear-gradient(90deg, rgba(207, 159, 86, 0.03) 0%, rgba(207, 159, 86, 0.16) 100%);
+  color: #fbf8f1;
+  box-shadow: inset -2.5px 0 0 var(--snap-gold);
 }
 
 .mw2-cac-right, .mw2-opt-right {
   flex: 1; display: flex; flex-direction: column; justify-content: center;
-  padding: 40px 0;
+  padding: 36px 0;
 }
 .cac-party-note {
   padding: 0 5vw 10px 36px;
-  font-family: var(--font-wide); font-size: 12px; letter-spacing: 0.14em;
-  color: rgba(220, 232, 240, 0.78);
+  font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; letter-spacing: 0.16em;
+  color: rgba(242, 236, 225, 0.72);
 }
 
-/* Matches xbox360_primary_weapons.jpg translucent steel-mist inspection band! */
 .mw2-frosted-band {
-  display: grid; grid-template-columns: 1.15fr 1fr; gap: 32px; align-items: center;
-  padding: 28px 5vw 28px 36px;
-  background: linear-gradient(90deg, rgba(42, 38, 32, 0.78) 0%, rgba(62, 56, 54, 0.72) 55%, rgba(36, 32, 28, 0.78) 100%);
-  border-top: 1px solid rgba(255, 255, 255, 0.30);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.48);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  display: grid; grid-template-columns: 1.1fr 1fr; gap: 26px 32px; align-items: center;
+  padding: 26px 4.5vw 24px 36px;
+  background: linear-gradient(95deg, rgba(28, 24, 20, 0.86) 0%, rgba(44, 38, 34, 0.80) 58%, rgba(28, 24, 20, 0.86) 100%);
+  border-top: 1px solid rgba(242, 236, 225, 0.22);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.44);
 }
 .mw2-frosted-band.is-compact { grid-template-columns: 1fr; gap: 8px; }
 .band-wname {
-  font-family: var(--font-wide); font-size: 26px; color: #ffffff;
-  text-shadow: 0 2px 6px rgba(0,0,0,0.65);
+  font-family: var(--font-wide); font-size: 26px; font-weight: 700; color: #fbf8f1;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
 }
 .band-wcls {
   font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.14em;
-  color: var(--mw2-mint); margin: 4px 0 12px;
+  color: var(--snap-gold); margin: 4px 0 12px;
 }
 .band-wdesc {
-  font-size: 16px; line-height: 1.4; color: #f4f8fb;
-  text-shadow: 0 1px 3px rgba(0,0,0,0.65);
+  font-size: 15.5px; line-height: 1.48; color: rgba(242, 236, 225, 0.90);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
 
-.band-stats { display: flex; flex-direction: column; gap: 11px; }
+.band-stats { display: flex; flex-direction: column; gap: 10px; }
 .stat-row {
   display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
-  font-size: 15px; font-weight: 600; color: #f4f8fb;
-  text-shadow: 0 1px 3px rgba(0,0,0,0.7);
+}
+.stat-lbl {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+  letter-spacing: 0.12em; color: rgba(242, 236, 225, 0.84);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
 .stat-track {
-  width: 100%; height: 4px; background: rgba(8, 12, 16, 0.85);
+  display: flex; align-items: stretch;
+  width: 100%; height: 5px;
+  background: rgba(14, 11, 9, 0.84);
+  border: 1px solid rgba(242, 236, 225, 0.08);
+  overflow: hidden;
 }
 .stat-fill {
   height: 100%; width: 70%;
   background: #e8e1d4;
-  box-shadow: 0 0 4px rgba(232, 225, 212, 0.45);
+  transition: width 0.16s ease-out;
+}
+.stat-bonus {
+  height: 100%; width: 0%;
+  background: var(--snap-sage);
+  box-shadow: 0 0 6px rgba(102, 173, 123, 0.55);
   transition: width 0.16s ease-out;
 }
 
-.cac-perk-summary {
-  display: flex; flex-direction: column; gap: 10px;
-  padding: 22px 5vw 0 36px; max-width: 540px;
+/* Compact 3-Perk Horizontal Summary Strip folded neatly INSIDE the frosted band */
+.cac-perk-strip {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(242, 236, 225, 0.14);
 }
-.perk-card {
-  display: flex; align-items: center; gap: 12px;
-  padding: 8px 12px;
-  background: rgba(12, 16, 20, 0.56);
-  border-left: 3px solid #38bdf8;
+.perk-slot {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 10px 12px;
+  background: rgba(28, 24, 20, 0.72);
+  border: 1px solid rgba(242, 236, 225, 0.10);
+  border-top: 2px solid var(--snap-violet);
 }
-.perk-card.p2 { border-left-color: #ef4444; }
-.perk-card.p3 { border-left-color: #eab308; }
-.pk-icon {
-  width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
-  font-family: var(--font-wide); font-size: 11px; font-weight: 700;
-  background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.22);
-}
-.pk-name { font-size: 16px; font-weight: 700; letter-spacing: 0.05em; color: #fff; }
-.pk-desc { font-size: 13px; color: #cbd5e1; }
+.perk-slot.p2 { border-top-color: var(--snap-gold); }
+.perk-slot.p3 { border-top-color: var(--snap-sage); }
 
-/* OPTIONS (STRICTLY MW2 XBOX 360 ONLY) */
-.opt-list { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; }
-.opt-row {
-  width: 100%; display: flex; justify-content: space-between; align-items: center;
-  padding: 9px 18px 9px 24px;
-  background: transparent; border: none; color: #e8eef4;
-  font-family: var(--font-cond); font-size: 17px; font-weight: 600;
-  letter-spacing: 0.05em; cursor: pointer;
+.pk-icon {
+  width: 30px; height: 30px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(242, 236, 225, 0.05);
+  border: 1px solid rgba(242, 236, 225, 0.12);
+  color: var(--snap-violet);
 }
-.opt-row:hover, .opt-row.is-active { background: #14110e; color: #fbf8f1; border-left: 2.5px solid var(--snap-gold); }
-.opt-v { color: var(--mw2-gold); font-weight: 700; }
-.opt-note-title { font-family: var(--font-wide); font-size: 13px; letter-spacing: 0.1em; color: #fff; }
-.opt-note-body { font-size: 15px; line-height: 1.45; color: #f1f5f9; }
-.victory-stats { padding: 14px 18px; text-align: right; font-family: var(--font-mono); font-size: 12px; color: var(--mw2-mint); }
+.perk-slot.p2 .pk-icon { color: var(--snap-gold); }
+.perk-slot.p3 .pk-icon { color: var(--snap-sage); }
+.ico-perk { width: 17px; height: 17px; display: block; }
+
+.pk-copy { min-width: 0; }
+.pk-slot-lbl {
+  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.14em;
+  color: rgba(242, 236, 225, 0.54); margin-bottom: 2px;
+}
+.pk-name {
+  font-size: 14.5px; font-weight: 700; letter-spacing: 0.04em; color: #fbf8f1;
+  line-height: 1.15;
+}
+.pk-desc {
+  margin-top: 3px;
+  font-size: 12.5px; line-height: 1.32; color: rgba(242, 236, 225, 0.72);
+}
 
 /* ============================================================================
-   AUTHENTIC XBOX 360 MW2 IN-GAME HUD (MATCHES xbox360_hud_splitscreen.jpg)
+   OPTIONS SCREEN (STEP CHEVRONS + MINIMALIST CONTEXTUAL DESCRIPTION CARD)
    ============================================================================ */
-.snap-hud { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+.opt-list { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; }
+.opt-row {
+  width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 9px 18px 9px 24px;
+  background: transparent; border: none; color: rgba(242, 236, 225, 0.86);
+  font-family: var(--font-cond); font-size: 17px; font-weight: 600;
+  letter-spacing: 0.05em; cursor: pointer;
+  outline: none;
+  transition: background 0.08s, color 0.08s;
+}
+.opt-row:hover,
+.opt-row:focus-visible,
+.opt-row.is-active {
+  background: linear-gradient(90deg, rgba(207, 159, 86, 0.04) 0%, rgba(20, 17, 14, 0.88) 100%);
+  color: #fbf8f1;
+  box-shadow: inset -2.5px 0 0 var(--snap-gold);
+}
+.opt-ctrl {
+  display: inline-flex; align-items: center; gap: 8px;
+}
+.opt-step {
+  width: 22px; height: 22px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(242, 236, 225, 0.06);
+  border: 1px solid rgba(242, 236, 225, 0.16);
+  border-radius: 3px;
+  color: rgba(242, 236, 225, 0.74);
+  font-family: var(--font-wide); font-size: 15px; line-height: 1;
+  cursor: pointer;
+  transition: background 0.1s, border-color 0.1s, color 0.1s;
+}
+.opt-step:hover {
+  background: rgba(207, 159, 86, 0.20);
+  border-color: var(--snap-gold);
+  color: var(--snap-gold);
+}
+.opt-v {
+  min-width: 92px; text-align: center;
+  color: var(--snap-gold); font-weight: 700;
+}
 
-/* Authentic MW2 Crimson Blood Splatter Edge Overlay */
+.opt-desc-card { max-width: 540px; }
+.opt-desc-eyebrow {
+  font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.16em;
+  color: var(--snap-gold);
+}
+.opt-note-title {
+  font-family: var(--font-wide); font-size: 18px; font-weight: 700; letter-spacing: 0.06em;
+  color: #fbf8f1;
+}
+.opt-note-body {
+  font-size: 15px; line-height: 1.55; color: rgba(242, 236, 225, 0.86);
+}
+.victory-stats {
+  padding: 14px 18px; text-align: right;
+  font-family: var(--font-mono); font-size: 12px; color: var(--mw2-mint);
+}
+
+/* ============================================================================
+   MINIMALIST SNAPSHOT.SHOW x CLASSIC MW2 IN-GAME HUD
+   ============================================================================ */
+.snap-hud {
+  position: fixed; inset: 0; z-index: 20; pointer-events: none;
+  transition: opacity 0.12s ease-out;
+}
+/* Cleanly hide HUD whenever Pause overlay is active (zero ghost bleed-through!) */
+.snap-stage:has(.snap-pause:not(.is-hidden)) .snap-hud,
+body.is-paused .snap-hud,
+.snap-stage.is-paused .snap-hud {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Damage Edge Vignette Overlay */
 .hud-vignette {
   position: fixed; inset: 0; opacity: 0;
   background:
-    radial-gradient(circle at 12% 18%, rgba(165, 10, 10, 0.72), transparent 28%),
-    radial-gradient(circle at 88% 22%, rgba(150, 8, 8, 0.68), transparent 26%),
-    radial-gradient(circle at 18% 84%, rgba(170, 12, 12, 0.74), transparent 30%),
-    radial-gradient(circle at 84% 82%, rgba(155, 10, 10, 0.72), transparent 28%),
-    radial-gradient(circle at center, transparent 46%, rgba(145, 8, 8, 0.88) 100%);
+    radial-gradient(circle at 12% 18%, rgba(165, 18, 18, 0.68), transparent 28%),
+    radial-gradient(circle at 88% 22%, rgba(150, 14, 14, 0.64), transparent 26%),
+    radial-gradient(circle at 18% 84%, rgba(170, 18, 18, 0.70), transparent 30%),
+    radial-gradient(circle at 84% 82%, rgba(155, 14, 14, 0.68), transparent 28%),
+    radial-gradient(circle at center, transparent 46%, rgba(145, 14, 14, 0.84) 100%);
   transition: opacity 0.08s linear;
 }
 
-/* Classic thin white black-outlined 4-tick IW4 crosshair */
+/* Directional Damage Indicator Arc centered around Crosshair */
+.hud-hurt-arc {
+  position: fixed; left: 50%; top: 50%;
+  width: 176px; height: 176px;
+  transform: translate(-50%, -50%) rotate(var(--hurt-deg, 0deg));
+  color: #e05252;
+  filter: drop-shadow(0 0 8px rgba(224, 82, 82, 0.72));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease-out;
+}
+.hud-hurt-arc.is-active { opacity: 1; }
+.hurt-arc-svg { display: block; width: 100%; height: 100%; }
+
+/* Classic thin white black-outlined 4-tick crosshair */
 .hud-crosshair { position: fixed; left: 50%; top: 50%; --xh-gap: 14px; transform: translate(-50%, -50%); }
 .hud-crosshair span {
-  position: absolute; background: #ffffff;
+  position: absolute; background: #fbf8f1;
   border: 1px solid rgba(0, 0, 0, 0.85);
 }
 .xh-t { width: 3px; height: 10px; left: -1.5px; bottom: var(--xh-gap); }
@@ -480,7 +605,7 @@ body:not(.has-gamepad) .xbox-b { display: none; }
 /* Sniper Scope Overlay */
 .hud-scope {
   position: fixed; inset: 0; opacity: 0; pointer-events: none;
-  background: radial-gradient(circle at center, transparent 34%, rgba(2, 4, 6, 0.99) 40%);
+  background: radial-gradient(circle at center, transparent 34%, rgba(6, 5, 4, 0.99) 40%);
   transition: opacity 0.05s ease-out;
 }
 .hud-scope.is-active { opacity: 1; }
@@ -488,12 +613,36 @@ body:not(.has-gamepad) .xbox-b { display: none; }
   position: absolute; left: 50%; top: 50%;
   width: min(68vh, 68vw); height: min(68vh, 68vw);
   transform: translate(-50%, -50%); border-radius: 50%;
-  border: 2px solid rgba(255,255,255,0.16);
+  border: 2px solid rgba(242, 236, 225, 0.16);
 }
-.scope-h { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0,0,0,0.92); }
-.scope-v { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: rgba(0,0,0,0.92); }
-.scope-dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; transform: translate(-50%, -50%); border-radius: 50%; background: #ef4444; }
-.scope-breath { position: absolute; left: 50%; bottom: 10vh; transform: translateX(-50%); font-family: 'Chakra Petch', sans-serif; font-size: 13px; letter-spacing: 0.14em; color: rgba(235, 242, 232, 0.85); text-shadow: 0 2px 6px #000; }
+.scope-h { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0, 0, 0, 0.92); }
+.scope-v { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: rgba(0, 0, 0, 0.92); }
+.scope-dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; transform: translate(-50%, -50%); border-radius: 50%; background: #e05252; }
+
+/* Hold Breath Prompt (visible only while scoped with sniper) */
+.scope-breath {
+  position: absolute; left: 50%; bottom: 9.5vh; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 5px 12px;
+  background: rgba(20, 17, 14, 0.72);
+  border: 1px solid rgba(242, 236, 225, 0.18);
+  border-radius: 3px;
+  font-family: var(--font-cond); font-size: 13px; font-weight: 600; letter-spacing: 0.14em;
+  color: rgba(242, 236, 225, 0.88);
+  text-shadow: 0 1px 4px #000;
+}
+.scope-breath.is-holding {
+  border-color: var(--snap-gold);
+  color: var(--snap-gold);
+}
+.breath-key {
+  padding: 1px 6px;
+  background: rgba(242, 236, 225, 0.12);
+  border: 1px solid rgba(242, 236, 225, 0.30);
+  border-radius: 2px;
+  font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+  color: #fbf8f1;
+}
 
 /* Iconic X Hitmarker */
 .hud-hitmarker {
@@ -504,20 +653,20 @@ body:not(.has-gamepad) .xbox-b { display: none; }
 .hud-hitmarker.is-active { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
 .hud-hitmarker span {
   position: absolute; left: 50%; top: 50%; width: 10px; height: 2px;
-  background: #ffffff; box-shadow: 0 0 3px #000; transform-origin: center;
+  background: #fbf8f1; box-shadow: 0 0 3px #000; transform-origin: center;
 }
-.hud-hitmarker.is-head span { background: #fde047; }
-.hud-hitmarker.is-kill span { background: #ef4444; width: 12px; height: 2.5px; }
+.hud-hitmarker.is-head span { background: var(--snap-gold); }
+.hud-hitmarker.is-kill span { background: #e05252; width: 12px; height: 2.5px; }
 .hm-1 { transform: translate(-50%, -50%) rotate(45deg) translateX(7px); }
 .hm-2 { transform: translate(-50%, -50%) rotate(135deg) translateX(7px); }
 .hm-3 { transform: translate(-50%, -50%) rotate(225deg) translateX(7px); }
 .hm-4 { transform: translate(-50%, -50%) rotate(315deg) translateX(7px); }
 
-/* Yellow +50/+100 & Medal Banner */
+/* Score Popup & Medal Banner */
 .hud-popup {
   position: fixed; left: 50%; top: 43%; transform: translate(-50%, -50%);
   font-family: var(--font-cond); font-size: 32px; font-weight: 800;
-  color: #fde047; text-shadow: 0 2px 6px #000, 0 0 12px rgba(250, 204, 21, 0.5);
+  color: #f3c969; text-shadow: 0 2px 6px #000, 0 0 12px rgba(207, 159, 86, 0.5);
   opacity: 0; transition: opacity 0.12s;
 }
 .hud-popup.is-active { opacity: 1; }
@@ -525,33 +674,49 @@ body:not(.has-gamepad) .xbox-b { display: none; }
 .hud-medal {
   position: fixed; left: 50%; top: 18%; transform: translate(-50%, -50%);
   padding: 6px 24px;
-  background: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.78) 20%, rgba(0, 0, 0, 0.78) 80%, transparent);
-  border-top: 1px solid rgba(246, 201, 69, 0.55);
-  border-bottom: 1px solid rgba(246, 201, 69, 0.55);
-  font-family: var(--font-wide); font-size: 16px; letter-spacing: 0.16em;
-  color: #fef08a; text-shadow: 0 2px 6px #000;
+  background: linear-gradient(90deg, transparent, rgba(20, 17, 14, 0.82) 20%, rgba(20, 17, 14, 0.82) 80%, transparent);
+  border-top: 1px solid rgba(207, 159, 86, 0.58);
+  border-bottom: 1px solid rgba(207, 159, 86, 0.58);
+  font-family: var(--font-wide); font-size: 16px; font-weight: 700; letter-spacing: 0.16em;
+  color: #f6e0a8; text-shadow: 0 2px 6px #000;
   opacity: 0; transition: opacity 0.18s;
 }
 .hud-medal.is-active { opacity: 1; }
 
 .hud-respawn {
   position: fixed; left: 50%; top: 56%; transform: translate(-50%, -50%);
-  padding: 8px 20px; background: rgba(130, 12, 12, 0.85);
+  padding: 8px 20px; background: rgba(126, 26, 26, 0.86);
+  border: 1px solid rgba(213, 127, 127, 0.45);
   font-family: var(--font-wide); font-size: 14px; letter-spacing: 0.12em;
   opacity: 0;
 }
 .hud-respawn.is-active { opacity: 1; }
 
-/* TOP-LEFT FROSTED TRANSLUCENT MINIMAP */
+/* TOP-LEFT FRAMED TACTICAL MINIMAP (clean MW2 framing, zero cluttered text legends) */
 .mw2-radar-wrap {
   position: fixed; top: 18px; left: 20px;
   width: 158px; height: 158px;
-  border: 1px solid rgba(255, 255, 255, 0.42);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  background: rgba(24, 20, 16, 0.52);
+  border: 1px solid rgba(242, 236, 225, 0.34);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(207, 159, 86, 0.14);
+}
+.mw2-radar-wrap::before,
+.mw2-radar-wrap::after {
+  content: ''; position: absolute; width: 9px; height: 9px; pointer-events: none;
+}
+.mw2-radar-wrap::before {
+  top: -1px; left: -1px;
+  border-top: 2px solid var(--snap-gold);
+  border-left: 2px solid var(--snap-gold);
+}
+.mw2-radar-wrap::after {
+  bottom: -1px; right: -1px;
+  border-bottom: 2px solid var(--snap-gold);
+  border-right: 2px solid var(--snap-gold);
 }
 .mw2-radar { display: block; width: 100%; height: 100%; }
 
-/* BOTTOM-LEFT SCORE CLUSTER (MATCHES xbox360_hud_splitscreen.jpg) */
+/* BOTTOM-LEFT SCORE CLUSTER */
 .mw2-bl-hud {
   position: fixed; left: 20px; bottom: 20px;
   display: flex; flex-direction: column; gap: 4px;
@@ -559,51 +724,53 @@ body:not(.has-gamepad) .xbox-b { display: none; }
 .hud-killfeed { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
 .kf-row {
   font-family: var(--font-cond); font-size: 15px; font-weight: 700;
-  color: #ffffff; text-shadow: 0 1px 4px #000, 1px 1px 0 #000;
+  color: #fbf8f1; text-shadow: 0 1px 4px #000, 1px 1px 0 #000;
 }
-.kf-row.kf-hs { color: #fef08a; }
+.kf-row.kf-hs { color: #f6e0a8; }
 
 .mw2-status {
-  font-family: var(--font-wide); font-size: 14px; letter-spacing: 0.08em;
+  font-family: var(--font-wide); font-size: 14px; font-weight: 700; letter-spacing: 0.08em;
   text-shadow: 0 2px 4px #000, 1px 1px 0 #000;
 }
-.mw2-status.is-tie { color: #fde047; }
-.mw2-status.is-win { color: #4ade80; }
-.mw2-status.is-lose { color: #f87171; }
+.mw2-status.is-tie { color: var(--snap-gold); }
+.mw2-status.is-win { color: var(--snap-sage); }
+.mw2-status.is-lose { color: var(--snap-coral); }
 
 .mw2-score-cluster { display: flex; align-items: center; gap: 10px; }
 .mw2-crest {
   position: relative; width: 62px; height: 62px;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(215, 224, 232, 0.35), rgba(16, 22, 28, 0.72));
-  border: 2px solid rgba(255, 255, 255, 0.42);
-  box-shadow: 0 2px 10px rgba(0,0,0,0.6);
+  background: radial-gradient(circle, rgba(52, 45, 38, 0.72), rgba(20, 17, 14, 0.84));
+  border: 1.5px solid rgba(242, 236, 225, 0.34);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
 }
-.crest-ico { font-size: 24px; color: var(--mw2-gold); line-height: 1; margin-bottom: 2px; }
+.crest-ico { display: inline-flex; color: var(--snap-gold); margin-bottom: 2px; }
+.crest-ico .ico-crest { width: 22px; height: 22px; display: block; }
 .crest-timer {
-  font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: #fff;
+  font-family: var(--font-mono); font-size: 12.5px; font-weight: 700; color: #fbf8f1;
   text-shadow: 0 1px 3px #000, 1px 1px 0 #000;
 }
 
 .mw2-bars { display: flex; flex-direction: column; gap: 5px; }
 .mw2-bar-row { display: flex; align-items: center; gap: 6px; }
-.bar-chev { color: #4ade80; font-size: 13px; width: 10px; }
+.bar-chev { display: inline-flex; align-items: center; color: var(--snap-sage); width: 12px; }
+.bar-chev .ico-chev { width: 11px; height: 11px; }
 .bar-chev.is-empty { opacity: 0; }
 .bar-num {
   width: 24px; font-family: var(--font-mono); font-size: 18px; font-weight: 700;
-  color: #fff; text-shadow: 0 1px 3px #000, 1px 1px 0 #000;
+  color: #fbf8f1; text-shadow: 0 1px 3px #000, 1px 1px 0 #000;
 }
 .bar-track {
   width: 96px; height: 8px;
-  background: rgba(0, 0, 0, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(16, 13, 10, 0.65);
+  border: 1px solid rgba(242, 236, 225, 0.24);
   transform: skewX(-24deg);
   overflow: hidden;
 }
 .bar-fill { height: 100%; width: 0%; transition: width 0.2s; }
-.bar-fill.is-my { background: linear-gradient(90deg, #22c55e, #86efac); }
-.bar-fill.is-en { background: linear-gradient(90deg, #dc2626, #f87171); }
+.bar-fill.is-my { background: linear-gradient(90deg, #4b8f62, var(--snap-sage)); }
+.bar-fill.is-en { background: linear-gradient(90deg, #b55454, var(--snap-coral)); }
 
 /* BOTTOM-RIGHT AMMO TICKS + RESERVE + D-PAD KILLSTREAK RING */
 .mw2-br-hud {
@@ -611,23 +778,33 @@ body:not(.has-gamepad) .xbox-b { display: none; }
   display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
 }
 .mw2-streak-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.streak-row {
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.streak-ico {
+  width: 14px; height: 14px; display: block;
+  color: rgba(242, 236, 225, 0.48);
+  transition: color 0.14s;
+}
+.streak-row:has(.streak-pill.is-ready) .streak-ico { color: var(--snap-gold); }
+.streak-row:has(.streak-pill.is-active) .streak-ico { color: var(--snap-sage); }
 .streak-pill {
   padding: 3px 9px;
-  background: rgba(0, 0, 0, 0.52);
-  border-right: 3px solid rgba(255, 255, 255, 0.25);
-  font-family: var(--font-mono); font-size: 11px; color: rgba(215, 224, 232, 0.72);
+  background: rgba(20, 17, 14, 0.62);
+  border-right: 3px solid rgba(242, 236, 225, 0.22);
+  font-family: var(--font-mono); font-size: 11px; color: rgba(242, 236, 225, 0.72);
 }
 .streak-pill.is-ready {
-  background: rgba(0, 0, 0, 0.82); border-right-color: var(--mw2-gold);
-  color: #fef08a; font-weight: 700;
+  background: rgba(20, 17, 14, 0.86); border-right-color: var(--snap-gold);
+  color: #f6e0a8; font-weight: 700;
 }
 .streak-pill.is-active {
-  border-right-color: #4ade80; color: #86efac; font-weight: 700;
+  border-right-color: var(--snap-sage); color: #9ad8ae; font-weight: 700;
 }
 
-.reload-bar { width: 190px; height: 4px; background: rgba(0,0,0,0.6); opacity: 0; }
+.reload-bar { width: 190px; height: 4px; background: rgba(20, 17, 14, 0.7); opacity: 0; }
 .reload-bar.is-active { opacity: 1; }
-.reload-fill { width: 0%; height: 100%; background: var(--mw2-gold); }
+.reload-fill { width: 0%; height: 100%; background: var(--snap-gold); }
 
 .mw2-ammo-cluster { display: flex; align-items: center; gap: 12px; }
 .mw2-ammo-left { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
@@ -636,43 +813,112 @@ body:not(.has-gamepad) .xbox-b { display: none; }
   display: flex; align-items: flex-end; gap: 2px; height: 18px;
 }
 .ammo-tick { display: block; width: 2.5px; height: 14px; }
-.ammo-tick.is-on { background: #ffffff; box-shadow: 0 1px 2px #000; }
-.ammo-tick.is-low { background: #ef4444; box-shadow: 0 0 4px #ef4444; }
-.ammo-tick.is-off { background: rgba(255, 255, 255, 0.16); height: 8px; }
+.ammo-tick.is-on { background: #fbf8f1; box-shadow: 0 1px 2px #000; }
+.ammo-tick.is-low { background: #e05252; box-shadow: 0 0 4px rgba(224, 82, 82, 0.8); }
+.ammo-tick.is-off { background: rgba(242, 236, 225, 0.16); height: 8px; }
 
 .mw2-res-num {
   font-family: var(--font-mono); font-size: 28px; font-weight: 700; line-height: 0.9;
-  color: #ffffff; text-shadow: 0 2px 4px #000, 1px 1px 0 #000;
+  color: #fbf8f1; text-shadow: 0 2px 4px #000, 1px 1px 0 #000;
 }
 .mw2-ammo-sub {
   display: flex; gap: 12px;
   font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em;
-  color: rgba(236, 242, 248, 0.85); text-shadow: 0 1px 3px #000;
+  color: rgba(242, 236, 225, 0.85); text-shadow: 0 1px 3px #000;
 }
-.mw2-stance-lbl { color: var(--mw2-mint); }
+.mw2-stance-lbl { color: #cfc7ec; }
 
 .mw2-dpad-ring {
   width: 52px; height: 52px; border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  background: radial-gradient(circle, rgba(20, 26, 30, 0.72), rgba(10, 14, 16, 0.45));
+  border: 1.5px solid rgba(242, 236, 225, 0.30);
+  background: radial-gradient(circle, rgba(38, 33, 27, 0.74), rgba(18, 15, 12, 0.56));
   display: flex; align-items: center; justify-content: center;
+  color: rgba(242, 236, 225, 0.58);
 }
-.dpad-cross { font-family: var(--font-mono); font-size: 26px; color: rgba(255, 255, 255, 0.45); line-height: 1; }
+.ico-dpad { width: 24px; height: 24px; display: block; }
 
 /* TAB / BACK SCOREBOARD */
 .hud-scoreboard {
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: min(560px, 90vw); padding: 14px 18px;
-  background: rgba(12, 16, 20, 0.88);
-  border-top: 2px solid var(--mw2-gold);
-  border-bottom: 1px solid rgba(255,255,255,0.2);
+  background: rgba(24, 20, 16, 0.90);
+  border-top: 2px solid var(--snap-gold);
+  border-bottom: 1px solid rgba(242, 236, 225, 0.18);
+  backdrop-filter: blur(8px);
   opacity: 0; pointer-events: none;
 }
 .hud-scoreboard.is-active { opacity: 1; }
-.sb-title { font-family: var(--font-wide); font-size: 13px; letter-spacing: 0.12em; color: var(--mw2-gold); margin-bottom: 8px; }
+.sb-title { font-family: var(--font-wide); font-size: 13px; letter-spacing: 0.12em; color: var(--snap-gold); margin-bottom: 8px; }
 .sb-table { width: 100%; border-collapse: collapse; font-family: var(--font-cond); font-size: 16px; }
-.sb-table th { text-align: left; color: rgba(200,210,220,0.72); padding: 5px 8px; border-bottom: 1px solid rgba(255,255,255,0.16); }
-.sb-table td { padding: 5px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); }
-.sb-table tr.sb-self td { color: var(--mw2-gold); font-weight: 700; }
+.sb-table th { text-align: left; color: rgba(242, 236, 225, 0.68); padding: 5px 8px; border-bottom: 1px solid rgba(242, 236, 225, 0.16); }
+.sb-table td { padding: 5px 8px; border-bottom: 1px solid rgba(242, 236, 225, 0.06); }
+.sb-table tr.sb-self td { color: var(--snap-gold); font-weight: 700; }
 
-.snap-pause { background: rgba(8, 11, 14, 0.52); backdrop-filter: blur(4px); }
+.snap-pause { background: rgba(16, 13, 10, 0.58); backdrop-filter: blur(5px); }
+
+/* ============================================================================
+   RESPONSIVE HYGIENE (1024x768 & LAPTOP VIEWPORTS - ZERO CLIPPING / OVERFLOW)
+   ============================================================================ */
+@media (max-width: 1024px), (max-height: 740px) {
+  .mw2-left-col {
+    width: 30vw; min-width: 268px; max-width: 340px;
+    padding-top: 18px;
+    overflow-y: auto;
+  }
+  .mw2-menu-spacer { height: 5vh; }
+  .mw2-col-header { font-size: 17px; padding: 0 16px 6px 18px; }
+  .mw2-main-header { margin: 0 16px 8px 18px; font-size: 14px; }
+  .mw2-lobby-status { font-size: 12.5px; padding: 3px 16px 7px; margin-bottom: 6px; }
+  .mw2-sub-bar { margin-top: 5px; padding: 4px 16px 4px 18px; font-size: 10px; }
+  .mw2-item { font-size: 18px; padding: 5px 16px 5px 18px; }
+  .mw2-item.is-active { width: calc(100% + 14px); padding-right: 12px; }
+  .mw2-hr { margin: 6px 16px 6px 24%; }
+  .mw2-back-row { padding: 8px 16px 14px; }
+  .mw2-esrb-left { padding: 12px 16px 16px 18px; }
+
+  /* Lobby compact scaling */
+  .mw2-map-card { margin: 10px 14px 0 18px; }
+  .map-thumb { height: 92px; }
+  .map-caption { padding: 5px 9px; }
+  .mw2-lobby-right { padding: 26px 3vw 20px 3vw; }
+  .roster-header { font-size: 14.5px; padding: 6px 10px; }
+  .roster-row { padding: 5px 10px; font-size: 14.5px; }
+  .calling-card { margin-top: 12px; padding: 10px 12px; gap: 12px; }
+  .cc-emblem { width: 42px; height: 42px; }
+
+  /* Create a Class compact scaling */
+  .cac-choice { font-size: 14.5px; padding: 4px 16px 4px 18px; }
+  .mw2-cac-right, .mw2-opt-right { padding: 20px 0; }
+  .cac-party-note { padding: 0 3vw 8px 24px; }
+  .mw2-frosted-band {
+    grid-template-columns: 1fr 1fr;
+    gap: 16px 20px;
+    padding: 18px 3vw 16px 24px;
+  }
+  .band-wname { font-size: 21px; }
+  .band-wcls { margin: 2px 0 8px; font-size: 10px; }
+  .band-wdesc { font-size: 13.5px; }
+  .band-stats { gap: 7px; }
+  .stat-lbl { font-size: 10px; }
+  .cac-perk-strip { gap: 8px; padding-top: 12px; }
+  .perk-slot { padding: 8px 9px; gap: 8px; }
+  .pk-icon { width: 26px; height: 26px; }
+  .pk-name { font-size: 13px; }
+  .pk-desc { font-size: 11.5px; }
+
+  /* Options compact scaling */
+  .opt-row { padding: 7px 14px 7px 18px; font-size: 15px; }
+  .opt-v { min-width: 78px; font-size: 14.5px; }
+  .opt-note-title { font-size: 16px; }
+  .opt-note-body { font-size: 13.5px; }
+
+  /* HUD compact scaling */
+  .mw2-radar-wrap { top: 14px; left: 14px; width: 132px; height: 132px; }
+  .mw2-bl-hud { left: 14px; bottom: 14px; }
+  .mw2-br-hud { right: 16px; bottom: 14px; }
+  .mw2-crest { width: 54px; height: 54px; }
+  .mw2-dpad-ring { width: 44px; height: 44px; }
+  .mw2-res-num { font-size: 24px; }
+  .hud-hurt-arc { width: 148px; height: 148px; }
+  .scope-breath { bottom: 7vh; font-size: 12px; }
+}

@@ -2,7 +2,7 @@
 
 All gameplay simulation constants in [`packages/SnapSim/SnapSim.jl`](../packages/SnapSim/SnapSim.jl) and camera projection in [`packages/SnapWebGPU/SnapWebGPU.jl`](../packages/SnapWebGPU/SnapWebGPU.jl) strictly match the 2009 Xbox 360 defaults (`1 unit = 1 inch = 0.0254 m`).
 
-## Camera & FOV (Locked to Xbox 360 Default — No Non-MW2 Sliders)
+## Camera & FOV (Locked to Xbox 360 Default: No Non-MW2 Sliders)
 - `cg_fov = 65` (4:3 horizontal → `50.534°` vertical FOV, Hor+ `80.17°` on 16:9)
 - `player_view_pitch_up / down = 85°`
 - ADS vertical FOV zoom: `39.5°` (Carbine), `42.5°` (SMG), `13.5°` (Sniper Scope)
@@ -35,7 +35,7 @@ All gameplay simulation constants in [`packages/SnapSim/SnapSim.jl`](../packages
 - Controller Vibration: `ENABLED` (default) | `DISABLED`
 - Sound Volume: `100%` (default)
 
-## Researched Precision Additions (Marvel4 / Den Kirson — Milestone 4 Target)
+## Researched Precision Additions (Marvel4 / Den Kirson: Milestone 4 Target)
 
 | Weapon | Base ADS Time | Sleight of Hand Pro ADS (+50% spd) | ADS FOV (`adsZoomFov`) | Sprintout | Centerspeed | Viewkick Pitch (Down/Up) | Viewkick Yaw (L/R) | Idle Sway (Amt/Spd) | Move / ADS Strafe |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -46,7 +46,7 @@ All gameplay simulation constants in [`packages/SnapSim/SnapSim.jl`](../packages
 - **Health Regeneration**: `5.0 s` delay after last damage -> smooth regen to `100 HP`.
 - **Sniper Multipliers**: `1.5×` Head / Neck / Upper Chest (`105 dmg`, 1-shot even without Stopping Power); `1.1×` Stomach (`77 dmg`, `107.8` 1-shot with Stopping Power); `1.0×` Limbs (`70 dmg`, `98` w/ Stopping Power).
 
-## 12-Zone Desert Oil-Yard Layout Spec (Milestone 5 Target — `~38–40 m` / `1500×1500 u` Square)
+## 12-Zone Desert Oil-Yard Layout Spec (Milestone 5 Target: `~38–40 m` / `1500×1500 u` Square)
 - **NW**: Oil Derrick (multi-level steel deck + curved corner pipe + sheltered ground tunnel)
 - **North**: Elevated Pipeline (walkable top linking Front Gate <-> Tower <-> Oil Derrick + ground cover below)
 - **NE**: Front Gate (open spawn)

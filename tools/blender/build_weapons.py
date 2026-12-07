@@ -1,5 +1,5 @@
 """
-build_weapons.py — Headless Blender 5.3+ clean-room 3D weapon viewmodel generator for SNAPSHOT.
+build_weapons.py: Headless Blender 5.3+ clean-room 3D weapon viewmodel generator for SNAPSHOT.
 Run via:
   blender --background --python tools/blender/build_weapons.py
 Outputs:

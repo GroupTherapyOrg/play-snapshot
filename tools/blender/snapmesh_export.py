@@ -1,7 +1,8 @@
 """
-snapmesh_export.py — Shared headless Blender 5.3+ bmesh/modifier sculpting & binary .snapmesh v1 exporter.
+snapmesh_export.py - Shared headless Blender 5.3+ bmesh/modifier sculpting & binary .snapmesh v1 exporter.
 Supports Catmull-Clark Subdivision Surfaces (SUBSURF), 3D fractal/cloth displacement, organic multi-ring
-anatomical lofts, sculpted terrain/rocks, and per-vertex baked weathering + crevice AO.
+anatomical lofts, sculpted terrain/rocks, true BVHTree hemisphere ray-cast contact AO, and hard export-time
+terrain normal/height assertions.
 100% clean-room procedural asset pipeline for PLAY.SNAPSHOT (play.snapshot.show).
 
 Binary format (.snapmesh v1):
@@ -13,17 +14,20 @@ Binary format (.snapmesh v1):
   Vertices (vcount * 40 bytes, 10 x float32):
     pos[3]  : x (right), y (up), z (forward)
     norm[3] : smooth/beveled unit normal
-    col[3]  : RGB albedo * baked ambient occlusion & weathering
+    col[3]  : RGB albedo * baked BVH contact ambient occlusion & weathering
     matId   : material ID (1=sand, 2=concrete, 3=rust/red, 4=hazard, 5=steel, 6=olive, 8=blue,
-                           10=gunmetal, 11=cloth/polymer, 12=brass/chrome, 13=optic glass, 20=emissive)
+                           10=gunmetal, 11=cloth/polymer, 12=brass/chrome, 13=optic glass,
+                           14=wood/timber, 15=painted drum/pipe steel, 20=emissive)
   Indices (icount * 4 bytes, uint32)
 """
 
 import math
 import struct
+import time
 import bpy
 import bmesh
 from mathutils import Matrix, Vector, noise
+from mathutils.bvhtree import BVHTree
 
 
 def _apply_blender_subsurf(bm, levels=2):
@@ -54,16 +58,31 @@ def _apply_blender_subsurf(bm, levels=2):
     return bm_out
 
 
+def _make_hemisphere_dirs(n_rays):
+    """Cosine-weighted Fibonacci hemisphere directions in tangent space (z along surface normal)."""
+    dirs = []
+    golden = math.pi * (3.0 - math.sqrt(5.0))
+    for i in range(n_rays):
+        # Keep elevation away from coplanar grazing angles (z >= 0.18)
+        u = (i + 0.5) / float(n_rays)
+        z = math.sqrt(0.035 + 0.965 * u)
+        r = math.sqrt(max(0.0, 1.0 - z * z))
+        theta = golden * i
+        dirs.append((r * math.cos(theta), r * math.sin(theta), z))
+    return dirs
+
+
 class SnapMeshBuilder:
     def __init__(self, world_ao_mode=False):
-        # list of (bm, color_or_fn, mat_id, smooth_angle_deg)
+        # list of (bm, color_or_fn, mat_id, smooth_angle_deg, is_terrain)
         self.parts = []
         self.world_ao_mode = world_ao_mode
 
-    def _finalize_bm(self, bm, color, mat_id, smooth_deg=35.0):
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    def _finalize_bm(self, bm, color, mat_id, smooth_deg=35.0, skip_recalc=False, is_terrain=False):
+        if not skip_recalc:
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         col = color if callable(color) else tuple(color)
-        self.parts.append((bm, col, float(mat_id), float(smooth_deg)))
+        self.parts.append((bm, col, float(mat_id), float(smooth_deg), bool(is_terrain)))
 
     def add_box(self, center, half_size, color, mat_id=10, bevel=0.0, segments=2, rot_xyz=(0.0, 0.0, 0.0), smooth_deg=35.0):
         bm = bmesh.new()
@@ -94,7 +113,6 @@ class SnapMeshBuilder:
         bm = bmesh.new()
         bmesh.ops.create_cube(bm, size=2.0)
         sx, sy, sz = half_size
-        # Add edge loops before Catmull-Clark so shape holds taut silhouette instead of collapsing to a ball
         bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=1, use_grid_fill=True)
         bmesh.ops.scale(bm, vec=(sx, sy, sz), verts=bm.verts)
         bm = _apply_blender_subsurf(bm, levels=levels)
@@ -117,8 +135,6 @@ class SnapMeshBuilder:
         """
         True organic sculpted anatomical/garment loft through 3D cross-section rings.
         Each ring: (center_xyz, rx, rz, rot_xyz[, profile_fn])
-          profile_fn(theta) -> (scale_r, dx, dz) for natural muscle, jawline, clavicle, ribcage, boot contour!
-        Applies Catmull-Clark SUBSURF + realistic directional cloth crease & micro-wrinkle displacement.
         """
         bm = bmesh.new()
         ring_verts = []
@@ -174,7 +190,6 @@ class SnapMeshBuilder:
         if cloth_amp > 0.0:
             for v in bm.verts:
                 p = v.co * cloth_freq
-                # Anisotropic fabric wrinkles (horizontal folds at joints + subtle organic weave turbulence)
                 p_fold = Vector((p.x * 0.55, p.y * 1.85, p.z * 0.55)) if fold_axis == 1 else p
                 wrinkle = noise.noise(p_fold) * 0.72 + noise.noise(p * 1.9 + Vector((4.2, 2.1, 7.3))) * 0.28
                 v.co += v.normal * (wrinkle * cloth_amp)
@@ -191,18 +206,20 @@ class SnapMeshBuilder:
         for v in bm.verts:
             d = v.co.normalized()
             n1 = noise.noise(d * 1.65 + off)
-            n2 = 1.0 - abs(noise.noise(d * 3.8 + off * 1.7))  # Sharp desert sandstone strata ridge
+            n2 = 1.0 - abs(noise.noise(d * 3.8 + off * 1.7))
             n3 = noise.noise(d * 7.5 - off)
             disp = 1.0 + crag * (0.55 * n1 + 0.35 * (n2 - 0.5) + 0.18 * n3)
-            # Slightly flatten underside so rock sits naturally embedded in sand
             y_val = v.co.y * sy * disp
             if y_val < -sy * 0.35:
                 y_val = -sy * 0.35 + (y_val + sy * 0.35) * 0.25
             v.co = Vector((v.co.x * sx * disp, y_val, v.co.z * sz * disp)) + Vector(center)
         self._finalize_bm(bm, color, mat_id, smooth_deg)
 
-    def add_terrain_grid(self, nx, nz, x0, x1, z0, z1, height_fn, color_fn, mat_id=1, smooth_deg=85.0):
-        """Subdivided sculpted desert terrain / dunes / distant mesas with per-vertex weathering colors."""
+    def add_terrain_grid(self, nx, nz, x0, x1, z0, z1, height_fn, color_fn, mat_id=1, smooth_deg=85.0, skip_cell_fn=None):
+        """
+        Subdivided sculpted desert terrain / dunes / distant mesas with guaranteed upward +Y normals.
+        NEVER calls recalc_face_normals (which flips open concave bowls upside-down!).
+        """
         bm = bmesh.new()
         grid = []
         for iz in range(nz + 1):
@@ -215,15 +232,36 @@ class SnapMeshBuilder:
                 y = float(height_fn(x, z))
                 row.append(bm.verts.new((x, y, z)))
             grid.append(row)
+
+        dx_cell = (x1 - x0) / nx
+        dz_cell = (z1 - z0) / nz
         for iz in range(nz):
+            cz = z0 + (iz + 0.5) * dz_cell
             for ix in range(nx):
+                cx = x0 + (ix + 0.5) * dx_cell
+                if skip_cell_fn is not None and skip_cell_fn(cx, cz):
+                    continue
                 v00 = grid[iz][ix]
                 v10 = grid[iz][ix + 1]
                 v11 = grid[iz + 1][ix + 1]
                 v01 = grid[iz + 1][ix]
-                # Ensure upward +Y normal
                 bm.faces.new((v00, v01, v11, v10))
-        self._finalize_bm(bm, color_fn, mat_id, smooth_deg)
+
+        # Remove unused vertices if skip_cell_fn cut an interior hole
+        orphan_verts = [v for v in bm.verts if not v.link_faces]
+        if orphan_verts:
+            bmesh.ops.delete(bm, geom=orphan_verts, context='VERTS')
+
+        # Explicitly enforce upward +Y normal on every single terrain face (NEVER run recalc_face_normals!)
+        bm.normal_update()
+        flipped = 0
+        for f in bm.faces:
+            if f.normal.y < 0.0:
+                f.normal_flip()
+                flipped += 1
+        if flipped > 0:
+            bm.normal_update()
+        self._finalize_bm(bm, color_fn, mat_id, smooth_deg, skip_recalc=True, is_terrain=True)
 
     def add_cyl(self, p0, p1, r0, r1=None, segs=16, color=(0.15, 0.16, 0.18), mat_id=10, cap_ends=True, smooth_deg=65.0):
         if r1 is None:
@@ -328,21 +366,28 @@ class SnapMeshBuilder:
         for i in range(steps):
             self.add_cyl(pts[i], pts[i + 1], radius, radius, segs=segs, color=color, mat_id=mat_id, cap_ends=False, smooth_deg=70.0)
 
-    def export(self, out_path):
-        verts_out = []  # flat list of (px,py,pz, nx,ny,nz, r,g,b, matId)
-        indices_out = []
-
-        all_pts = []
-        for (bm, _, _, _) in self.parts:
-            for v in bm.verts:
-                all_pts.append(v.co.copy())
-        if not all_pts:
+    def export(
+        self,
+        out_path,
+        bvh_ao=True,
+        ao_rays=18,
+        ao_max_dist=None,
+        ao_strength=0.68,
+        verify_inner_terrain=False,
+        verify_exterior_terrain=False,
+    ):
+        t0 = time.perf_counter()
+        if not self.parts:
             raise RuntimeError("Empty SnapMeshBuilder")
-        min_y = min(p.y for p in all_pts)
-        max_y = max(p.y for p in all_pts)
-        span_y = max(max_y - min_y, 1e-4)
 
-        for (bm, color_or_fn, mat_id, smooth_deg) in self.parts:
+        # 1. Prepare all parts (split sharp edges, triangulate, enforce upward terrain normals)
+        prepared = []
+        bvh_verts = []
+        bvh_polys = []
+        min_y = 1e9
+        max_y = -1e9
+
+        for (bm, color_or_fn, mat_id, smooth_deg, is_terrain) in self.parts:
             rad = math.radians(smooth_deg)
             sharp_edges = [
                 e for e in bm.edges
@@ -355,6 +400,54 @@ class SnapMeshBuilder:
             bm.faces.ensure_lookup_table()
             bm.normal_update()
 
+            if is_terrain:
+                flipped = 0
+                for f in bm.faces:
+                    if f.normal.y < 0.0:
+                        f.normal_flip()
+                        flipped += 1
+                if flipped > 0:
+                    bm.normal_update()
+
+            for v in bm.verts:
+                if v.co.y < min_y:
+                    min_y = v.co.y
+                if v.co.y > max_y:
+                    max_y = v.co.y
+
+            # Add non-emissive geometry into unified BVH for real ray-cast contact AO
+            if bvh_ao and mat_id < 19.5:
+                v_off = len(bvh_verts)
+                for v in bm.verts:
+                    bvh_verts.append(v.co.copy())
+                for f in bm.faces:
+                    if len(f.verts) == 3:
+                        bvh_polys.append((v_off + f.verts[0].index, v_off + f.verts[1].index, v_off + f.verts[2].index))
+
+            prepared.append((bm, color_or_fn, mat_id, is_terrain))
+
+        span_y = max(max_y - min_y, 1e-4)
+
+        # 2. Build unified BVHTree for true geometric proximity & crevice ray-cast AO
+        bvh = None
+        hemi_dirs = None
+        if bvh_ao and bvh_polys:
+            bvh = BVHTree.FromPolygons(bvh_verts, bvh_polys)
+            hemi_dirs = _make_hemisphere_dirs(ao_rays)
+
+        if ao_max_dist is None:
+            ao_max_dist = 3.2 if self.world_ao_mode else 0.42
+        ray_offset = 0.024 if self.world_ao_mode else 0.004
+        min_hit = 0.008 if self.world_ao_mode else 0.0015
+        pos_quant = 40.0 if self.world_ao_mode else 250.0  # 2.5cm bin for world, 4mm bin for operator/weapon
+        ao_cache = {}
+        ray_evals = 0
+
+        verts_out = []
+        indices_out = []
+        terrain_tri_ranges = []
+
+        for (bm, color_or_fn, mat_id, is_terrain) in prepared:
             base_idx = len(verts_out)
             is_fn = callable(color_or_fn)
             is_emissive = mat_id >= 19.5
@@ -372,20 +465,68 @@ class SnapMeshBuilder:
 
                 if is_emissive:
                     ao = 1.0
-                elif self.world_ao_mode:
-                    # Realistic architectural weathering + ground-contact ambient occlusion
-                    g_ao = 0.78 + 0.22 * min(1.0, max(0.0, v.co.y / 0.85))
-                    up_ao = 0.82 + 0.22 * (n.y * 0.5 + 0.5)
-                    # Low-frequency real weathering breakup so zero wall/roof ever looks flat
-                    w_n = noise.noise(v.co * 0.38 + Vector((1.7, 0.9, 3.3)))
-                    w_var = 0.91 + 0.14 * w_n
-                    ao = min(1.12, max(0.58, g_ao * up_ao * w_var))
                 else:
-                    h_t = (v.co.y - min_y) / span_y
-                    up_ao = 0.78 + 0.24 * (n.y * 0.5 + 0.5)
-                    # Subtle organic surface variation on clothing/armor
-                    w_n = noise.noise(v.co * 8.5 + Vector((2.3, 1.1, 4.7)))
-                    ao = min(1.10, max(0.60, (0.82 + 0.20 * h_t) * up_ao * (0.95 + 0.07 * w_n)))
+                    ray_ao = 1.0
+                    if bvh is not None:
+                        ckey = (
+                            int(round(v.co.x * pos_quant)),
+                            int(round(v.co.y * pos_quant)),
+                            int(round(v.co.z * pos_quant)),
+                            int(round(n.x * 10.0)),
+                            int(round(n.y * 10.0)),
+                            int(round(n.z * 10.0)),
+                        )
+                        cached = ao_cache.get(ckey)
+                        if cached is not None:
+                            ray_ao = cached
+                        else:
+                            # Build per-vertex rotated tangent frame (spatial hash eliminates banding)
+                            up = Vector((0.0, 0.0, 1.0)) if abs(n.y) > 0.92 else Vector((0.0, 1.0, 0.0))
+                            t0_v = up.cross(n).normalized()
+                            b0_v = n.cross(t0_v).normalized()
+                            h_ang = (
+                                (v.co.x * 12.9898 + v.co.y * 78.233 + v.co.z * 37.719) * 43758.5453
+                            ) % (2.0 * math.pi)
+                            ca = math.cos(h_ang)
+                            sa = math.sin(h_ang)
+                            tx = t0_v.x * ca + b0_v.x * sa
+                            ty = t0_v.y * ca + b0_v.y * sa
+                            tz = t0_v.z * ca + b0_v.z * sa
+                            bx = -t0_v.x * sa + b0_v.x * ca
+                            by = -t0_v.y * sa + b0_v.y * ca
+                            bz = -t0_v.z * sa + b0_v.z * ca
+                            nx_v, ny_v, nz_v = n.x, n.y, n.z
+                            origin = Vector((
+                                v.co.x + nx_v * ray_offset,
+                                v.co.y + ny_v * ray_offset,
+                                v.co.z + nz_v * ray_offset,
+                            ))
+                            occ = 0.0
+                            inv_md = 1.0 / ao_max_dist
+                            for (lx, ly, lz) in hemi_dirs:
+                                dx = tx * lx + bx * ly + nx_v * lz
+                                dy = ty * lx + by * ly + ny_v * lz
+                                dz = tz * lx + bz * ly + nz_v * lz
+                                hit_loc, _hn, _hi, hit_dist = bvh.ray_cast(origin, (dx, dy, dz), ao_max_dist)
+                                if hit_loc is not None and hit_dist > min_hit:
+                                    # Stronger contact falloff near intersections & crevices
+                                    fall = 1.0 - hit_dist * inv_md
+                                    occ += fall * math.sqrt(fall)
+                            ray_ao = max(0.30, 1.0 - (occ / float(ao_rays)) * ao_strength)
+                            ao_cache[ckey] = ray_ao
+                            ray_evals += 1
+
+                    if self.world_ao_mode:
+                        # Combine true BVH contact AO with soft sky wrap and architectural weathering variation
+                        up_ao = 0.88 + 0.14 * (n.y * 0.5 + 0.5)
+                        w_n = noise.noise(v.co * 0.36 + Vector((1.7, 0.9, 3.3)))
+                        w_var = 0.94 + 0.09 * w_n
+                        ao = min(1.08, max(0.30, ray_ao * up_ao * w_var))
+                    else:
+                        h_t = (v.co.y - min_y) / span_y
+                        up_ao = 0.84 + 0.18 * (n.y * 0.5 + 0.5)
+                        w_n = noise.noise(v.co * 8.5 + Vector((2.3, 1.1, 4.7)))
+                        ao = min(1.08, max(0.34, ray_ao * (0.88 + 0.14 * h_t) * up_ao * (0.96 + 0.06 * w_n)))
 
                 verts_out.append((
                     v.co.x, v.co.y, -v.co.z,
@@ -396,6 +537,7 @@ class SnapMeshBuilder:
                     mat_id,
                 ))
 
+            tri_start = len(indices_out)
             for f in bm.faces:
                 if len(f.verts) != 3:
                     continue
@@ -406,8 +548,78 @@ class SnapMeshBuilder:
                     indices_out.extend((base_idx + i0, base_idx + i1, base_idx + i2))
                 else:
                     indices_out.extend((base_idx + i0, base_idx + i2, base_idx + i1))
+            tri_end = len(indices_out)
+            if is_terrain:
+                terrain_tri_ranges.append((tri_start, tri_end))
 
             bm.free()
+
+        # 3. Hard export-time terrain normal & height assertions
+        if verify_inner_terrain:
+            in_verts = [
+                vt for vt in verts_out
+                if abs(vt[9] - 1.0) < 0.01 and abs(vt[0]) < 16.0 and abs(vt[2]) < 16.0
+            ]
+            if len(in_verts) < 500:
+                raise AssertionError(f"Inner terrain vertex count too small: {len(in_verts)}")
+            v_up = sum(1 for vt in in_verts if vt[4] > 0.2)
+            v_up_ratio = v_up / float(len(in_verts))
+            y_min_in = min(vt[1] for vt in in_verts)
+            y_max_in = max(vt[1] for vt in in_verts)
+
+            t_total = 0
+            t_up = 0
+            for (ts, te) in terrain_tri_ranges:
+                for k in range(ts, te, 3):
+                    a = verts_out[indices_out[k]]
+                    b_v = verts_out[indices_out[k + 1]]
+                    c_v = verts_out[indices_out[k + 2]]
+                    cx = (a[0] + b_v[0] + c_v[0]) / 3.0
+                    cz = (a[2] + b_v[2] + c_v[2]) / 3.0
+                    if abs(cx) < 16.0 and abs(cz) < 16.0:
+                        t_total += 1
+                        e1x, e1y, e1z = b_v[0] - a[0], b_v[1] - a[1], b_v[2] - a[2]
+                        e2x, e2y, e2z = c_v[0] - a[0], c_v[1] - a[1], c_v[2] - a[2]
+                        gx = e1y * e2z - e1z * e2y
+                        gy = e1z * e2x - e1x * e2z
+                        gz = e1x * e2y - e1y * e2x
+                        gl = math.sqrt(gx * gx + gy * gy + gz * gz)
+                        if gl > 1e-9 and (gy / gl) > 0.2:
+                            t_up += 1
+            t_up_ratio = t_up / float(max(1, t_total))
+            print(
+                f"[SnapMesh Verify] Inner terrain (|x|,|z|<16): {len(in_verts)} verts "
+                f"({v_up_ratio * 100.0:.2f}% ny>0.2), {t_total} tris ({t_up_ratio * 100.0:.2f}% geom ny>0.2), "
+                f"Y in [{y_min_in:.4f}, {y_max_in:.4f}]"
+            )
+            assert v_up_ratio >= 0.99, f"FAILED inner terrain vertex normal check: {v_up_ratio:.4f} < 0.99"
+            assert t_up_ratio >= 0.99, f"FAILED inner terrain triangle winding check: {t_up_ratio:.4f} < 0.99"
+            assert y_min_in >= -0.25 and y_max_in <= 0.45, (
+                f"FAILED inner terrain height range: [{y_min_in:.4f}, {y_max_in:.4f}] outside [-0.25, +0.45]"
+            )
+
+        if verify_exterior_terrain:
+            t_total = 0
+            t_up = 0
+            for (ts, te) in terrain_tri_ranges:
+                for k in range(ts, te, 3):
+                    a = verts_out[indices_out[k]]
+                    b_v = verts_out[indices_out[k + 1]]
+                    c_v = verts_out[indices_out[k + 2]]
+                    t_total += 1
+                    e1x, e1y, e1z = b_v[0] - a[0], b_v[1] - a[1], b_v[2] - a[2]
+                    e2x, e2y, e2z = c_v[0] - a[0], c_v[1] - a[1], c_v[2] - a[2]
+                    gx = e1y * e2z - e1z * e2y
+                    gy = e1z * e2x - e1x * e2z
+                    gz = e1x * e2y - e1y * e2x
+                    gl = math.sqrt(gx * gx + gy * gy + gz * gz)
+                    if gl > 1e-9 and (gy / gl) > 0.0:
+                        t_up += 1
+            t_up_ratio = t_up / float(max(1, t_total))
+            print(
+                f"[SnapMesh Verify] Exterior terrain: {t_total} tris ({t_up_ratio * 100.0:.2f}% geom ny>0.0)"
+            )
+            assert t_up_ratio >= 0.99, f"FAILED exterior terrain normal check: {t_up_ratio:.4f} < 0.99"
 
         vcount = len(verts_out)
         icount = len(indices_out)
@@ -417,6 +629,10 @@ class SnapMeshBuilder:
                 fp.write(struct.pack("<10f", *vt))
             fp.write(struct.pack(f"<{icount}I", *indices_out))
 
+        dt = time.perf_counter() - t0
         size_kb = (16 + vcount * 40 + icount * 4) / 1024.0
-        print(f"[SnapMesh] Exported {out_path}: {vcount} verts, {icount // 3} tris ({size_kb:.1f} KB)")
+        print(
+            f"[SnapMesh] Exported {out_path}: {vcount} verts, {icount // 3} tris "
+            f"({size_kb:.1f} KB, BVH AO evals={ray_evals}, {dt:.2f}s)"
+        )
         return vcount, icount // 3
