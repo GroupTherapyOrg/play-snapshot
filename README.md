@@ -1,12 +1,12 @@
-# play.snapshot.show
+# [play.snapshot.show](https://play.snapshot.show)
 
 ![play.snapshot.show title screen over Oil Yard](docs/screenshots/title_oilyard.jpg)
 
-A browser first-person shooter written in Julia and compiled ahead of time to run directly in the browser, built with [Therapy.jl](https://github.com/GroupTherapyOrg/Therapy.jl) and [WasmTarget.jl](https://github.com/GroupTherapyOrg/WasmTarget.jl).
+A browser first-person shooter written in Julia and compiled ahead of time to run directly in the browser. Built with [Therapy.jl](https://github.com/GroupTherapyOrg/Therapy.jl) and [WasmTarget.jl](https://github.com/GroupTherapyOrg/WasmTarget.jl), and published live at [play.snapshot.show](https://play.snapshot.show) through [snapshot.show](https://snapshot.show).
 
 ## Overview
 
-`play.snapshot.show` is an arcade arena shooter inspired by classic 2009 console shooters, running directly in a browser tab with no installer and no third-party game engine. Movement, weapons, three maps, computer-controlled bots, killstreaks, custom loadouts, 3D camera math, sound planning, and multiplayer rooms are all written in Julia. The browser piece compiles into one WebAssembly file (`playarena.wasm`, 563 KB raw and 92 KB compressed) and draws the 3D world using the browser's graphics interface (WebGPU).
+[play.snapshot.show](https://play.snapshot.show) is an arcade arena shooter inspired by classic 2009 console shooters, running directly in a browser tab with no installer and no third-party game engine. Movement, weapons, three maps, computer-controlled bots, killstreaks, custom loadouts, 3D camera math, sound planning, and multiplayer rooms are all written in Julia. The browser piece compiles into one WebAssembly file (`playarena.wasm`, 563 KB raw and 92 KB compressed) and draws the 3D world using the browser's graphics interface (WebGPU).
 
 ## Why Build a Game in Julia
 
@@ -106,7 +106,7 @@ play-snapshot/
 
 ## Quick Start
 
-Install dependencies, run the tests, and start the local server on port `8080`:
+Play the published build in a browser at [play.snapshot.show](https://play.snapshot.show), or run it locally from source. To run locally, install dependencies, run the tests, and start the server on port `8080`:
 
 ```bash
 julia --project=. -e 'using Pkg' -e 'Pkg.instantiate()'
