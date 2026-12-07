@@ -21,7 +21,7 @@ Every image below is an unedited screenshot taken straight from Chrome running t
 | Aiming Down Sights (`M4A1`) | Oil Yard & Controls Overlay |
 | :---: | :---: |
 | ![Aiming through the M4A1 red-dot sight on Oil Yard](docs/screenshots/ads_fire_controls.jpg) | ![Oil Yard combat view with radar and controls card](docs/screenshots/oilyard_controls_hud.jpg) |
-| Aiming through the red-dot sight on Oil Yard while firing, with the controls overlay open on the left. | Standing at the edge of the desert oil yard looking toward the central tower, with the live radar in the top left. |
+| Aiming through the red-dot sight on Oil Yard while firing, with the controls overlay open on the right. | Standing at the edge of the desert oil yard looking toward the central tower, with the live radar in the top left. |
 
 | Live Multiplayer | Sniper Scope (`Interceptor .408`) |
 | :---: | :---: |
