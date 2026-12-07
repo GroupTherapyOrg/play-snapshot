@@ -145,3 +145,35 @@ Persistent round-by-round evaluation ledger across `play-snapshot`, `Therapy.jl`
   1. Fix `_mp_max_weapon_dmg` in `src/Multiplayer.jl` so M4A1 (`60.0f0`) and UMP-45 (`80.0f0`) preserve legitimate Stopping Power headshot breakpoints (`58.8` and `78.4`), plus enforce a melee range cap (`<= 4.5m`).
   2. Add dead-bitmask `(st.rem_flags[r] & Int32(16)) == Int32(0)` guard in `SnapRadar.jl:133`.
   3. Add client-side `!mpIsHost` guard on `[data-pr-step]` and visual non-host dim on `START MATCH` / `HOST CONTROLS` in `SnapWebGPU.jl` + `styles.css`, flush-align `.mw2-choose-right .cac-slot-tabs`, add subtle dark backing to `.hud-cap`, and capture an explicit 8-row live TAB scoreboard screenshot (`19_scoreboard.png`) + 8-player scoreboard unit test.
+
+## Round 7 Final Independent 5-Agent Adversarial Review (8 of 8 Exit Gates PASS)
+
+- **Date**: 2026-12-07
+- **Headless Chrome Capture**: `live_screens/round_7/` (19 screenshots including live TAB scoreboard `19_scoreboard.png` + `telemetry.json`)
+- **Live Server**: `http://127.0.0.1:8080` (`data-snap-build="r7-pure-julia-reactive"`, `60 FPS`, `rafP50/P95/P99: 16.7 / 16.7 / 16.8 ms`, `simMs: 0.18-0.71 ms`, `gpuMs: 3.18-4.76 ms`, `0` console errors, `0` page errors, `0` GPU errors)
+- **Live 2-Client PvP Proof**: `ALPHA [M4A1] BRAVO` at `7.45m` over live RFC 6455 WebSocket (`alphaStartKills: 0 -> 1`, `bravoStartHp: 100 -> 0`, `bravoEndDeaths: 1`, `killVerified: true`, `nonHostGuard` ALL PASS including `.is-non-host` and `[data-pr-step]` guard, `sbCheck.visible: true`, `domCheck` `CAPTURING A 25.9%` PASS)
+- **WasmGC Build**: `dist/_therapy/islands/playarena.wasm` (`531,102 bytes` / `518.7 KiB`, `wasm-tools validate --features all` PASS, `67` exports, `22` signals, `65` memos, `55` handlers, `0` dead effects, `684` NBNC LOC clean FFI shim, `0` crushed lines, `0` `innerHTML`)
+- **Verified Test Suites**:
+  - `WasmTarget.jl` (`hillclimb/round1-soundness`, `bceae2ad`): **670 / 670** targeted soundness & differential checks PASS (7,490/7,490 full suite PASS)
+  - `Therapy.jl` (`hillclimb/round1-soundness`, `5f04a06`): **517 / 517** targeted soundness & adversarial island checks PASS (1,693/1,693 + 141/141 Playwright E2E PASS)
+  - `SnapSim`: **945 / 945 PASS**
+  - `SnapEngine`: **30,200 / 30,200 PASS** (29,498 WasmTarget Type Stability + 14 Round 7 Polish + 33 WGSL + 10 Zero Em-Dash)
+  - `play-snapshot` root suite: **279 / 279 PASS** (55 Architecture Parity + 42 MP Hit Sanity + 17 Live RFC 6455 WS + 8 JS FFI Hygiene)
+  - **Game Total**: **31,424 / 31,424 PASS** (0 failures, 0 errors)
+
+| Exit Gate | Target | Baseline | R5 | R6 | R7 Final | Status |
+|---|---:|---:|---:|---:|---:|---|
+| `WasmTarget.jl` (`bceae2ad`) | >= 8.0 | 6.0 | 9.1 | 9.1 | **9.1** | **PASS** |
+| `Therapy.jl` (`5f04a06`) | >= 8.0 | 7.5 | 8.9 | 8.7 | **8.6** | **PASS** |
+| Cat 1: Graphics, Lighting, Shadows & Blender Fidelity | >= 9.0 | 3.0 | 8.5 | 8.8 | **9.2** | **PASS** |
+| Cat 2: Classic MW2 Physics, Movement & Gunplay | >= 9.0 | 3.0 | 9.1 | 9.2 | **9.4** | **PASS** |
+| Cat 3: Maps, Verticality, Smart Bots & Real MP | >= 9.0 | 3.0 | 8.7 | 9.1 | **9.3** | **PASS** |
+| Cat 4: UI/UX, Brand Cohesion & Zero AI Slop | >= 9.0 | 3.0 | 9.5 | 9.3 | **9.5** | **PASS** |
+| Cat 5: Performance & Stability | >= 9.0 | 3.0 | 9.2 | 9.2 | **9.3** | **PASS** |
+| Cat 6: Pure-Julia WasmGC & Therapy.jl Authenticity | >= 9.0 | 3.0 | 9.4 | 9.4 | **9.4** | **PASS** |
+
+### Round 7 Key Wins Closing the Final Gate
+- Removed duplicate one-shot VFX spawn block in `SnapWebGPU.jl` (eliminating twin overlapping brass casings and double-dense blood mist per shot) and scaled spent casings to true-to-life 5.56mm proportions (`0.0014 x 0.0070` half-extents).
+- Removed opaque 62cm square unit-cube contact-shadow slabs under standing operators in `SnapScene.jl`, letting real directional PCF shadows ground boots organically.
+- Upgraded 3rd-person remote muzzle flashes from unit cubes to Mode 1 HDR starburst wisps, sharpened 1st-person starburst petals, tightened/darkened scattered arterial blood mist, and boosted close-to-mid foreground desert sand micro-grit in `world_pbr.wgsl`.
+- Preserved Stopping Power headshot parity in `Multiplayer.jl` (`M4A1` 60.0, `UMP-45` 80.0), added per-weapon range caps (`melee <= 4.5m`, `frag <= 65m`), added dead-bitmask guard in `SnapRadar.jl`, added non-host lobby dim + `[data-pr-step]` guard, flush-aligned Choose Class custom tabs, added dark feathered backing to `.dom-cap-bar`, and captured live TAB scoreboard (`19_scoreboard.png`).

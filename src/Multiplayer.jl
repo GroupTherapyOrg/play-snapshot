@@ -1086,16 +1086,27 @@ function mp_handle_pose!(conn::Therapy.WSConnection, data::AbstractVector{UInt8}
 end
 
 @inline function _mp_max_weapon_dmg(weap::UInt8)::Float32
-    if weap == 0x00 || weap == 0x02
-        return 56.0f0   # M4A1 Carbine / UMP-45 max headshot damage (with Stopping Power)
+    if weap == 0x00
+        return 60.0f0   # M4A1 Carbine max headshot damage (30 * 1.4 * 1.4 = 58.8 with Stopping Power)
+    elseif weap == 0x02
+        return 80.0f0   # UMP-45 max headshot damage (40 * 1.4 * 1.4 = 78.4 with Stopping Power)
     elseif weap == 0x01 || weap == 0x04
         return 150.0f0  # Bolt-Action Sniper / Tactical Knife melee
     elseif weap == 0x03
-        return 100.0f0  # Desert Eagle .50 AE max headshot damage
+        return 100.0f0  # Desert Eagle .50 AE max headshot damage (50 * 1.4 * 1.4 = 98.0)
     elseif weap >= 0x05 && weap <= 0x08
         return 200.0f0  # Frag / Airstrike / Harrier / Fall
     end
     return 60.0f0
+end
+
+@inline function _mp_max_weapon_range_m(weap::UInt8)::Float32
+    if weap == 0x04
+        return 4.5f0    # Tactical Knife melee (includes Commando lunge + network latency margin)
+    elseif weap == 0x05
+        return 65.0f0   # Frag grenade throw + blast radius
+    end
+    return MP_MAX_HIT_RANGE_M
 end
 
 function mp_handle_hit_claim!(conn::Therapy.WSConnection, data::AbstractVector{UInt8})
@@ -1133,12 +1144,13 @@ function mp_handle_hit_claim!(conn::Therapy.WSConnection, data::AbstractVector{U
         # Validate hostility (no friendly fire in TDM/Domination)
         _mp_is_hostile(room.mode_id, shooter.team, target.team) || return nothing
 
-        # Validate 3D Euclidean range between stored shooter and target poses (<= 180m)
+        # Validate 3D Euclidean range between stored shooter and target poses (per-weapon cap)
         dx = shooter.x - target.x
         dy = shooter.y - target.y
         dz = shooter.z - target.z
         dist2 = dx * dx + dy * dy + dz * dz
-        if !isfinite(dist2) || dist2 > MP_MAX_HIT_RANGE_M * MP_MAX_HIT_RANGE_M
+        max_rng = _mp_max_weapon_range_m(pkt.weap)
+        if !isfinite(dist2) || dist2 > max_rng * max_rng
             return nothing
         end
 

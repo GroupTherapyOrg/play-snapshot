@@ -130,7 +130,8 @@ function snap_compute_radar!(rs::SnapRenderState, st::SnapSimState)::Nothing
     while r <= MAX_REMOTES
         @inbounds r_act = st.rem_active[r]
         @inbounds r_hp  = st.rem_hp[r]
-        if r_act == Int32(1) && r_hp > 0.0 && blip_cnt < SNAP_MAX_RADAR_BLIPS
+        @inbounds r_flg = st.rem_flags[r]
+        if r_act == Int32(1) && r_hp > 0.0 && (r_flg & Int32(16)) == Int32(0) && blip_cnt < SNAP_MAX_RADAR_BLIPS
             @inbounds begin
                 rx_p = st.rem_x[r]; ry_p = st.rem_y[r]; rz_p = st.rem_z[r]
                 rteam = st.rem_team[r]

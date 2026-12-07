@@ -316,32 +316,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                         ui.in_req_weapon, ui.in_req_streak, ui.in_btn_extra,
                     )
 
-                    if st.ev_shot > Int32(0)
-                        Main.snap_spawn_casing!(rs, Float32(st.px), Float32(st.py + st.eye_h), Float32(st.pz), Float32(st.yaw), Float32(st.pitch), st.weapon)
-                        if st.ev_shot == Int32(2)
-                            rs.sniper_bolt_t = 0.55f0
-                        end
-                        ti = Int32(1)
-                        while ti <= Main.SNAP_MAX_TRACERS
-                            @inbounds if st.tr_kind[ti] == Int32(1) && st.tr_ttl[ti] > 0.06
-                                @inbounds Main.snap_spawn_impact!(rs, Float32(st.tr_x1[ti]), Float32(st.tr_y1[ti]), Float32(st.tr_z1[ti]), st.ev_hit > Int32(0) ? Int32(1) : Int32(0))
-                                break
-                            end
-                            ti += Int32(1)
-                        end
-                    end
-                    if st.ev_strike_impact > Int32(0)
-                        Main.snap_spawn_explosion!(rs, Float32(st.strike_x), 0.35f0, Float32(st.strike_z), Int32(0))
-                    end
-                    if st.ev_frag_boom > Int32(0)
-                        Main.snap_spawn_explosion!(rs, Float32(st.frag_boom_x), Float32(st.frag_boom_y), Float32(st.frag_boom_z), Int32(0))
-                    end
-                    if st.ev_stun_boom > Int32(0)
-                        Main.snap_spawn_explosion!(rs, Float32(st.stun_boom_x), Float32(st.stun_boom_y), Float32(st.stun_boom_z), Int32(1))
-                    end
-                    if st.ev_harrier_shot > Int32(0)
-                        Main.snap_spawn_impact!(rs, Float32(st.harrier_tx), Float32(st.harrier_ty), Float32(st.harrier_tz), Int32(0))
-                    end
+                    # One-shot VFX spawns (casings, impacts, explosions, harrier hits) are handled once inside snap_build_render_frame!
                 else
                     st.ev_shot = Int32(0); st.ev_hit = Int32(0); st.ev_kill = Int32(0); st.ev_reload = Int32(0)
                     st.ev_hurt = Int32(0); st.ev_streak = Int32(0); st.ev_kill_bot = Int32(-1)
@@ -1070,6 +1045,7 @@ function _snap_runtime_js()::String
       const cap = Math.min(8, Math.max(roster.length, roster.length + botLim));
       (COPY.roster || []).forEach((r, idx) => roster.length < cap && (idx > 0 || !roster.length) && roster.push(idx === 0 ? { ...r, name: mpSelfName } : r));
       setTxt(dom.rosterCount, `${roster.length} PLAYERS (8 MAX)`);
+      tog(q('[data-screen="LOBBY"]'), 'is-non-host', mpPlayers.length > 1 && !mpIsHost);
       dom.rosterRows.forEach((row, i) => {
         const e = roster[i];
         [['is-hidden-row', !e], ['is-selected', i === selR], ['is-self', e?.self]].forEach(([c, on]) => tog(row, c, on));
@@ -1265,6 +1241,7 @@ function _snap_runtime_js()::String
           const idx = COPY.optKeys.indexOf(ds.optTarget || ds.opt);
           if (idx >= 0) { act(11, idx); act(ds.optStep === 'prev' ? 10 : 9, idx); }
         } else if (ds.prStep) {
+          if (mpPlayers.length > 1 && !mpIsHost) return;
           const pk = COPY.privKeys?.[ds.prKey] || 0;
           if (pk > 0) {
             act(35, ds.prStep === 'next' ? pk : -pk);

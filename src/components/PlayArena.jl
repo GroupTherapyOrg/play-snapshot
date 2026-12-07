@@ -437,7 +437,7 @@ end
     Div(
         :class => cls_stage,
         Symbol("data-snap-arena") => "1",
-        Symbol("data-snap-build") => "r6-pure-julia-reactive",
+        Symbol("data-snap-build") => "r7-pure-julia-reactive",
         Symbol("data-snap-copy") => _SNAP_COPY_JSON,
 
         # Full-viewport WebGPU 4x MSAA HDR 3D Arena Canvas

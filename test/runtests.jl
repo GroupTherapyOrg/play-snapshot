@@ -469,7 +469,7 @@ end
         # 25th hit in the same 1.0s window must be blocked
         @test mp_handle_binary!(c1, encode_hit_claim_packet(1, 2, 0, 1.0f0, 0)) === nothing
 
-        # 5. Per-weapon max damage clamp: forged 200.0f0 M4A1 hit claim clamped to 56.0f0 (100 -> 44 HP, not killed)
+        # 5. Per-weapon max damage clamp: forged 200.0f0 M4A1 hit claim clamped to 60.0f0 (100 -> 40 HP, not killed)
         # Reset shooter burst window and respawn target c3 at full 100 HP within range
         MP_ROOMS["SANITY"].players["s-1"].last_hit_ts = 0.0
         MP_ROOMS["SANITY"].players["s-1"].hit_burst_count = Int32(0)
@@ -478,11 +478,26 @@ end
         ev_forged = mp_handle_binary!(c1, encode_hit_claim_packet(1, 3, 0, 200.0f0, 0))
         @test ev_forged !== nothing
         dec_forged = decode_hit_event_packet(ev_forged)
-        @test isapprox(dec_forged.dmg, 56.0f0; atol=0.01f0)
-        @test dec_forged.new_hp == UInt8(44)
+        @test isapprox(dec_forged.dmg, 60.0f0; atol=0.01f0)
+        @test dec_forged.new_hp == UInt8(40)
         @test (dec_forged.flags & MP_HIT_KILLED) == 0x00
         @test MP_ROOMS["SANITY"].players["s-3"].alive == true
-        @test isapprox(MP_ROOMS["SANITY"].players["s-3"].hp, 44.0f0; atol=0.01f0)
+        @test isapprox(MP_ROOMS["SANITY"].players["s-3"].hp, 40.0f0; atol=0.01f0)
+
+        # 6. Legitimate UMP-45 Stopping Power headshot (78.4) passes unclamped; forged 200.0 UMP-45 clamps to 80.0
+        mp_handle_binary!(c4, encode_pose_packet(4, 0, 0, 6.0f0, 0.0f0, 3.0f0, 0.0f0, 0.0f0, 100.0f0, 0, 1))
+        ev_ump = mp_handle_binary!(c1, encode_hit_claim_packet(1, 4, 1, 78.4f0, 2))
+        @test ev_ump !== nothing
+        @test isapprox(decode_hit_event_packet(ev_ump).dmg, 78.4f0; atol=0.05f0)
+        mp_handle_binary!(c4, encode_pose_packet(4, 0, 0, 6.0f0, 0.0f0, 3.0f0, 0.0f0, 0.0f0, 100.0f0, 0, 1))
+        ev_ump_forged = mp_handle_binary!(c1, encode_hit_claim_packet(1, 4, 1, 200.0f0, 2))
+        @test ev_ump_forged !== nothing
+        @test isapprox(decode_hit_event_packet(ev_ump_forged).dmg, 80.0f0; atol=0.05f0)
+
+        # 7. Forged cross-map melee (weapon 4 at 25m > 4.5m cap) is rejected
+        mp_handle_binary!(c4, encode_pose_packet(4, 0, 0, 25.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, 100.0f0, 0, 1))
+        @test mp_handle_binary!(c1, encode_hit_claim_packet(1, 4, 0, 150.0f0, 4)) === nothing
+        @test MP_ROOMS["SANITY"].players["s-4"].hp == 100.0f0
     finally
         _mp_drop_mock_conn(c1)
         _mp_drop_mock_conn(c2)

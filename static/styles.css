@@ -565,6 +565,9 @@ body:not(.has-gamepad) .xbox-b { display: none; }
 }
 .cac-slot-tabs.is-muted { opacity: 0.62; transition: opacity 0.14s; }
 .cac-slot-tabs.is-muted:hover { opacity: 1; }
+.mw2-choose-right .cac-slot-tabs { margin-left: 0; }
+[data-screen="LOBBY"].is-non-host [data-act="lobby-start"],
+[data-screen="LOBBY"].is-non-host .pr-step { opacity: 0.42; pointer-events: none; }
 .mw2-left-col .cac-slot-tabs {
   justify-content: flex-end;
   width: 100%;
@@ -1357,7 +1360,10 @@ body.is-paused .snap-hud,
 }
 .dom-cap-bar {
   position: fixed; left: 50%; top: 34%; transform: translate(-50%, -50%);
-  width: 180px; display: flex; flex-direction: column; align-items: center; gap: 5px;
+  width: 210px; padding: 6px 18px 8px;
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  background: linear-gradient(90deg, transparent, rgba(14, 12, 10, 0.78) 18%, rgba(14, 12, 10, 0.78) 82%, transparent);
+  border-radius: 2px;
   opacity: 0; pointer-events: none; transition: opacity 0.14s;
 }
 .dom-cap-bar.is-active { opacity: 1; }

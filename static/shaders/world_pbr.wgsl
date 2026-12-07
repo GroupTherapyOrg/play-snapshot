@@ -404,9 +404,9 @@ fn sampleSandStochasticPBR(
 
     // Crisp foreground micro-grit & pebble normal/albedo perturbation (auto-skipped on distant dunes via derivatives)
     let pxFoot = max(length(dp_dx.xz), length(dp_dy.xz));
-    let gritFade = 1.0 - smoothstep(0.005, 0.06, pxFoot);
+    let gritFade = 1.0 - smoothstep(0.005, 0.095, pxFoot);
     if (gritFade > 0.01) {
-      let fineFade = 1.0 - smoothstep(0.004, 0.024, pxFoot);
+      let fineFade = 1.0 - smoothstep(0.004, 0.036, pxFoot);
       let gP  = p.xz * 1.9;
       let g0  = vnoise2(gP) * 0.58 + vnoise2(gP * 2.45 + vec2<f32>(5.3, 2.1)) * 0.42;
       let gx  = vnoise2(gP + vec2<f32>(0.16, 0.0)) * 0.58 + vnoise2((gP + vec2<f32>(0.16, 0.0)) * 2.45 + vec2<f32>(5.3, 2.1)) * 0.42;
@@ -423,12 +423,12 @@ fn sampleSandStochasticPBR(
       let m2x = vnoise2(mP2 + vec2<f32>(0.22, 0.0));
       let m2z = vnoise2(mP2 + vec2<f32>(0.0, 0.22));
 
-      let microNrm = vec2<f32>(m10 - m1x, m10 - m1z) * (0.48 * gritFade)
-                   + vec2<f32>(m20 - m2x, m20 - m2z) * (0.34 * fineFade);
-      tY += vec2<f32>(g0 - gx, g0 - gz) * (0.38 * gritFade) + microNrm;
+      let microNrm = vec2<f32>(m10 - m1x, m10 - m1z) * (0.56 * gritFade)
+                   + vec2<f32>(m20 - m2x, m20 - m2z) * (0.42 * fineFade);
+      tY += vec2<f32>(g0 - gx, g0 - gz) * (0.40 * gritFade) + microNrm;
 
-      // Subtle 4-6% tactile grain/pebble albedo speckle in close foreground
-      let grainSpeckle = ((m10 - 0.5) * 0.065 + (m20 - 0.5) * 0.055 * fineFade) * gritFade;
+      // Tactile 8-10% desert pebble/grit albedo speckle in close-to-mid foreground
+      let grainSpeckle = ((m10 - 0.5) * 0.095 + (m20 - 0.5) * 0.075 * fineFade) * gritFade;
       aY = vec4<f32>(aY.rgb * (1.0 + (g0 - 0.5) * 0.11 * gritFade + grainSpeckle), aY.a);
     }
 
@@ -941,12 +941,12 @@ fn fs_wisp(inp : WispOut) -> @location(0) vec4<f32> {
     let fxInt = clamp(inp.alpha - 2.0, 0.0, 1.0);
     let r = sqrt(r2);
     let ang = atan2(inp.uv.y, inp.uv.x) + fract(u.camPos.w * 19.3) * 6.28318;
-    let ray6 = pow(abs(cos(ang * 3.0)), 5.0);
-    let ray4 = pow(abs(cos(ang * 2.0 + 0.85)), 4.0);
-    let petals = mix(0.24, 1.0, max(ray6, ray4 * 0.72));
-    let core = exp(-r2 * 16.0);
-    let flame = pow(max(1.0 - r / (0.36 + 0.62 * petals), 0.0), 1.9);
-    let halo = pow(1.0 - r2, 3.2) * 0.42;
+    let ray6 = pow(abs(cos(ang * 3.0)), 6.5);
+    let ray4 = pow(abs(cos(ang * 2.0 + 0.85)), 5.0);
+    let petals = mix(0.18, 1.0, max(ray6, ray4 * 0.72));
+    let core = exp(-r2 * 22.0);
+    let flame = pow(max(1.0 - r / (0.28 + 0.68 * petals), 0.0), 2.1);
+    let halo = pow(1.0 - r2, 4.2) * 0.26;
     let baseCol = pow(max(inp.color, vec3<f32>(0.02)), vec3<f32>(2.0));
     let colLin = mix(baseCol * 2.4, vec3<f32>(4.0, 3.5, 2.4), clamp(core * 1.2, 0.0, 1.0));
     let finalAlpha = clamp((core * 0.95 + flame * 0.82 + halo) * fxInt, 0.0, 0.94);

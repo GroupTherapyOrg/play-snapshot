@@ -1024,7 +1024,7 @@ end
     mode2_crimson = 0
     for wi in 1:Int(rs.wisp_count)
         wo = (wi - 1) * 8 + 1
-        if rs.wisp_buf[wo + 4] < 0.0f0 && isapprox(rs.wisp_buf[wo + 5], 0.52f0; atol=0.02f0) && rs.wisp_buf[wo + 6] < 0.08f0
+        if rs.wisp_buf[wo + 4] < 0.0f0 && isapprox(rs.wisp_buf[wo + 5], 0.26f0; atol=0.02f0) && rs.wisp_buf[wo + 6] < 0.05f0
             mode2_crimson += 1
         end
     end
@@ -1049,8 +1049,8 @@ end
     snap_spawn_casing!(rs, 0.0f0, 1.5f0, 0.0f0, 0.0f0, 0.0f0, WEAP_CARBINE)
     ci = findfirst(i -> rs.p_active[i] == Int32(1) && rs.p_kind[i] == PARTICLE_CASING, 1:Int(SNAP_MAX_PARTICLES))
     @test ci !== nothing
-    @test isapprox(rs.p_sx[ci], 0.006f0; atol=1.0f-4) && isapprox(rs.p_sy[ci], 0.006f0; atol=1.0f-4) && isapprox(rs.p_sz[ci], 0.024f0; atol=1.0f-4)
-    @test isapprox(rs.p_r[ci], 0.76f0; atol=0.01f0) && isapprox(rs.p_g[ci], 0.62f0; atol=0.01f0) && isapprox(rs.p_b[ci], 0.28f0; atol=0.01f0)
+    @test isapprox(rs.p_sx[ci], 0.0014f0; atol=1.0f-4) && isapprox(rs.p_sy[ci], 0.0014f0; atol=1.0f-4) && isapprox(rs.p_sz[ci], 0.0070f0; atol=1.0f-4)
+    @test isapprox(rs.p_r[ci], 0.62f0; atol=0.01f0) && isapprox(rs.p_g[ci], 0.48f0; atol=0.01f0) && isapprox(rs.p_b[ci], 0.20f0; atol=0.01f0)
 
     # 4. Grounded matte tactical operator IFF patch albedo
     _emit_operator!(rs, Int32(20), Int32(1), 0.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, Int32(1), Int32(1), Int32(0))
@@ -1075,9 +1075,79 @@ end
     snap_build_render_frame!(rs, st, 0.016, 2.52, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
     @test isapprox(rs.rem_anim_phase[3], 2.6f0; atol=0.02f0)
 
-    # 6. Zero allocations with all Round 6 combat FX active
+    # 6. Zero allocations with all Round 6/7 combat FX active
     st.muzzle_flash = 0.04
     @test (@allocated snap_build_render_frame!(rs, st, 0.016, 2.54, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))) == 0
+end
+
+@testset "Round 7 Polish: Slim Casings, Zero Pedestal Cubes, Remote Starburst, 8-Row SB & Radar Dead Guard" begin
+    st = create_empty_snap_state()
+    snap_init_map!(st, MAP_OILYARD, MODE_TDM)
+    snap_start_match!(st, WEAP_CARBINE)
+    rs = create_snap_render_state()
+    ui = create_snap_ui_state()
+
+    # 1. Slim brass shell casings (unit cube spans [-1,+1], so half-extents <= 0.0035 x 0.016)
+    for w in (WEAP_CARBINE, WEAP_SNIPER, WEAP_SMG, WEAP_DEAGLE)
+        snap_spawn_casing!(rs, 0.0f0, 1.6f0, 0.0f0, 0.0f0, 0.0f0, w)
+    end
+    casing_checked = 0
+    for i in 1:Int(SNAP_MAX_PARTICLES)
+        if rs.p_active[i] == Int32(1) && rs.p_kind[i] == PARTICLE_CASING
+            @test rs.p_sx[i] <= 0.0035f0
+            @test rs.p_sz[i] <= 0.016f0
+            casing_checked += 1
+        end
+    end
+    @test casing_checked == 4
+
+    # 2. Zero opaque 62cm square unit-cube contact shadow slabs under standing bots & remotes
+    st.bot_alive[1] = Int32(1)
+    st.bot_x[1] = 2.0; st.bot_y[1] = 0.0; st.bot_z[1] = -4.0
+    snap_set_remote_player!(st, Int32(2), Int32(1), -2.0, 0.0, -5.0, 0.0, 0.0, 100.0, Int32(2), WEAP_CARBINE, Int32(0), Int32(0), Int32(0))
+    st.rem_fire_t[2] = 0.05
+    snap_build_render_frame!(rs, st, 0.016, 3.0, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    found_pedestal = false
+    for idx in 0:(Int(rs.inst_count) - 1)
+        base = idx * 12
+        sx = rs.inst_buf[base + 5]
+        sy = rs.inst_buf[base + 6]
+        sz = rs.inst_buf[base + 7]
+        if isapprox(sx, 0.31f0; atol=0.01f0) && isapprox(sy, 0.008f0; atol=0.002f0) && isapprox(sz, 0.31f0; atol=0.01f0)
+            found_pedestal = true
+        end
+    end
+    @test !found_pedestal
+
+    # 3. 3rd-person firing remote emits a Mode 1 starburst wisp (alpha > 1.5), not a unit cube
+    st.muzzle_flash = 0.0
+    snap_build_render_frame!(rs, st, 0.016, 3.02, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    rem_starbursts = 0
+    for wi in 0:(Int(rs.wisp_count) - 1)
+        if rs.wisp_buf[wi * 8 + 5] > 1.5f0
+            rem_starbursts += 1
+        end
+    end
+    @test rem_starbursts == 1
+
+    # 4. SnapRadar dead-bitmask guard: remote with stale hp > 0 but dead flag (bit 16) produces 0 radar blips
+    st.uav_timer = 20.0
+    for b in 1:length(st.bot_alive)
+        st.bot_alive[b] = Int32(0)
+    end
+    st.rem_flags[2] = Int32(16)
+    st.rem_hp[2] = 50.0
+    st.rem_fire_t[2] = 0.05
+    snap_compute_radar!(rs, st)
+    @test rs.radar_blip_count == Int32(0)
+
+    # 5. Explicit 8-player scoreboard test: all 8 rows populated (local + 7 remotes)
+    for slot in 2:8
+        snap_set_remote_player!(st, Int32(slot), Int32(1), Float64(slot), 0.0, -3.0, 0.0, 0.0, 100.0, Int32(2), WEAP_CARBINE, Int32(0), Int32(slot), Int32(1))
+    end
+    snap_ui_sort_scoreboard!(ui, st)
+    @test ui.sb_order[8] >= Int32(0)
+    @test count(>=(Int32(0)), ui.sb_order) == 8
 end
 
 @testset "SnapEngine Zero Em-Dash Audit" begin
