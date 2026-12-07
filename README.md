@@ -2,83 +2,83 @@
 
 ![play.snapshot.show title screen over Oil Yard](docs/screenshots/title_oilyard.jpg)
 
-A browser first-person shooter written in Julia, compiled ahead of time to WebAssembly with garbage collection (WasmGC), and rendered on the browser graphics card through WebGPU. Built with [Therapy.jl](https://github.com/GroupTherapyOrg/Therapy.jl) and [WasmTarget.jl](https://github.com/GroupTherapyOrg/WasmTarget.jl).
+A browser first-person shooter written in Julia and compiled ahead of time to run directly in the browser, built with [Therapy.jl](https://github.com/GroupTherapyOrg/Therapy.jl) and [WasmTarget.jl](https://github.com/GroupTherapyOrg/WasmTarget.jl).
 
 ## Overview
 
-`play.snapshot.show` is an arcade arena shooter modeled after classic 2009 console shooters, running directly in a browser tab with no installer and no third-party game engine. Movement physics, four weapons, three arenas, waypoint bots, killstreaks, custom loadouts, camera math, instanced scene packing, radar projection, keybind routing, and procedural audio command planning are written in Julia and compiled into a single WebAssembly module (`playarena.wasm`, 563 KB raw and 92 KB compressed with gzip). A Julia WebSocket server handles room codes, 20 Hz binary state snapshots, and server-side hit validation for live multiplayer matches.
+`play.snapshot.show` is an arcade arena shooter inspired by classic 2009 console shooters, running directly in a browser tab with no installer and no third-party game engine. Movement, weapons, three maps, computer-controlled bots, killstreaks, custom loadouts, 3D camera math, sound planning, and multiplayer rooms are all written in Julia. The browser piece compiles into one WebAssembly file (`playarena.wasm`, 563 KB raw and 92 KB compressed) and draws the 3D world using the browser's graphics interface (WebGPU).
 
-## Why Build a Browser Shooter in Julia
+## Why Build a Game in Julia
 
-Synthetic table benchmarks and counter widgets only test a small corner of a compiler. In [Therapy.jl](https://github.com/GroupTherapyOrg/Therapy.jl) and [WasmTarget.jl](https://github.com/GroupTherapyOrg/WasmTarget.jl), we wanted a real workload that exercises flat numeric loops, shared linear memory, struct layouts, fine-grained reactive DOM updates, and binary WebSocket traffic under a strict 120-frame-per-second budget.
+Small table benchmarks and click counters only test a narrow part of [WasmTarget.jl](https://github.com/GroupTherapyOrg/WasmTarget.jl) and [Therapy.jl](https://github.com/GroupTherapyOrg/Therapy.jl). We wanted a real project that pushes every part of the stack at the same time.
 
-A fast arcade shooter puts every piece of that stack under pressure at once. Raycast hit detection, swept sliding collision across stairs and ramps, articulated character transforms, and a 45-signal heads-up display (HUD) expose compiler edge cases immediately. Every compiler fix and framework improvement discovered while building this game landed directly back in `WasmTarget.jl` and `Therapy.jl` (tracked in [`docs/WT_IMPROVEMENTS.md`](docs/WT_IMPROVEMENTS.md)).
+A fast 3D shooter stresses tight math loops, collision detection, character animation, live menus, and multiplayer networking all at once under a 120-frame-per-second target. Every compiler bug or slowdown found while building this game became a direct fix in `WasmTarget.jl` and `Therapy.jl`, tracked in [`docs/WT_IMPROVEMENTS.md`](docs/WT_IMPROVEMENTS.md).
 
-## Visual Showcase
+## Screenshots
 
-Every screenshot below comes directly from headless Chrome running the live WebGPU renderer (`4x` multisample anti-aliasing, high-dynamic-range tone mapping with bloom, directional sun shadows, and physically based material arrays) with no edits after capture.
+Every image below is an unedited screenshot taken straight from Chrome running the live browser renderer.
 
-| Aim Down Sights & Muzzle Flash (`M4A1`) | Oil Yard Combat & `[H]` Controls Overlay |
+| Aiming Down Sights (`M4A1`) | Oil Yard & Controls Overlay |
 | :---: | :---: |
-| ![M4A1 red-dot ADS with muzzle flash and controls](docs/screenshots/ads_fire_controls.jpg) | ![Oil Yard hip-fire HUD with minimap and controls](docs/screenshots/oilyard_controls_hud.jpg) |
-| Right-click (hold) or `F` (toggle) snaps into red-dot sights with high-dynamic-range muzzle flash, ejected brass casings, and recoil recovery. | Classic compact desert oil yard with central tower verticality, rotating Julia-projected minimap, and a toggleable `[H]` controls card. |
+| ![Aiming through the M4A1 red-dot sight on Oil Yard](docs/screenshots/ads_fire_controls.jpg) | ![Oil Yard combat view with radar and controls card](docs/screenshots/oilyard_controls_hud.jpg) |
+| Aiming through the red-dot sight on Oil Yard while firing, with the controls overlay open on the left. | Standing at the edge of the desert oil yard looking toward the central tower, with the live radar in the top left. |
 
-| Live Two-Client WebSocket Multiplayer | Sniper Scope (`Interceptor .408`) |
+| Live Multiplayer | Sniper Scope (`Interceptor .408`) |
 | :---: | :---: |
-| ![Live two-client multiplayer killfeed and hitmarker](docs/screenshots/mp_first_blood.jpg) | ![Interceptor .408 4x Mil-Dot sniper scope](docs/screenshots/sniper_scope_steady.jpg) |
-| Server-authoritative Julia rooms broadcast 20 Hz binary snapshots, confirm hits with red kill hitmarkers, and drive the live killfeed and score popups. | 4x Mil-Dot optic with dynamic scope sway, `SHIFT` breath hold (`STEADY [SHIFT]`), and fast bolt-action quickscoping. |
+| ![Two browser players fighting in a live multiplayer room](docs/screenshots/mp_first_blood.jpg) | ![Looking through the sniper scope across Oil Yard](docs/screenshots/sniper_scope_steady.jpg) |
+| Two browser players connected to the same Julia room, showing a live hitmarker, score popup, and killfeed. | Looking down the sniper scope across Oil Yard while holding `SHIFT` to steady your aim. |
 
-| Concourse (Indoor Terminal) | Boneyard (Golden-Hour Hangar) |
+| Concourse | Boneyard |
 | :---: | :---: |
-| ![Concourse indoor airport terminal arena](docs/screenshots/concourse_terminal.jpg) | ![Boneyard fuselage and hangar arena](docs/screenshots/boneyard_hangar.jpg) |
-| Indoor airport concourse with angled skylights, backlit departure boards, check-in counters, and multi-lane mezzanine sightlines. | Sunlit aircraft graveyard built around a gutted fuselage, jet turbines, industrial forklift, and rusted hangar flanks. |
+| ![Inside the Concourse airport terminal map](docs/screenshots/concourse_terminal.jpg) | ![Sunlit Boneyard aircraft scrapyard map](docs/screenshots/boneyard_hangar.jpg) |
+| Inside the airport terminal map, with skylight windows, departure boards, and check-in counters. | Sunlit aircraft scrapyard built around a broken plane fuselage, jet engines, a forklift, and an open hangar. |
 
-### Create a Class & Loadouts
+### Create a Class
 
 ![Create a Class loadout builder](docs/screenshots/create_a_class.jpg)
 
-Three editable class slots pair a primary weapon (`M4A1` carbine, `Interceptor .408` sniper, or `UMP-45` submachine gun), a `Desert Eagle .50` sidearm, lethal and tactical grenades, and three perk tiers (`Sleight of Hand`, `Stopping Power`, `Marathon`, and alternates) wired straight into the compiled simulation state.
+Three editable class slots pair a primary weapon (`M4A1`, `Interceptor .408`, or `UMP-45`), a `Desert Eagle .50` sidearm, grenades, and three perk slots.
 
-## How the Pieces Fit Together
+## How It Works
 
-**Pure-Julia simulation (`SnapMath` and `SnapSim`).** `packages/SnapMath/SnapMath.jl` (125 lines) handles 3D vector math, ray-box slab intersection, and swept bounding-box collision. `packages/SnapSim/` (6,448 lines) runs the fixed-timestep movement physics (walking, sprinting, crouching, going prone, mantling, and ladder climbing), weapon handling and ballistic hit registration, three full arenas (`Oil Yard`, `Concourse`, and `Boneyard`), tactical bots with waypoint patrol graphs and line-of-sight checks, killstreaks (3-kill UAV radar, 5-kill Predator precision strike, and 7-kill Overwatch chopper), and match rules for Free-For-All, Team Deathmatch, and Domination.
+**Game rules and physics (`SnapMath` and `SnapSim`).** All gameplay logic lives in Julia: walking, sprinting, crouching, going prone, jumping, climbing ladders, four weapons (`M4A1`, `Interceptor .408`, `UMP-45`, and `Desert Eagle .50`), three maps (`Oil Yard`, `Concourse`, and `Boneyard`), computer-controlled bots, killstreaks, and three match modes (Free-For-All, Team Deathmatch, and Domination).
 
-**Pure-Julia rendering math and binary wire layer (`SnapEngine`).** `packages/SnapEngine/` (5,024 lines) computes camera projection matrices, builds instanced world and articulated operator transforms, packs WebGPU uniform buffers straight into shared WebAssembly linear memory, projects minimap blips, plans procedural audio events, routes keybind actions, and encodes binary multiplayer packets. Because everything runs inside the same compiled WasmGC module, frame updates pass raw float buffers to the graphics card without per-frame JavaScript object allocations.
+**3D scene math and audio planning (`SnapEngine`).** Julia computes every camera angle, character pose, weapon position, minimap dot, key shortcut, and sound trigger. It writes those numbers straight into a shared memory buffer so the browser graphics card can draw each frame without extra copying.
 
-**Reactive HUD and menus (`Therapy.jl`).** `src/components/PlayArena.jl` (1,293 lines) defines the title screen, arena lobby, Create a Class editor, tactical HUD, scoreboard, killfeed, final killcam banner, and toggleable `[H]` controls overlay as a single `Therapy.jl` `@island`. Forty-five fine-grained signals update only the exact text nodes and CSS classes that change, keeping DOM work minimal during firefights.
+**Menus and HUD (`Therapy.jl`).** The title screen, lobby, loadout editor, scoreboard, killfeed, and `[H]` controls card live in `src/components/PlayArena.jl`. When your ammo, health, or score changes, `Therapy.jl` updates only that single piece of text on the page.
 
-**Server-authoritative multiplayer (`src/Multiplayer.jl`).** `src/Multiplayer.jl` (1,409 lines) runs WebSocket rooms directly inside the Julia server. Clients join by room code, stream compact binary input packets, and receive 20 Hz world snapshots with lag-compensated hit checks so remote duels stay consistent across browsers.
+**Multiplayer (`src/Multiplayer.jl`).** Players can host a private room, share a short room code, and play together in real time. The Julia server keeps every player in sync over WebSockets and checks hits on the server so matches stay fair.
 
-**Clean-room Blender 5.3 assets (`tools/blender/`).** Headless Blender scripts generate 12 custom `.snapmesh` 3D assets (weapons, articulated operator limbs, and arena geometry) along with 22 physically based (PBR) albedo and normal textures across 11 material layers. No copyrighted models, textures, maps, or audio files live in this repository.
+**3D models and textures (`tools/blender/`).** Every 3D weapon, character, prop, and surface texture is generated by headless Blender scripts in this repository. No copyrighted models, textures, maps, or audio files live here.
 
-**The browser hardware boundary (`SnapWebGPU`).** `packages/SnapWebGPU/SnapWebGPU.jl` (1,604 lines) registers a `Therapy.HostExtension` that bridges compiled linear memory to browser hardware APIs. The bridge compiles three WGSL shaders (`static/shaders/world_pbr.wgsl`, `static/shaders/post_bloom.wgsl`, and `static/shaders/mipmap.wgsl`), plays planned sound events through Web Audio oscillators and filtered noise buffers, polls Pointer Lock mouse deltas and standard Xbox or PlayStation controllers, and forwards binary WebSocket messages.
+**Browser graphics and audio bridge (`SnapWebGPU`).** A small bridge in `packages/SnapWebGPU/SnapWebGPU.jl` hands the shared memory buffers from Julia to the browser graphics card (WebGPU), plays synthesized sound effects through Web Audio, forwards keyboard, mouse, and controller inputs, and relays multiplayer messages.
 
 ## Controls
 
-Press **`H`** at any time during a match to toggle the in-game controls card. Standard Xbox and PlayStation controllers work automatically with stick deadzones, exponential look curves, and aim-assist slowdown.
+Press **`H`** at any time during a match to show or hide the in-game controls card. Standard Xbox and PlayStation controllers also work out of the box.
 
 | Action | Key / Mouse |
 | :--- | :--- |
-| Aim Down Sights (ADS) | `Right-Click` (hold) or `F` (toggle) |
+| Aim Down Sights | `Right-Click` (hold) or `F` (toggle) |
 | Fire Weapon | `Left-Click` |
 | Move | `W` `A` `S` `D` |
 | Sprint / Steady Sniper Scope | `SHIFT` |
-| Jump / Mantle | `SPACE` |
+| Jump / Climb Over Cover | `SPACE` |
 | Crouch / Prone | `C` / `CTRL` |
 | Melee / Reload | `V` / `R` |
 | Swap Weapon | `1` / `2` / `Q` |
 | Frag / Stun Grenade | `G` / `E` |
 | Call Killstreaks | `4` / `5` / `6` |
 | Scoreboard / Pause | `TAB` / `P` |
-| Toggle Controls Overlay | `H` |
+| Show / Hide Controls | `H` |
 
 ## Limitations
 
-**Browser requirements.** Rendering uses WebGPU and WasmGC, which work in current Chrome, Edge, and Safari releases with WebGPU support. Older browsers without WebGPU cannot run the 3D shader pipeline.
+**Browser support.** The 3D renderer requires a browser with WebGPU and modern WebAssembly support (current Chrome, Edge, and Safari). Older browsers without WebGPU cannot run the game.
 
-**JavaScript browser bridge.** WebAssembly modules inside a browser cannot yet call WebGPU, Web Audio, Pointer Lock, the Gamepad API, or WebSockets directly without a JavaScript layer. Roughly 1,600 lines of host glue remain in [`packages/SnapWebGPU/SnapWebGPU.jl`](packages/SnapWebGPU/SnapWebGPU.jl) to upload linear-memory instance buffers to the graphics card, play synthesized Web Audio sounds, poll mouse, keyboard, and controller inputs, and relay binary socket frames. Gameplay rules, physics, rendering math, and HUD state stay in compiled Julia rather than JavaScript.
+**JavaScript browser bridge.** Browsers do not yet let WebAssembly call graphics, audio, mouse lock, gamepads, or WebSockets directly. About 1,600 lines of JavaScript glue remain in [`packages/SnapWebGPU/SnapWebGPU.jl`](packages/SnapWebGPU/SnapWebGPU.jl) to talk to those browser interfaces while gameplay, physics, 3D math, and menu state stay in Julia.
 
-**Active testbed.** This repository is an open engineering testbed built to push `WasmTarget.jl` and `Therapy.jl` hard under real-time workloads. Expect map geometry, shader passes, and netcode to keep evolving alongside the compiler.
+**Work in progress.** This repository is an active testbed built to push `WasmTarget.jl` and `Therapy.jl` under real-time workloads, so maps, visuals, and multiplayer details will keep evolving.
 
 ## Repository Layout
 
@@ -86,27 +86,27 @@ Press **`H`** at any time during a match to toggle the in-game controls card. St
 play-snapshot/
 ├── app.jl                         # Therapy.jl server and static build entry point
 ├── packages/
-│   ├── SnapMath/SnapMath.jl       # Pure-Julia 3D math, raycasting, and swept collision
-│   ├── SnapSim/                   # Pure-Julia FPS physics, weapons, maps, bots, streaks
-│   ├── SnapEngine/                # Pure-Julia camera, matrices, audio planner, radar, netcode
-│   └── SnapWebGPU/SnapWebGPU.jl   # Browser WebGPU, Web Audio, input, and socket bridge
+│   ├── SnapMath/SnapMath.jl       # Pure-Julia 3D math and collision helpers
+│   ├── SnapSim/                   # Pure-Julia movement, weapons, maps, bots, and match rules
+│   ├── SnapEngine/                # Pure-Julia camera, poses, radar, audio planner, and networking
+│   └── SnapWebGPU/SnapWebGPU.jl   # Browser graphics, audio, input, and WebSocket bridge
 ├── src/
-│   ├── components/PlayArena.jl    # 45-signal Therapy.jl HUD, lobby, and Create a Class island
-│   ├── Multiplayer.jl             # Server-authoritative Julia WebSocket rooms (20 Hz binary)
-│   └── routes/index.jl            # Entry route
+│   ├── components/PlayArena.jl    # Menus, Create a Class, and live in-game HUD
+│   ├── Multiplayer.jl             # Julia multiplayer room server
+│   └── routes/index.jl            # Main page route
 ├── static/
-│   ├── shaders/                   # WGSL PBR world, bloom post-process, and mipmap shaders
-│   └── assets/                    # 12 Blender .snapmesh files and 22 PBR albedo/normal maps
-├── tools/blender/                 # Headless Blender 5.3 clean-room asset generation scripts
+│   ├── shaders/                   # Browser graphics shaders
+│   └── assets/                    # Generated 3D meshes and surface textures
+├── tools/blender/                 # Headless Blender scripts that generate all 3D assets
 ├── docs/
-│   ├── screenshots/               # Unedited Chrome WebGPU showcase screenshots
-│   └── WT_IMPROVEMENTS.md         # Compiler and framework co-design log
-└── test/                          # Native Julia unit tests and Node WasmGC FFI verification
+│   ├── screenshots/               # Unedited Chrome screenshots
+│   └── WT_IMPROVEMENTS.md         # Compiler and framework notes
+└── test/                          # Native Julia and compiled WebAssembly tests
 ```
 
 ## Quick Start
 
-Install dependencies, run the native and compiled WebAssembly test suite, and start the local server on port `8080`:
+Install dependencies, run the tests, and start the local server on port `8080`:
 
 ```bash
 julia --project=. -e 'using Pkg' -e 'Pkg.instantiate()'
