@@ -6,7 +6,7 @@ include(joinpath(ROOT_DIR, "packages", "SnapMath", "SnapMath.jl"))
 include(joinpath(ROOT_DIR, "packages", "SnapSim", "SnapSim.jl"))
 include(joinpath(ROOT_DIR, "packages", "SnapEngine", "SnapEngine.jl"))
 
-@testset "SnapMath Float32 In-Place Matrix Operations" begin
+@testset "SnapMat4 Float32 In-Place Matrix Operations" begin
     buf = zeros(Float32, 64)
 
     # 1. Identity at non-trivial 1-based offset
@@ -1151,7 +1151,7 @@ end
 end
 
 @testset "SnapEngine Zero Em-Dash Audit" begin
-    for fname in ("SnapEngine.jl", "SnapMath.jl", "SnapScene.jl", "SnapRadar.jl", "SnapUI.jl")
+    for fname in ("SnapEngine.jl", "SnapMat4.jl", "SnapScene.jl", "SnapRadar.jl", "SnapUI.jl")
         txt = read(joinpath(ROOT_DIR, "packages", "SnapEngine", fname), String)
         @test !occursin("\u2014", txt)
         @test !occursin("\u2013", txt)

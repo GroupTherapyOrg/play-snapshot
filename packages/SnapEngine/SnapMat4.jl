@@ -1,4 +1,4 @@
-# SnapMath.jl (SnapEngine) - Pure-Julia Float32 4x4 Column-Major Matrix Math
+# SnapMat4.jl (SnapEngine) - Pure-Julia Float32 4x4 Column-Major Matrix Math
 # Zero heap allocations, explicit 1-based Vector{Float32} offsets, WasmTarget-safe.
 
 @inline function snap_clamp32(x::Float32, lo::Float32, hi::Float32)::Float32

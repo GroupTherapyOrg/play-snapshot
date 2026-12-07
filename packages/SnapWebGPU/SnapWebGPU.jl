@@ -1592,7 +1592,7 @@ function register_snap_host_extension!()
             joinpath(@__DIR__, "..", "SnapMath", "SnapMath.jl"),
             joinpath(@__DIR__, "..", "SnapSim", "SnapSim.jl"),
             joinpath(@__DIR__, "..", "SnapEngine", "SnapEngine.jl"),
-            joinpath(@__DIR__, "..", "SnapEngine", "SnapMath.jl"),
+            joinpath(@__DIR__, "..", "SnapEngine", "SnapMat4.jl"),
             joinpath(@__DIR__, "..", "SnapEngine", "SnapScene.jl"),
             joinpath(@__DIR__, "..", "SnapEngine", "SnapRadar.jl"),
             joinpath(@__DIR__, "..", "SnapEngine", "SnapUI.jl"),
