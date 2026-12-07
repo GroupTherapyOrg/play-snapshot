@@ -4,11 +4,9 @@
 
 A browser first-person shooter written in Julia, compiled ahead of time to WebAssembly with garbage collection (WasmGC), and rendered on the browser graphics card through WebGPU. Built with [Therapy.jl](https://github.com/GroupTherapyOrg/Therapy.jl) and [WasmTarget.jl](https://github.com/GroupTherapyOrg/WasmTarget.jl).
 
-## The Short Version (and the Asterisk)
+## Overview
 
-**What this project is.** `play.snapshot.show` is an arcade arena shooter modeled after classic 2009 console shooters, running directly in a browser tab with no download installer and no third-party game engine. Movement physics, four weapons, three arenas, waypoint bots, killstreaks, custom loadouts, camera math, instanced scene packing, radar projection, keybind routing, and procedural audio command planning are written in Julia and compiled into a single WebAssembly module (`playarena.wasm`, 563 KB raw and 92 KB compressed with gzip). A Julia WebSocket server handles room codes, 20 Hz binary state snapshots, and server-side hit validation for live multiplayer matches.
-
-**The asterisk up front.** WebAssembly modules inside a browser cannot yet call WebGPU, Web Audio, Pointer Lock, the Gamepad API, or WebSockets directly without a JavaScript layer. A dedicated browser bridge in [`packages/SnapWebGPU/SnapWebGPU.jl`](packages/SnapWebGPU/SnapWebGPU.jl) still runs in JavaScript to upload linear-memory instance buffers to the graphics card, play synthesized Web Audio sounds, forward mouse, keyboard, and controller inputs, and relay binary socket frames. Gameplay rules, physics, rendering math, and HUD state stay in compiled Julia rather than JavaScript.
+`play.snapshot.show` is an arcade arena shooter modeled after classic 2009 console shooters, running directly in a browser tab with no installer and no third-party game engine. Movement physics, four weapons, three arenas, waypoint bots, killstreaks, custom loadouts, camera math, instanced scene packing, radar projection, keybind routing, and procedural audio command planning are written in Julia and compiled into a single WebAssembly module (`playarena.wasm`, 563 KB raw and 92 KB compressed with gzip). A Julia WebSocket server handles room codes, 20 Hz binary state snapshots, and server-side hit validation for live multiplayer matches.
 
 ## Why Build a Browser Shooter in Julia
 
@@ -74,11 +72,11 @@ Press **`H`** at any time during a match to toggle the in-game controls card. St
 | Scoreboard / Pause | `TAB` / `P` |
 | Toggle Controls Overlay | `H` |
 
-## Honest Limits
+## Limitations
 
 **Browser requirements.** Rendering uses WebGPU and WasmGC, which work in current Chrome, Edge, and Safari releases with WebGPU support. Older browsers without WebGPU cannot run the 3D shader pipeline.
 
-**JavaScript host bridge.** Roughly 1,600 lines of host glue remain inside `SnapWebGPU` to talk to WebGPU, Web Audio, Pointer Lock, Gamepad, and WebSockets. Until browsers expose direct WebAssembly bindings for those APIs, that thin hardware bridge stays in JavaScript.
+**JavaScript browser bridge.** WebAssembly modules inside a browser cannot yet call WebGPU, Web Audio, Pointer Lock, the Gamepad API, or WebSockets directly without a JavaScript layer. Roughly 1,600 lines of host glue remain in [`packages/SnapWebGPU/SnapWebGPU.jl`](packages/SnapWebGPU/SnapWebGPU.jl) to upload linear-memory instance buffers to the graphics card, play synthesized Web Audio sounds, poll mouse, keyboard, and controller inputs, and relay binary socket frames. Gameplay rules, physics, rendering math, and HUD state stay in compiled Julia rather than JavaScript.
 
 **Active testbed.** This repository is an open engineering testbed built to push `WasmTarget.jl` and `Therapy.jl` hard under real-time workloads. Expect map geometry, shader passes, and netcode to keep evolving alongside the compiler.
 
