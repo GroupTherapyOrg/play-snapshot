@@ -1186,4 +1186,71 @@ end
     end
 end
 
+
+@testset "Round 8: F-Key Toggle ADS, Sniper Breath Compatibility & H-Key Controls Overlay" begin
+    st = create_empty_snap_state()
+    snap_init_map!(st, MAP_OILYARD, MODE_FFA)
+    ui = create_snap_ui_state()
+    snap_ui_action!(ui, st, UI_ACT_LAUNCH_MATCH, WEAP_CARBINE)
+    @test ui.screen == UI_PLAYING
+    @test ui.paused == Int32(0)
+    @test ui.ads_toggled == Int32(0)
+    @test ui.controls_open == Int32(0)
+
+    # Tap F (KEY_MASK_ADS_TOGGLE) -> toggles ADS on cleanly
+    _, _, _, _, b1, _, _ = snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_ADS_TOGGLE, Int32(0), 0.0, 0.016)
+    @test ui.ads_toggled == Int32(1)
+    @test (b1 & IN_BTN_ADS) != Int32(0)
+
+    # Release F + hold LMB fire -> stays in ADS AND fires simultaneously (trackpad-friendly!)
+    _, _, _, _, b2, _, _ = snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_FIRE, Int32(0), 0.0, 0.016)
+    @test ui.ads_toggled == Int32(1)
+    @test (b2 & IN_BTN_ADS) != Int32(0)
+    @test (b2 & IN_BTN_FIRE) != Int32(0)
+
+    # Tap F again -> cleanly exits ADS toggle
+    _, _, _, _, b3, _, _ = snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_ADS_TOGGLE, Int32(0), 0.0, 0.016)
+    @test ui.ads_toggled == Int32(0)
+    @test (b3 & IN_BTN_ADS) == Int32(0)
+
+    # Re-engage F ADS, then sprint forward on Carbine -> auto-clears ADS toggle
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), Int32(0), Int32(0), 0.0, 0.016)
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_ADS_TOGGLE, Int32(0), 0.0, 0.016)
+    @test ui.ads_toggled == Int32(1)
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_FWD | KEY_MASK_SPRINT, Int32(0), 0.0, 0.016)
+    @test ui.ads_toggled == Int32(0)
+
+    # On Sniper Rifle, F ADS + Shift (Hold Breath) preserves ADS toggle!
+    snap_ui_action!(ui, st, UI_ACT_LAUNCH_SNIPER, Int32(0))
+    @test st.weapon == WEAP_SNIPER
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_ADS_TOGGLE, Int32(0), 0.0, 0.016)
+    @test ui.ads_toggled == Int32(1)
+    _, _, _, _, bs, _, _ = snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_SPRINT | KEY_MASK_FWD, Int32(0), 0.0, 0.016)
+    @test ui.ads_toggled == Int32(1)
+    @test (bs & IN_BTN_ADS) != Int32(0)
+
+    # Reload auto-clears ADS toggle
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_RELOAD, Int32(0), 0.0, 0.016)
+    @test ui.ads_toggled == Int32(0)
+
+    # H key (kid=10) toggles Controls overlay in live gameplay WITHOUT pausing
+    res_on = snap_ui_key_event!(ui, st, Int32(10), Int32(1), Int32(1))
+    @test (res_on & Int32(1)) != Int32(0)
+    @test ui.controls_open == Int32(1)
+    @test ui.paused == Int32(0)
+
+    # Pausing auto-hides Controls overlay
+    snap_ui_key_event!(ui, st, Int32(9), Int32(1), Int32(1))
+    @test ui.paused == Int32(1)
+    @test ui.controls_open == Int32(0)
+
+    # Unpausing and toggling H on then off works cleanly
+    snap_ui_action!(ui, st, UI_ACT_RESUME, Int32(0))
+    @test ui.paused == Int32(0)
+    snap_ui_key_event!(ui, st, Int32(10), Int32(1), Int32(1))
+    @test ui.controls_open == Int32(1)
+    snap_ui_key_event!(ui, st, Int32(10), Int32(1), Int32(1))
+    @test ui.controls_open == Int32(0)
+end
+
 println("ALL SnapEngine Pure-Julia tests, type-stability & WGSL audits PASSED!")

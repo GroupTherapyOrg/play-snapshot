@@ -57,6 +57,7 @@ const UI_ACT_SET_SCORE_LIMIT  = Int32(33)
 const UI_ACT_SET_PERF_OVERLAY = Int32(34)
 const UI_ACT_PRIVATE_STEP     = Int32(35)
 const UI_ACT_CAC_SLOT         = Int32(36)
+const UI_ACT_TOGGLE_CONTROLS  = Int32(37)
 
 const SNAP_UI_KF_SLOTS        = Int32(4)
 const SNAP_UI_KF_TTL          = 6.0f0
@@ -80,6 +81,7 @@ const KEY_MASK_WEAP4   = Int32(1 << 14)
 const KEY_MASK_STREAK1 = Int32(1 << 15)
 const KEY_MASK_STREAK2 = Int32(1 << 16)
 const KEY_MASK_STREAK3 = Int32(1 << 17)
+const KEY_MASK_ADS_TOGGLE = Int32(1 << 18)
 
 # Standard W3C Gamepad button bitmask for snap_ui_process_input! pad_btns
 const PAD_BTN_A         = Int32(1 << 0)
@@ -210,6 +212,12 @@ mutable struct SnapUIState
     kf_weap::Vector{Int32}
     kf_hs::Vector{Int32}
     kf_age::Vector{Float32}
+
+    # Round 8: ADS toggle (F key), toggleable in-game Controls overlay (H key), audio edge state & pending key edges
+    ads_toggled::Int32
+    controls_open::Int32
+    uav_was_active::Int32
+    pending_extra_mask::Int32
 end
 
 @inline function _clamp_i32(x::Int32, lo::Int32, hi::Int32)::Int32
@@ -326,6 +334,7 @@ function create_snap_ui_state()::SnapUIState
         # Round 3 Scoreboard K/D, 3 CaC slots & 4-slot persistent killfeed ring
         sb_k, sb_d, Int32(0), slot_w, slot_p1, slot_p2, slot_p3,
         Int32(0), kf_k, kf_v, kf_w, kf_h, kf_a,
+        Int32(0), Int32(0), Int32(0), Int32(0),
     )
     snap_ui_recompute_stats!(ui)
     return ui
@@ -516,6 +525,9 @@ function _launch_match_common!(ui::SnapUIState, st::SnapSimState)::Nothing
     ui.prev_key_mask = Int32(0)
     ui.prev_pad_btns = Int32(0)
     ui.prev_extra_mask = Int32(0)
+    ui.ads_toggled = Int32(0)
+    ui.controls_open = Int32(0)
+    ui.pending_extra_mask = Int32(0)
     snap_ui_clear_killfeed!(ui)
     return nothing
 end
@@ -528,6 +540,8 @@ function snap_ui_action!(ui::SnapUIState, st::SnapSimState, act_id::Int32, arg::
         if next_s != UI_PLAYING
             ui.paused = Int32(0)
             ui.scoreboard_open = Int32(0)
+            ui.controls_open = Int32(0)
+            ui.ads_toggled = Int32(0)
         end
         if next_s == UI_LOBBY
             ui.lobby_countdown = ui.is_private == Int32(1) ? -1.0f0 : 10.0f0
@@ -878,6 +892,21 @@ function snap_ui_action!(ui::SnapUIState, st::SnapSimState, act_id::Int32, arg::
         end
         snap_set_loadout!(st, ui.weapon, ui.perk1, ui.perk2, ui.perk3)
         snap_ui_recompute_stats!(ui)
+    elseif act_id == UI_ACT_TOGGLE_CONTROLS
+        if ui.screen == UI_PLAYING && ui.paused == Int32(0)
+            if arg < Int32(0)
+                ui.controls_open = ui.controls_open == Int32(0) ? Int32(1) : Int32(0)
+            else
+                ui.controls_open = arg != Int32(0) ? Int32(1) : Int32(0)
+            end
+        else
+            ui.controls_open = Int32(0)
+        end
+    end
+
+    if ui.screen != UI_PLAYING || ui.paused != Int32(0)
+        ui.controls_open = Int32(0)
+        ui.ads_toggled = Int32(0)
     end
 
     return ui.screen
@@ -1067,12 +1096,14 @@ function snap_ui_process_input!(
 )::Tuple{Float64, Float64, Float64, Float64, Int32, Int32, Int32}
     fdt = snap_clamp(dt, 0.001, 0.05)
 
+    eff_extra = extra_mask | ui.pending_extra_mask
+    ui.pending_extra_mask = Int32(0)
     key_edge = key_mask & (~ui.prev_key_mask)
     pad_edge = pad_btns & (~ui.prev_pad_btns)
-    ext_edge = extra_mask & (~ui.prev_extra_mask)
+    ext_edge = eff_extra & (~ui.prev_extra_mask)
     ui.prev_key_mask   = key_mask
     ui.prev_pad_btns   = pad_btns
-    ui.prev_extra_mask = extra_mask
+    ui.prev_extra_mask = eff_extra
 
     # Gamepad Start button toggles Pause in live match
     if (pad_edge & PAD_BTN_START) != Int32(0) && ui.screen == UI_PLAYING && st.mode == Int32(1)
@@ -1091,6 +1122,7 @@ function snap_ui_process_input!(
 
     live = (ui.screen == UI_PLAYING && ui.paused == Int32(0))
     if !live
+        ui.ads_toggled = Int32(0)
         ui.in_fwd = 0.0
         ui.in_right = 0.0
         ui.in_dyaw = 0.0
@@ -1113,12 +1145,24 @@ function snap_ui_process_input!(
     fwd   = snap_clamp(fwd, -1.0, 1.0)
     right = snap_clamp(right, -1.0, 1.0)
 
-    # Core action buttons
+    # Core action buttons + F-key ADS toggle (trackpad-friendly!)
     b_jump   = ((key_mask & KEY_MASK_JUMP) != Int32(0) || (pad_btns & PAD_BTN_A) != Int32(0)) ? Int32(1) : Int32(0)
     b_sprint = ((key_mask & KEY_MASK_SPRINT) != Int32(0) || (pad_btns & PAD_BTN_L3) != Int32(0)) ? Int32(1) : Int32(0)
     b_fire   = ((key_mask & KEY_MASK_FIRE) != Int32(0) || (pad_btns & PAD_BTN_RT) != Int32(0)) ? Int32(1) : Int32(0)
-    b_ads    = ((key_mask & KEY_MASK_ADS) != Int32(0) || (pad_btns & PAD_BTN_LT) != Int32(0)) ? Int32(1) : Int32(0)
     b_reload = ((key_mask & KEY_MASK_RELOAD) != Int32(0) || (pad_btns & PAD_BTN_X) != Int32(0)) ? Int32(1) : Int32(0)
+
+    if (key_edge & KEY_MASK_ADS_TOGGLE) != Int32(0)
+        ui.ads_toggled = ui.ads_toggled == Int32(0) ? Int32(1) : Int32(0)
+    end
+    hold_ads = ((key_mask & KEY_MASK_ADS) != Int32(0)) || ((pad_btns & PAD_BTN_LT) != Int32(0))
+    if hold_ads || st.respawn_timer > 0.0 || b_reload != Int32(0) || st.reload_timer > 0.0 ||
+       (b_sprint != Int32(0) && fwd > 0.35 && st.weapon != WEAP_SNIPER) ||
+       (key_edge & (KEY_MASK_WEAP1 | KEY_MASK_WEAP2)) != Int32(0) ||
+       wheel_delta != 0.0 || (ext_edge & (BTN_EXTRA_SWAP | BTN_EXTRA_MELEE)) != Int32(0) ||
+       st.weap_swap_timer > 0.0f0
+        ui.ads_toggled = Int32(0)
+    end
+    b_ads = (hold_ads || ui.ads_toggled == Int32(1)) ? Int32(1) : Int32(0)
 
     btn_mask = (b_jump != Int32(0) ? IN_BTN_JUMP : Int32(0)) |
                (b_sprint != Int32(0) ? IN_BTN_SPRINT : Int32(0)) |
@@ -1246,4 +1290,66 @@ function snap_ui_process_input!(
     ui.in_btn_extra  = out_extra
 
     return (fwd, right, dyaw, dpitch, btn_mask, cur_s, out_extra)
+end
+
+# Pure-Julia keyboard navigation & shortcut router (zero menu/screen key routing in JS!)
+# kid: 1=Enter, 2=Space, 3=Escape, 4=ArrowUp, 5=ArrowDown, 6=ArrowLeft, 7=ArrowRight,
+#      8=Tab, 9=KeyP, 10=KeyH, 11=KeyV, 12=KeyG, 13=KeyE, 14=KeyQ
+# Returns bitmask: bit0=preventDefault, bit1=select sfx, bit2=hover sfx
+function snap_ui_key_event!(
+    ui::SnapUIState,
+    st::SnapSimState,
+    kid::Int32,
+    down::Int32,
+    locked::Int32,
+)::Int32
+    if down == Int32(0)
+        if kid == Int32(8)
+            snap_ui_action!(ui, st, UI_ACT_SET_SCOREBOARD, Int32(0))
+            return Int32(1)
+        end
+        return Int32(0)
+    end
+
+    scr = ui.screen
+    if scr == UI_TITLE && (kid == Int32(1) || kid == Int32(2))
+        snap_ui_action!(ui, st, UI_ACT_SET_SCREEN, UI_MAIN)
+        return Int32(3)
+    end
+    if kid == Int32(3) && (scr == UI_CLASS || scr == UI_OPTIONS || scr == UI_CHOOSE_CLASS)
+        snap_ui_action!(ui, st, UI_ACT_BACK, Int32(0))
+        return Int32(3)
+    end
+    if scr == UI_OPTIONS && (kid == Int32(6) || kid == Int32(7))
+        snap_ui_action!(ui, st, kid == Int32(6) ? UI_ACT_OPT_PREV : UI_ACT_OPT_NEXT, ui.focused_opt)
+        return Int32(3)
+    end
+    if (scr != UI_PLAYING || ui.paused == Int32(1)) && scr != UI_TITLE && (kid == Int32(4) || kid == Int32(5) || kid == Int32(1))
+        arg = kid == Int32(1) ? Int32(0) : (kid == Int32(5) ? Int32(1) : Int32(-1))
+        snap_ui_action!(ui, st, UI_ACT_MENU_NAV, arg)
+        return kid == Int32(1) ? Int32(3) : Int32(5)
+    end
+    if kid == Int32(8)
+        snap_ui_action!(ui, st, UI_ACT_SET_SCOREBOARD, Int32(1))
+        return Int32(1)
+    end
+    if scr == UI_PLAYING && (kid == Int32(9) || (kid == Int32(3) && locked == Int32(0)))
+        snap_ui_action!(ui, st, UI_ACT_TOGGLE_PAUSE, Int32(0))
+        return Int32(1)
+    end
+    if scr == UI_PLAYING && ui.paused == Int32(0)
+        if kid == Int32(10)
+            snap_ui_action!(ui, st, UI_ACT_TOGGLE_CONTROLS, Int32(-1))
+            return Int32(3)
+        elseif kid == Int32(11)
+            ui.pending_extra_mask |= BTN_EXTRA_MELEE
+        elseif kid == Int32(12)
+            ui.pending_extra_mask |= BTN_EXTRA_FRAG
+        elseif kid == Int32(13)
+            ui.pending_extra_mask |= BTN_EXTRA_STUN
+        elseif kid == Int32(14)
+            ui.pending_extra_mask |= BTN_EXTRA_SWAP
+        end
+    end
+    return Int32(0)
 end

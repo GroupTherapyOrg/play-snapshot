@@ -8,33 +8,78 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
         return (Expr[], Expr[])
     end
 
-    sig_sync_stmts = if length(analysis.signals) >= 22
-        Expr[
-            :(_batch_start()),
-            :(_S0()(ui.screen)),
-            :(_S1()(ui.paused)),
-            :(_S2()(ui.weapon)),
-            :(_S3()(ui.perk1)),
-            :(_S4()(ui.perk2)),
-            :(_S5()(ui.perk3)),
-            :(_S6()(ui.map_id)),
-            :(_S7()(ui.mode_id)),
-            :(_S8()(ui.is_private)),
-            :(_S9()(ui.sensitivity)),
-            :(_S10()(ui.button_layout)),
-            :(_S11()(ui.look_inversion)),
-            :(_S12()(ui.vibration)),
-            :(_S13()(ui.volume)),
-            :(_S14()(ui.perf_overlay)),
-            :(_S15()(ui.focused_opt)),
-            :(_S16()(ui.selected_roster)),
-            :(_S17()(ui.hover_class)),
-            :(_S18()(ui.score_limit)),
-            :(_S19()(ui.bot_count)),
-            :(_S20()(ui.vote_skip_done)),
-            :(_S21()(ui.cac_slot)),
-            :(_batch_end()),
+    sig_sync_stmts = if length(analysis.signals) >= 23
+        pairs = [
+            (0,  :(ui.screen)),
+            (1,  :(ui.paused)),
+            (2,  :(ui.weapon)),
+            (3,  :(ui.perk1)),
+            (4,  :(ui.perk2)),
+            (5,  :(ui.perk3)),
+            (6,  :(ui.map_id)),
+            (7,  :(ui.mode_id)),
+            (8,  :(ui.is_private)),
+            (9,  :(ui.sensitivity)),
+            (10, :(ui.button_layout)),
+            (11, :(ui.look_inversion)),
+            (12, :(ui.vibration)),
+            (13, :(ui.volume)),
+            (14, :(ui.perf_overlay)),
+            (15, :(ui.focused_opt)),
+            (16, :(ui.selected_roster)),
+            (17, :(ui.hover_class)),
+            (18, :(ui.score_limit)),
+            (19, :(ui.bot_count)),
+            (20, :(ui.vote_skip_done)),
+            (21, :(ui.cac_slot)),
+            (22, :(ui.controls_open)),
         ]
+        out = Expr[:(_batch_start())]
+        for (idx, expr) in pairs
+            g = Symbol("_G$(idx)")
+            set = Symbol("_S$(idx)")
+            push!(out, :(let _v = $expr; if $g()() != _v; $set()(_v); end; end))
+        end
+        push!(out, :(_batch_end()))
+        out
+    else
+        Expr[]
+    end
+
+    hud_sig_sync_stmts = if length(analysis.signals) >= 45
+        pairs = [
+            (22, :(ui.controls_open)),
+            (23, :(ui.ads_toggled)),
+            (24, :(st.weapon)),
+            (25, :(st.stance)),
+            (26, :(ui.hud_status_code)),
+            (27, :(ui.hud_scope_on)),
+            (28, :(ui.hud_breath_on)),
+            (29, :(ui.scoreboard_open)),
+            (30, :(ui.hud_reload_prompt)),
+            (31, :(ui.hud_killcam_on)),
+            (32, :(ui.medal_timer > 0.01f0 ? ui.medal_id : Int32(0))),
+            (33, :(dom_flag)),
+            (34, :(st.frag_ammo)),
+            (35, :(st.stun_ammo)),
+            (36, :(my_disp)),
+            (37, :(en_disp)),
+            (38, :(res)),
+            (39, :(ui.hud_streak_uav)),
+            (40, :(ui.hud_streak_strike)),
+            (41, :(ui.hud_streak_harrier)),
+            (42, :(st.hit_timer > 0.001 ? (st.hit_kind >= Int32(3) ? Int32(2) : Int32(1)) : Int32(0))),
+            (43, :(st.streak)),
+            (44, :(ui.popup_timer > 0.01f0 ? ui.popup_val : Int32(0))),
+        ]
+        out = Expr[:(_batch_start())]
+        for (idx, expr) in pairs
+            g = Symbol("_G$(idx)")
+            set = Symbol("_S$(idx)")
+            push!(out, :(let _v = $expr; if $g()() != _v; $set()(_v); end; end))
+        end
+        push!(out, :(_batch_end()))
+        out
     else
         Expr[]
     end
@@ -69,6 +114,212 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
 
             @inline function _lm_f32!(base::Int32, idx::Int32, val::Float32)::Nothing
                 Main.WasmTarget.linear_mem_store_f32!(base + idx * Int32(4), val)
+                return nothing
+            end
+
+            # Typed WasmGC host-module imports ("snap_host"): thin raw WebAudio & Canvas2D hardware drivers
+            @noinline _sh_a_vol(v::Float32)::Cvoid =
+                ccall((:a_vol, "snap_host"), Cvoid, (Float32,), v)
+            @noinline _sh_a_noise(dur::Float32, freq::Float32, q::Float32, gain::Float32, pan::Float32, ft::Int32)::Cvoid =
+                ccall((:a_noise, "snap_host"), Cvoid, (Float32, Float32, Float32, Float32, Float32, Int32), dur, freq, q, gain, pan, ft)
+            @noinline _sh_a_tone(f0::Float32, f1::Float32, dur::Float32, gain::Float32, ot::Int32, dly::Float32)::Cvoid =
+                ccall((:a_tone, "snap_host"), Cvoid, (Float32, Float32, Float32, Float32, Int32, Float32), f0, f1, dur, gain, ot, dly)
+            @noinline _sh_rumble(ms::Int32, st::Float32)::Cvoid =
+                ccall((:rumble, "snap_host"), Cvoid, (Int32, Float32), ms, st)
+
+            @noinline _sh_r_begin()::Int32 =
+                ccall((:r_begin, "snap_host"), Int32, ())
+            @noinline _sh_r_xf(cx::Float32, cy::Float32, rot::Float32, tx::Float32, ty::Float32)::Cvoid =
+                ccall((:r_xf, "snap_host"), Cvoid, (Float32, Float32, Float32, Float32, Float32), cx, cy, rot, tx, ty)
+            @noinline _sh_r_pop()::Cvoid =
+                ccall((:r_pop, "snap_host"), Cvoid, ())
+            @noinline _sh_r_rect(x::Float32, y::Float32, w::Float32, h::Float32, fc::Int32, sc::Int32, lw::Float32)::Cvoid =
+                ccall((:r_rect, "snap_host"), Cvoid, (Float32, Float32, Float32, Float32, Int32, Int32, Float32), x, y, w, h, fc, sc, lw)
+            @noinline _sh_r_dot(x::Float32, y::Float32, r::Float32, fc::Int32, sc::Int32, lw::Float32, a::Float32)::Cvoid =
+                ccall((:r_dot, "snap_host"), Cvoid, (Float32, Float32, Float32, Int32, Int32, Float32, Float32), x, y, r, fc, sc, lw, a)
+            @noinline _sh_r_tri(x1::Float32, y1::Float32, x2::Float32, y2::Float32, x3::Float32, y3::Float32, fc::Int32, a::Float32)::Cvoid =
+                ccall((:r_tri, "snap_host"), Cvoid, (Float32, Float32, Float32, Float32, Float32, Float32, Int32, Float32), x1, y1, x2, y2, x3, y3, fc, a)
+            @noinline _sh_r_quad(x1::Float32, y1::Float32, x2::Float32, y2::Float32, x3::Float32, y3::Float32, x4::Float32, y4::Float32, fc::Int32, sc::Int32)::Cvoid =
+                ccall((:r_quad, "snap_host"), Cvoid, (Float32, Float32, Float32, Float32, Float32, Float32, Float32, Float32, Int32, Int32), x1, y1, x2, y2, x3, y3, x4, y4, fc, sc)
+            @noinline _sh_r_ch(code::Int32, x::Float32, y::Float32, fc::Int32, sz::Int32)::Cvoid =
+                ccall((:r_ch, "snap_host"), Cvoid, (Int32, Float32, Float32, Int32, Int32), code, x, y, fc, sz)
+
+            # Pure-Julia Audio Synthesizer & Event Dispatcher (zero sound recipes in JS!)
+            # ftype: 0=bandpass, 1=lowpass | otype: 0=sine, 1=triangle, 2=sawtooth, 3=square
+            # cue: 0=hover, 1=select, 2=kill, 3=reload, 4=dry, 5=step, 6=hurt, 7=knife, 8=streak, 9=uav, 10=strike, 11=boom0, 12=boom1
+            function _snap_play_sfx!(cue::Int32)::Nothing
+                if cue == Int32(0)
+                    _sh_a_tone(620.0f0, 740.0f0, 0.032f0, 0.045f0, Int32(0), 0.0f0)
+                elseif cue == Int32(1)
+                    _sh_a_tone(520.0f0, 880.0f0, 0.055f0, 0.075f0, Int32(1), 0.0f0)
+                elseif cue == Int32(2)
+                    _sh_a_tone(660.0f0, 990.0f0, 0.11f0, 0.16f0, Int32(1), 0.0f0)
+                    _sh_a_tone(990.0f0, 1320.0f0, 0.14f0, 0.12f0, Int32(0), 0.055f0)
+                elseif cue == Int32(3)
+                    _sh_a_noise(0.05f0, 1900.0f0, 2.2f0, 0.12f0, 0.0f0, Int32(0))
+                    _sh_a_tone(460.0f0, 620.0f0, 0.045f0, 0.08f0, Int32(1), 0.03f0)
+                elseif cue == Int32(4)
+                    _sh_a_noise(0.025f0, 2800.0f0, 3.2f0, 0.11f0, 0.0f0, Int32(0))
+                    _sh_a_tone(980.0f0, 520.0f0, 0.022f0, 0.07f0, Int32(3), 0.0f0)
+                elseif cue == Int32(5)
+                    _sh_a_noise(0.045f0, 360.0f0, 1.4f0, 0.075f0, 0.0f0, Int32(1))
+                elseif cue == Int32(6)
+                    _sh_a_tone(150.0f0, 72.0f0, 0.11f0, 0.20f0, Int32(2), 0.0f0)
+                elseif cue == Int32(7)
+                    _sh_a_noise(0.10f0, 2400.0f0, 1.8f0, 0.24f0, 0.0f0, Int32(0))
+                    _sh_a_tone(380.0f0, 140.0f0, 0.08f0, 0.15f0, Int32(2), 0.0f0)
+                elseif cue == Int32(8)
+                    _sh_a_tone(440.0f0, 660.0f0, 0.10f0, 0.16f0, Int32(1), 0.0f0)
+                    _sh_a_tone(660.0f0, 880.0f0, 0.14f0, 0.16f0, Int32(1), 0.09f0)
+                elseif cue == Int32(9)
+                    _sh_a_tone(1180.0f0, 1420.0f0, 0.07f0, 0.06f0, Int32(0), 0.0f0)
+                elseif cue == Int32(10)
+                    _sh_a_noise(0.50f0, 420.0f0, 0.7f0, 0.30f0, 0.0f0, Int32(0))
+                    _sh_a_tone(240.0f0, 95.0f0, 0.42f0, 0.24f0, Int32(2), 0.05f0)
+                elseif cue == Int32(11)
+                    _sh_a_noise(0.42f0, 240.0f0, 0.5f0, 0.52f0, 0.0f0, Int32(1))
+                    _sh_a_tone(95.0f0, 28.0f0, 0.36f0, 0.42f0, Int32(2), 0.0f0)
+                elseif cue == Int32(12)
+                    _sh_a_tone(2650.0f0, 2400.0f0, 0.34f0, 0.18f0, Int32(0), 0.0f0)
+                    _sh_a_noise(0.18f0, 2200.0f0, 1.4f0, 0.25f0, 0.0f0, Int32(0))
+                end
+                return nothing
+            end
+
+            function _snap_play_shot!(w::Int32)::Nothing
+                if w == Int32(1)
+                    _sh_a_noise(0.26f0, 700.0f0, 0.6f0, 0.52f0, 0.0f0, Int32(0))
+                    _sh_a_tone(125.0f0, 36.0f0, 0.18f0, 0.44f0, Int32(2), 0.0f0)
+                elseif w == Int32(2)
+                    _sh_a_noise(0.08f0, 1650.0f0, 1.0f0, 0.28f0, 0.0f0, Int32(0))
+                    _sh_a_tone(195.0f0, 62.0f0, 0.06f0, 0.22f0, Int32(2), 0.0f0)
+                elseif w == Int32(3)
+                    _sh_a_noise(0.16f0, 950.0f0, 0.7f0, 0.44f0, 0.0f0, Int32(0))
+                    _sh_a_tone(140.0f0, 42.0f0, 0.12f0, 0.36f0, Int32(2), 0.0f0)
+                else
+                    _sh_a_noise(0.10f0, 1200.0f0, 0.8f0, 0.34f0, 0.0f0, Int32(0))
+                    _sh_a_tone(155.0f0, 48.0f0, 0.08f0, 0.28f0, Int32(2), 0.0f0)
+                end
+                return nothing
+            end
+
+            function _snap_emit_audio!(ui::Main.SnapUIState, st::Main.SnapSimState, bot_pan::Float32, bot_gain::Float32)::Nothing
+                if ui.screen != Int32(6) || ui.paused != Int32(0)
+                    return nothing
+                end
+                vib = ui.vibration != Int32(0)
+                uav_act = ui.hud_streak_uav == Int32(2) ? Int32(1) : Int32(0)
+                if uav_act == Int32(1) && ui.uav_was_active == Int32(0)
+                    _snap_play_sfx!(Int32(9))
+                end
+                ui.uav_was_active = uav_act
+
+                if st.ev_shot > Int32(0)
+                    _snap_play_shot!(st.weapon)
+                    if vib; _sh_rumble(Int32(55), 0.45f0); end
+                end
+                if st.ev_hit > Int32(0)
+                    f0 = st.ev_hit >= Int32(2) ? 1550.0f0 : 1200.0f0
+                    gn = st.ev_hit >= Int32(2) ? 0.22f0 : 0.16f0
+                    _sh_a_tone(f0, 680.0f0, 0.045f0, gn, Int32(3), 0.0f0)
+                    if vib; _sh_rumble(Int32(45), 0.35f0); end
+                end
+                if st.ev_bot_shot > Int32(0)
+                    _sh_a_noise(0.08f0, 1050.0f0, 0.9f0, 0.22f0 * bot_gain, bot_pan, Int32(0))
+                end
+                if st.ev_harrier_shot > Int32(0)
+                    _sh_a_noise(0.08f0, 1050.0f0, 0.9f0, 0.121f0, 0.0f0, Int32(0))
+                end
+                if st.ev_kill > Int32(0);          _snap_play_sfx!(Int32(2));  if vib; _sh_rumble(Int32(110), 0.72f0); end; end
+                if st.ev_hurt > Int32(0);          _snap_play_sfx!(Int32(6));  if vib; _sh_rumble(Int32(130), 0.85f0); end; end
+                if st.ev_streak > Int32(0);        _snap_play_sfx!(Int32(8));  end
+                if st.ev_footstep > Int32(0);      _snap_play_sfx!(Int32(5));  end
+                if st.ev_reload > Int32(0);        _snap_play_sfx!(Int32(3));  end
+                if st.ev_strike_launch > Int32(0); _snap_play_sfx!(Int32(10)); end
+                if st.ev_strike_impact > Int32(0); _snap_play_sfx!(Int32(11)); if vib; _sh_rumble(Int32(240), 0.95f0); end; end
+                if st.ev_frag_boom > Int32(0);     _snap_play_sfx!(Int32(11)); if vib; _sh_rumble(Int32(160), 0.80f0); end; end
+                if st.ev_stun_boom > Int32(0);     _snap_play_sfx!(Int32(12)); if vib; _sh_rumble(Int32(140), 0.60f0); end; end
+                if st.ev_melee > Int32(0);         _snap_play_sfx!(Int32(7));  if vib; _sh_rumble(Int32(65), 0.50f0); end; end
+                if st.ev_dry_fire > Int32(0);      _snap_play_sfx!(Int32(4));  end
+                return nothing
+            end
+
+            # Pure-Julia Canvas2D Tactical Minimap Renderer (zero radar drawing logic in JS!)
+            function _snap_draw_radar!(ui::Main.SnapUIState, st::Main.SnapSimState, rs::Main.SnapRenderState)::Nothing
+                if ui.screen != Int32(6) || ui.paused != Int32(0)
+                    return nothing
+                end
+                w_i = _sh_r_begin()
+                if w_i <= Int32(0)
+                    return nothing
+                end
+                wf = Float32(w_i)
+                cx = wf * 0.5f0
+                cy = cx
+                sc = wf * rs.radar_scale
+                half = rs.arena_half
+
+                _sh_r_xf(cx, cy, -Float32(st.yaw), -Float32(st.px) * sc, -Float32(st.pz) * sc)
+                _sh_r_rect(-half * sc, -half * sc, half * 2.0f0 * sc, half * 2.0f0 * sc, Int32(0), Int32(1), 1.1f0)
+                n = st.brush_count
+                bi = Int32(2)
+                drawn = Int32(0)
+                while bi <= n && drawn < Int32(256)
+                    @inbounds begin
+                        bcy = st.b_cy[bi]
+                        bmat = st.b_mat[bi]
+                        bhx = st.b_hx[bi]
+                        bhz = st.b_hz[bi]
+                        if bcy <= 4.2 && bmat != Int32(7) && (bmat != Int32(9) || bhx >= 0.45 || bhz >= 0.45)
+                            rx = Float32(st.b_cx[bi] - bhx) * sc
+                            ry = Float32(st.b_cz[bi] - bhz) * sc
+                            rw = Float32(bhx * 2.0) * sc
+                            rh = Float32(bhz * 2.0) * sc
+                            _sh_r_rect(rx, ry, rw, rh, Int32(2), Int32(3), 0.85f0)
+                            drawn += Int32(1)
+                        end
+                    end
+                    bi += Int32(1)
+                end
+                _sh_r_pop()
+
+                if rs.uav_sonar_r > 0.1f0
+                    _sh_r_dot(cx, cy, rs.uav_sonar_r * sc, Int32(0), Int32(4), 1.6f0, 1.0f0)
+                end
+
+                nb = rs.radar_blip_count
+                i = Int32(0)
+                while i < nb
+                    o = i * Int32(6) + Int32(1)
+                    @inbounds begin
+                        bx = cx + rs.radar_blip_buf[o] * cx
+                        by = cy + rs.radar_blip_buf[o + Int32(1)] * cy
+                        al = rs.radar_blip_buf[o + Int32(2)]
+                        elev = rs.radar_blip_buf[o + Int32(3)]
+                        kind = unsafe_trunc(Int32, floor(rs.radar_blip_buf[o + Int32(4)] + 0.5f0))
+                    end
+                    al_c = al < 0.15f0 ? 0.15f0 : (al > 1.0f0 ? 1.0f0 : al)
+                    col = kind == Int32(3) ? Int32(5) : (kind == Int32(4) ? Int32(6) : Int32(7))
+                    if kind >= Int32(5)
+                        fcol = kind == Int32(6) ? Int32(5) : (kind == Int32(7) ? Int32(8) : Int32(9))
+                        _sh_r_dot(bx, by, 6.0f0, fcol, Int32(10), 1.2f0, al_c)
+                        ch = Int32(64) + unsafe_trunc(Int32, floor(elev + 0.5f0))
+                        _sh_r_ch(ch, bx, by + 0.5f0, Int32(10), Int32(8))
+                    elseif elev > 0.5f0 || elev < -0.5f0
+                        sv = elev > 0.0f0 ? 1.0f0 : -1.0f0
+                        _sh_r_tri(bx, by - 4.2f0 * sv, bx + 3.8f0, by + 3.0f0 * sv, bx - 3.8f0, by + 3.0f0 * sv, col, al_c)
+                    else
+                        _sh_r_dot(bx, by, 3.1f0, col, Int32(0), 0.0f0, al_c)
+                    end
+                    i += Int32(1)
+                end
+
+                nx = cx + rs.radar_north_x * cx
+                ny = cy + rs.radar_north_y * cy
+                nx = nx < 8.0f0 ? 8.0f0 : (nx > wf - 8.0f0 ? wf - 8.0f0 : nx)
+                ny = ny < 9.0f0 ? 9.0f0 : (ny > wf - 9.0f0 ? wf - 9.0f0 : ny)
+                _sh_r_ch(Int32(78), nx, ny, Int32(11), Int32(9))
+                _sh_r_quad(cx, cy - 6.5f0, cx + 5.0f0, cy + 4.8f0, cx, cy + 2.0f0, cx - 5.0f0, cy + 4.8f0, Int32(12), Int32(10))
                 return nothing
             end
 
@@ -154,6 +405,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                     _lm_i32!(b, Int32(70), ui.sb_kills[8])
                     _lm_i32!(b, Int32(71), ui.sb_deaths[8])
                 end
+                _sh_a_vol(Float32(ui.volume) * 0.1f0)
                 $(sig_sync_stmts...)
                 return nothing
             end
@@ -196,6 +448,32 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 @noinline
                 @inbounds _SNAP_MESH_FLAGS[1] = mask
                 return mask
+            end
+
+            Base.@ccallable "snap_play_sfx" function _snap_play_sfx_export(cue::Int32)::Nothing
+                @noinline
+                _snap_play_sfx!(cue)
+                return nothing
+            end
+
+            Base.@ccallable "snap_key_event" function _snap_key_event(kid::Int32, down::Int32, locked::Int32)::Int32
+                @noinline
+                Main.WasmTarget.linear_mem_ensure!(_MEM_TOTAL_BYTES)
+                st = _SNAP_STATE
+                ui = _SNAP_UI
+                Main.ensure_snap_buffers!(st)
+                res = Main.snap_ui_key_event!(ui, st, kid, down, locked)
+                if (res & Int32(2)) != Int32(0)
+                    _snap_play_sfx!(Int32(1))
+                elseif (res & Int32(4)) != Int32(0)
+                    _snap_play_sfx!(Int32(0))
+                end
+                @inbounds if st.map_id != _SNAP_LAST_MAP[1]
+                    _snap_pack_brushes!(st)
+                end
+                Main.snap_ui_sort_scoreboard!(ui, st)
+                _snap_pack_ui!(ui, st)
+                return res & Int32(1)
             end
 
             Base.@ccallable "snap_mp_set_remote" function _snap_mp_set_remote(
@@ -542,6 +820,9 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 _lm_f32!(h, Int32(116), dom_prog)
 
                 _snap_pack_ui!(ui, st)
+                $(hud_sig_sync_stmts...)
+                _snap_emit_audio!(ui, st, bot_pan, bot_gain)
+                _snap_draw_radar!(ui, st, rs)
 
                 # 6. Zero-copy GPU staging copies directly into Wasm linear memory
                 Main.WasmTarget.linear_mem_copy_f32!(_MEM_POST_UNI_OFF, rs.post_uni_buf, Int32(4))
@@ -593,6 +874,8 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
         :(_snap_mp_apply_dmg(0.0f0, Int32(0), Int32(0), Int32(0))),
         :(_snap_mp_credit_kill(Int32(1), Int32(0), Int32(0), Int32(0))),
         :(_snap_mp_sync_room(Int32(0), Int32(0), 10.0f0, Int32(1), Int32(1), Int32(1), Int32(30), Int32(6))),
+        :(_snap_key_event(Int32(1), Int32(0), Int32(0))),
+        :(_snap_play_sfx_export(Int32(0))),
     ]
 
     return (p2, keep)
@@ -601,130 +884,213 @@ end
 function _snap_runtime_js()::String
     return raw"""
 (function() {
-  // Pure browser FFI shim: WebGPU 4x MSAA HDR, WebAudio, raw inputs, Canvas2D radar, WebSocket, static DOM patch.
+  // Irreducible browser hardware FFI shim: WebGPU 4x MSAA HDR, raw WebAudio & Canvas2D snap_host primitives,
+  // raw WebSocket transport, rAF loop, and 60Hz continuous CSS floats. All game, audio, radar, HUD & input logic runs in Julia WasmGC.
   window.__tw_ext = window.__tw_ext || {};
   window.__snapGpuErrors = window.__snapGpuErrors || [];
   window.__snapPerfStats = { fps: 0, rafP50: 0, rafP95: 0, rafP99: 0, simMs: 0, gpuMs: null, hasTimestampQuery: false };
 
-  const M = { HDR: 0, UI: 128, POST: 256, UNI: 320, MUNI: 384, MMETA: 4480, INST: 4672, WISP: 16960, VM: 17472, RAD: 19392, BRUSH: 19584, CUBE: 20864 };
+  const M = { HDR: 0, UI: 128, POST: 256, UNI: 320, MUNI: 384, MMETA: 4480, INST: 4672, WISP: 16960, VM: 17472, CUBE: 20864 };
   const SHADOW = 2048, LAYERS = 11, TSIZE = 512, MIPS = 5, VM_SLOT = 63, MSAA = 4;
-
-  function createAudio(wsfx, cues) {
-    let ctx = null, nBuf = null, vol = 0.8;
-    const ensure = () => {
-      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') ctx.resume();
-      if (!nBuf) {
-        nBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.5), ctx.sampleRate);
-        nBuf.getChannelData(0).forEach((_, i, a) => (a[i] = Math.random() * 2 - 1));
-      }
-    };
-    const emit = (node, src, t, dur, gain, pan) => {
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(gain * vol, t);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-      node.connect(g);
-      if (pan && ctx.createStereoPanner) {
-        const p = ctx.createStereoPanner();
-        p.pan.value = Math.max(-1, Math.min(1, pan));
-        g.connect(p).connect(ctx.destination);
-      } else g.connect(ctx.destination);
-      src.start(t);
-      src.stop(t + dur);
-    };
-    const noise = (dur, freq, q, gain, pan = 0, type = 'bandpass') => {
-      if (!ctx || vol <= 0.001) return;
-      const t = ctx.currentTime, s = Object.assign(ctx.createBufferSource(), { buffer: nBuf }), f = Object.assign(ctx.createBiquadFilter(), { type });
-      f.frequency.setValueAtTime(freq, t);
-      f.Q.value = q;
-      emit(s.connect(f), s, t, dur, gain, pan);
-    };
-    const tone = (f0, f1, dur, gain, type = 'triangle', dly = 0) => {
-      if (!ctx || vol <= 0.001) return;
-      const t = ctx.currentTime + dly, o = Object.assign(ctx.createOscillator(), { type });
-      o.frequency.setValueAtTime(f0, t);
-      o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
-      emit(o, o, t, dur, gain, 0);
-    };
-    return {
-      ensure,
-      setVol: v => (vol = Math.max(0, Math.min(1, v))),
-      play: name => { ensure(); (cues[name] || []).forEach(c => (c[0] === 'n' ? noise : tone)(...c.slice(1))); },
-      shot: w => {
-        ensure();
-        const a = (wsfx && (wsfx[w] || wsfx[0])) || [0.1, 1200, 0.8, 0.34, 155, 48, 0.08, 0.28];
-        noise(...a.slice(0, 4));
-        tone(a[4], a[5], a[6], a[7], 'sawtooth');
-      },
-      hit: m => { ensure(); tone(m >= 2 ? 1550 : 1200, 680, 0.045, m >= 2 ? 0.22 : 0.16, 'square'); },
-      botShot: (p, g) => { ensure(); noise(0.08, 1050, 0.9, 0.22 * g, p); },
-    };
-  }
+  const RPAL = [
+    '', 'rgba(242,236,225,0.44)', 'rgba(242,236,225,0.22)', 'rgba(242,236,225,0.40)',
+    'rgba(207,159,86,0.62)', '#66ad7b', '#f3c969', '#ff443a',
+    '#d57f7f', '#f2ece1', '#141210', 'rgba(207,159,86,0.92)', '#f6d365',
+  ];
+  const FTYPES = ['bandpass', 'lowpass'];
+  const OTYPES = ['sine', 'triangle', 'sawtooth', 'square'];
+  const KEY_IDS = {
+    Enter: 1, Space: 2, Escape: 3, ArrowUp: 4, ArrowDown: 5, ArrowLeft: 6, ArrowRight: 7,
+    Tab: 8, KeyP: 9, KeyH: 10, KeyV: 11, KeyG: 12, KeyE: 13, KeyQ: 14,
+  };
 
   window.__tw_ext.snap = function(el) {
     const q = s => el.querySelector(s), qa = s => Array.from(el.querySelectorAll(s));
     const COPY = JSON.parse((el.getAttribute('data-snap-copy') || q('[data-snap-copy]')?.getAttribute('data-snap-copy')) || '{}');
-    const audio = createAudio(COPY.wsfx, COPY.sfx || {}), keys = Object.create(null);
+    const keys = Object.create(null);
     const urlP = new URLSearchParams(location.search), urlRoom = urlP.get('room') || '', mpSelfName = (urlP.get('name') || 'OPERATOR').slice(0, 16);
     const meshes = { weap: [null, null, null, null], opTorso: null, opLeg: null }, mapCache = [0, 1, 2].map(() => ({ props: null, exterior: null, req: false }));
     const rafSamples = [], dom = {};
-    let wasmEx = null, memBuf = null, memI32 = null, memF32 = null, gpu = null, lastTs = 0, vtxUploaded = false, uavWasActive = false;
-    let pointerLocked = false, mouseFire = false, mouseAds = false, pendingDx = 0, pendingDy = 0, pendingWheel = 0, extraMask = 0, shotLatch = 0;
+    let wasmEx = null, memBuf = null, memI32 = null, memF32 = null, gpu = null, lastTs = 0, vtxUploaded = false;
+    let aCtx = null, nBuf = null, aVol = 0.8;
+    let pointerLocked = false, mouseFire = false, mouseAds = false, pendingDx = 0, pendingDy = 0, pendingWheel = 0, shotLatch = 0;
     let lastScreen = -1, lastPaused = -1, lastUiKey = '', lastAmmoKey = '', lastKfKey = '';
     let ws = null, mpSlot = 0, mpTeam = 1, mpIsHost = true, mpRoom = 'PUBLIC', mpPlayers = [], mpLastPoseTs = 0;
     let texQueue = [], fpsAccum = 0, fpsFrames = 0, simMsAvg = 0, gpuMsAvg = null;
+
+    const ensureAudio = () => {
+      if (!aCtx) aCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (aCtx.state === 'suspended') aCtx.resume();
+      if (!nBuf) {
+        nBuf = aCtx.createBuffer(1, Math.floor(aCtx.sampleRate * 0.5), aCtx.sampleRate);
+        nBuf.getChannelData(0).forEach((_, i, a) => (a[i] = Math.random() * 2 - 1));
+      }
+    };
+    const emitNode = (node, src, t, dur, gain, pan) => {
+      const g = aCtx.createGain();
+      g.gain.setValueAtTime(gain * aVol, t);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+      node.connect(g);
+      if (pan && aCtx.createStereoPanner) {
+        const p = aCtx.createStereoPanner();
+        p.pan.value = Math.max(-1, Math.min(1, pan));
+        g.connect(p).connect(aCtx.destination);
+      } else g.connect(aCtx.destination);
+      src.start(t);
+      src.stop(t + dur);
+    };
+    const paintC2D = (c, fc, sc, lw) => {
+      if (fc > 0) {
+        c.fillStyle = RPAL[fc];
+        c.fill();
+      }
+      if (sc > 0) {
+        c.strokeStyle = RPAL[sc];
+        c.lineWidth = lw;
+        c.stroke();
+      }
+    };
+    const polyC2D = (pts, fc, sc, lw, a) => {
+      const c = dom.radarCtx;
+      c.save();
+      c.globalAlpha = a;
+      c.beginPath();
+      pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+      c.closePath();
+      paintC2D(c, fc, sc, lw);
+      c.restore();
+    };
+
+    // Thin browser-host WasmGC import module ("snap_host"): raw WebAudio & Canvas2D primitives invoked by Julia
+    const snap_host = {
+      a_vol: v => { aVol = Math.max(0, Math.min(1, v)); },
+      a_noise: (dur, freq, qv, gain, pan, ft) => {
+        ensureAudio();
+        if (!aCtx || aVol <= 0.001) return;
+        const t = aCtx.currentTime, s = Object.assign(aCtx.createBufferSource(), { buffer: nBuf });
+        const f = Object.assign(aCtx.createBiquadFilter(), { type: FTYPES[ft] || 'bandpass' });
+        f.frequency.setValueAtTime(freq, t);
+        f.Q.value = qv;
+        emitNode(s.connect(f), s, t, dur, gain, pan);
+      },
+      a_tone: (f0, f1, dur, gain, ot, dly) => {
+        ensureAudio();
+        if (!aCtx || aVol <= 0.001) return;
+        const t = aCtx.currentTime + dly, o = Object.assign(aCtx.createOscillator(), { type: OTYPES[ot] || 'triangle' });
+        o.frequency.setValueAtTime(f0, t);
+        o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
+        emitNode(o, o, t, dur, gain, 0);
+      },
+      rumble: (ms, st) => navigator.getGamepads && Array.from(navigator.getGamepads()).find(Boolean)?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: st, weakMagnitude: st * 0.5 }).catch(() => {}),
+      r_begin: () => {
+        const c = dom.radarCtx, rc = dom.radar;
+        if (!c || !rc) return 0;
+        c.fillStyle = 'rgba(24,21,17,0.68)';
+        c.fillRect(0, 0, rc.width, rc.height);
+        return rc.width | 0;
+      },
+      r_xf: (cx, cy, rot, tx, ty) => {
+        const c = dom.radarCtx;
+        c.save();
+        c.translate(cx, cy);
+        c.rotate(rot);
+        c.translate(tx, ty);
+      },
+      r_pop: () => dom.radarCtx.restore(),
+      r_rect: (x, y, w, h, fc, sc, lw) => {
+        const c = dom.radarCtx;
+        if (fc > 0) {
+          c.fillStyle = RPAL[fc];
+          c.fillRect(x, y, w, h);
+        }
+        if (sc > 0) {
+          c.strokeStyle = RPAL[sc];
+          c.lineWidth = lw;
+          c.strokeRect(x, y, w, h);
+        }
+      },
+      r_dot: (x, y, r, fc, sc, lw, a) => {
+        const c = dom.radarCtx;
+        c.save();
+        c.globalAlpha = a;
+        c.beginPath();
+        c.arc(x, y, r, 0, Math.PI * 2);
+        paintC2D(c, fc, sc, lw);
+        c.restore();
+      },
+      r_tri: (x1, y1, x2, y2, x3, y3, fc, a) => polyC2D([[x1, y1], [x2, y2], [x3, y3]], fc, 0, 1, a),
+      r_quad: (x1, y1, x2, y2, x3, y3, x4, y4, fc, sc) => polyC2D([[x1, y1], [x2, y2], [x3, y3], [x4, y4]], fc, sc, 1.3, 1),
+      r_ch: (code, x, y, fc, sz) => {
+        const c = dom.radarCtx;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillStyle = RPAL[fc];
+        c.font = `700 ${sz}px "JetBrains Mono",monospace`;
+        c.fillText(String.fromCharCode(code), x, y);
+      },
+    };
 
     const memViews = () => {
       const b = wasmEx.memory.buffer;
       if (b !== memBuf) [memBuf, memI32, memF32] = [b, new Int32Array(b), new Float32Array(b)];
       return [memI32, memF32];
     };
-    const setTxt = (n, v) => { if (n && n.textContent !== v) n.textContent = v; };
+    const setTxt = (n, v) => n && n.textContent !== v && (n.textContent = v);
     const tog = (n, c, on) => n && n.classList.toggle(c, !!on);
     const clearKeys = () => {
-      Object.keys(keys).forEach(k => (keys[k] = false));
+      for (const k in keys) keys[k] = false;
       mouseFire = mouseAds = false;
     };
-    const safeLock = () => { if (dom.canvas?.requestPointerLock) try { Promise.resolve(dom.canvas.requestPointerLock()).catch(() => {}); } catch {} };
-
-    function loadMesh(url, onLoad) {
-      fetch(url).then(r => (r.ok ? r.arrayBuffer() : null)).then(ab => {
-        if (!ab || !gpu || ab.byteLength < 16) return;
-        const dv = new DataView(ab), vc = dv.getUint32(8, true), ic = dv.getUint32(12, true);
-        if (dv.getUint32(0, true) !== 0x4D504E53 || !vc || !ic) return;
-        const vb = gpu.device.createBuffer({ size: vc * 40, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
-        const ib = gpu.device.createBuffer({ size: ic * 4, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
-        gpu.device.queue.writeBuffer(vb, 0, ab, 16, vc * 40);
-        gpu.device.queue.writeBuffer(ib, 0, ab, 16 + vc * 40, ic * 4);
-        window.__snapMeshesLoaded = (window.__snapMeshesLoaded || 0) + 1;
-        onLoad({ vb, ib, ic });
-      }).catch(() => {});
-    }
-
-    const ensureMapMeshes = mid => {
-      const e = mapCache[mid] || mapCache[0];
-      if (!gpu || !e || e.req) return;
-      e.req = true;
-      const p = (COPY.mapFiles && COPY.mapFiles[mid]) || 'oilyard';
-      ['props', 'exterior'].forEach(k => loadMesh(`/assets/meshes/${p}_${k}.snapmesh`, g => (e[k] = g)));
+    const safeLock = () => {
+      const c = dom.canvas;
+      if (!c?.requestPointerLock) return;
+      try { const r = c.requestPointerLock(); r?.catch?.(() => {}); } catch {}
     };
 
+    async function loadMesh(url, onLoad) {
+      if (!gpu) return;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const buf = await res.arrayBuffer(), dv = new DataView(buf);
+        if (buf.byteLength < 16 || dv.getUint32(0, true) !== 0x4D504E53) return;
+        const vc = dv.getUint32(8, true), ic = dv.getUint32(12, true), vbSz = vc * 40, ibSz = ic * 4;
+        if (16 + vbSz + ibSz > buf.byteLength) return;
+        const mk = (sz, u, off) => {
+          const b = gpu.device.createBuffer({ size: (sz + 3) & ~3, usage: u | GPUBufferUsage.COPY_DST });
+          gpu.device.queue.writeBuffer(b, 0, new Uint8Array(buf, off, sz));
+          return b;
+        };
+        onLoad({ vb: mk(vbSz, GPUBufferUsage.VERTEX, 16), ib: mk(ibSz, GPUBufferUsage.INDEX, 16 + vbSz), ic });
+        window.__snapMeshesLoaded = (window.__snapMeshesLoaded || 0) + 1;
+      } catch {}
+    }
+
+    function ensureMapMeshes(mapId) {
+      const mc = mapCache[mapId];
+      if (!gpu || !mc || mc.req) return;
+      mc.req = true;
+      const base = (COPY.mapFiles && COPY.mapFiles[mapId]) || 'oilyard';
+      loadMesh(`/assets/meshes/${base}_props.snapmesh`, g => (mc.props = g));
+      loadMesh(`/assets/meshes/${base}_exterior.snapmesh`, g => (mc.exterior = g));
+    }
+
     async function initGPU() {
-      const c = dom.canvas;
-      if (!c || !navigator.gpu) return;
+      if (!navigator.gpu || !dom.canvas) return;
       try {
         const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
         if (!adapter) return;
-        const hasTS = !!adapter.features?.has('timestamp-query');
-        const device = await adapter.requestDevice({ requiredFeatures: hasTS ? ['timestamp-query'] : [] });
-        device.addEventListener('uncapturederror', e => window.__snapGpuErrors.push(e.error ? e.error.message : String(e)));
-        const ctx = c.getContext('webgpu'), swapFmt = navigator.gpu.getPreferredCanvasFormat();
+        const hasTS = adapter.features.has('timestamp-query');
+        const device = await adapter.requestDevice(hasTS ? { requiredFeatures: ['timestamp-query'] } : undefined);
+        device.addEventListener('uncapturederror', ev => { window.__snapGpuErrors.push(ev.error?.message || String(ev.error)); });
+        const ctx = dom.canvas.getContext('webgpu'), swapFmt = navigator.gpu.getPreferredCanvasFormat();
         ctx.configure({ device, format: swapFmt, alphaMode: 'opaque' });
-        const [worldMod, postMod, mipMod] = await Promise.all(['world_pbr', 'post_bloom', 'mipmap'].map(n => fetch(`/shaders/${n}.wgsl`).then(r => r.text()).then(code => device.createShaderModule({ code }))));
-        const VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, F = GPUShaderStage.FRAGMENT, V = GPUShaderStage.VERTEX;
-        const bgl = es => device.createBindGroupLayout({ entries: es.map((e, binding) => ({ binding, ...e })) });
-        const mkBG = (layout, res) => device.createBindGroup({ layout, entries: res.map((resource, binding) => ({ binding, resource })) });
-        const pl = bgls => device.createPipelineLayout({ bindGroupLayouts: bgls });
+        const [worldSrc, postSrc, mipSrc] = await Promise.all(['world_pbr', 'post_bloom', 'mipmap'].map(n => fetch(`/shaders/${n}.wgsl`).then(r => r.text())));
+        const [worldMod, postMod, mipMod] = [worldSrc, postSrc, mipSrc].map(code => device.createShaderModule({ code }));
+        const VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, F = GPUShaderStage.FRAGMENT;
+        const bgl = entries => device.createBindGroupLayout({ entries: entries.map((e, i) => ({ binding: i, ...e })) });
+        const pl = ls => device.createPipelineLayout({ bindGroupLayouts: ls });
+        const mkBG = (layout, res) => device.createBindGroup({ layout, entries: res.map((resource, i) => ({ binding: i, resource })) });
         const [shB, mnB, mshB, mipB, cmbB] = [
           [{ visibility: VF, buffer: { type: 'uniform' } }],
           [{ visibility: VF, buffer: { type: 'uniform' } }, { visibility: F, texture: { sampleType: 'depth' } }, { visibility: F, sampler: { type: 'comparison' } }, { visibility: F, texture: { viewDimension: '2d-array' } }, { visibility: F, texture: { viewDimension: '2d-array' } }, { visibility: F, sampler: { type: 'filtering' } }],
@@ -906,62 +1272,6 @@ function _snap_runtime_js()::String
       }
     }
 
-    function blitRadar(i32, f32) {
-      const ctx = dom.radarCtx, rc = dom.radar;
-      if (!ctx || !rc) return;
-      const W = rc.width, H = rc.height, cx = W * 0.5, cy = H * 0.5, sc = W * f32[M.HDR + 88], half = f32[M.HDR + 89];
-      const paint = (fill, stroke, lw = 1.2) => {
-        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-        if (stroke) { Object.assign(ctx, { strokeStyle: stroke, lineWidth: lw }); ctx.stroke(); }
-      };
-      const dot = (x, y, r, fill, stroke, lw) => {
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        paint(fill, stroke, lw);
-      };
-      const poly = (pts, fill, stroke) => {
-        ctx.beginPath();
-        pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-        ctx.closePath();
-        paint(fill, stroke, 1.3);
-      };
-      ctx.fillStyle = 'rgba(24,21,17,0.68)';
-      ctx.fillRect(0, 0, W, H);
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(-f32[M.HDR + 80]);
-      ctx.translate(-f32[M.HDR + 77] * sc, -f32[M.HDR + 79] * sc);
-      Object.assign(ctx, { strokeStyle: 'rgba(242,236,225,0.44)', lineWidth: 1.1 });
-      ctx.strokeRect(-half * sc, -half * sc, half * 2 * sc, half * 2 * sc);
-      Object.assign(ctx, { fillStyle: 'rgba(242,236,225,0.22)', strokeStyle: 'rgba(242,236,225,0.40)', lineWidth: 0.85 });
-      for (let i = 0, bc = i32[M.UI + 66]; i < bc; i++) {
-        const o = M.BRUSH + i * 5, x = (f32[o] - f32[o + 2]) * sc, y = (f32[o + 1] - f32[o + 3]) * sc, bw = f32[o + 2] * 2 * sc, bh = f32[o + 3] * 2 * sc;
-        ctx.fillRect(x, y, bw, bh);
-        ctx.strokeRect(x, y, bw, bh);
-      }
-      ctx.restore();
-      if (f32[M.HDR + 87] > 0.1) dot(cx, cy, f32[M.HDR + 87] * sc, null, 'rgba(207,159,86,0.62)', 1.6);
-      Object.assign(ctx, { textAlign: 'center', textBaseline: 'middle' });
-      for (let i = 0, nb = i32[M.HDR + 38]; i < nb; i++) {
-        const o = M.RAD + i * 6, bx = cx + f32[o] * cx, by = cy + f32[o + 1] * cy, elev = f32[o + 3], kind = Math.round(f32[o + 4]);
-        const col = kind === 3 ? '#66ad7b' : (kind === 4 ? '#f3c969' : '#ff443a');
-        ctx.save();
-        ctx.globalAlpha = Math.max(0.15, Math.min(1, f32[o + 2]));
-        if (kind >= 5) {
-          dot(bx, by, 6, kind === 6 ? '#66ad7b' : (kind === 7 ? '#d57f7f' : '#f2ece1'), '#141210');
-          Object.assign(ctx, { fillStyle: '#141210', font: '700 8px "JetBrains Mono",monospace' });
-          ctx.fillText(String.fromCharCode(64 + Math.round(elev)), bx, by + 0.5);
-        } else if (Math.abs(elev) > 0.5) {
-          const s = elev > 0 ? 1 : -1;
-          poly([[bx, by - 4.2 * s], [bx + 3.8, by + 3 * s], [bx - 3.8, by + 3 * s]], col);
-        } else dot(bx, by, 3.1, col);
-        ctx.restore();
-      }
-      Object.assign(ctx, { fillStyle: 'rgba(207,159,86,0.92)', font: '700 9px "JetBrains Mono",monospace' });
-      ctx.fillText('N', Math.max(8, Math.min(W - 8, cx + f32[M.HDR + 82] * cx)), Math.max(9, Math.min(H - 9, cy + f32[M.HDR + 83] * cy)));
-      poly([[cx, cy - 6.5], [cx + 5, cy + 4.8], [cx, cy + 2], [cx - 5, cy + 4.8]], '#f6d365', '#141210');
-    }
-
     const wsSend = data => ws?.readyState === 1 && ws.send(JSON.stringify({ type: 'channel_message', channel: 'mp', data }));
     const wsJoin = (room, isPriv) => wsSend({ type: 'join', room: (mpRoom = room), callsign: mpSelfName, isPrivate: !!isPriv });
 
@@ -1013,7 +1323,6 @@ function _snap_runtime_js()::String
     }
 
     const nameOf = id => (id === 0 ? mpSelfName : (id >= 100 ? (mpPlayers.find(x => x.slot === id - 100)?.callsign || `PLAYER-${id - 100}`) : (COPY.roster?.[id]?.name || `BOT-${id}`)));
-    const rumble = (ms, st) => navigator.getGamepads && Array.from(navigator.getGamepads()).find(Boolean)?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: st, weakMagnitude: st * 0.5 }).catch(() => {});
     const patchSB = (rows, i32) => (rows || []).forEach((tr, r) => {
       const id = r < 7 ? i32[M.UI + 35 + r] : (r === 7 ? i32[M.UI + 68] : -1);
       tog(tr, 'is-hidden-row', r >= 8 || id < 0);
@@ -1024,7 +1333,7 @@ function _snap_runtime_js()::String
     });
 
     function syncUI(i32, f32) {
-      const [scr, , paused, , , w, p1, p2, p3, , , , , vol, , , selR, mapId, modeId, isPriv, scoreLim, botLim, , mFocus] = i32.subarray(M.UI, M.UI + 24);
+      const [scr, , paused, , , w, p1, p2, p3, , , , , , , , selR, mapId, modeId, isPriv, scoreLim, botLim, , mFocus] = i32.subarray(M.UI, M.UI + 24);
       const cdSec = Math.max(0, Math.ceil(f32[M.UI + 63]));
       ensureMapMeshes(mapId);
       if (scr !== lastScreen || paused !== lastPaused) {
@@ -1035,10 +1344,9 @@ function _snap_runtime_js()::String
         if (scr === 6 && paused === 1) [[dom.piKd, (i32[M.HDR + 44] / 100).toFixed(2)], [dom.piScore, String(i32[M.HDR + 10])], [dom.piStreak, String(i32[M.HDR + 11])], [dom.piK, `${i32[M.HDR + 8]}/${i32[M.HDR + 9]}`]].forEach(([n, v]) => setTxt(n, v));
         if (scr === 7) { setTxt(dom.victoryStats, `${i32[M.HDR + 8]} KILLS • ${i32[M.HDR + 9]} DEATHS • SCORE ${i32[M.HDR + 10]}`); patchSB(dom.victorySbRows, i32); }
       }
-      const uiKey = `${scr}|${w}|${p1}|${p2}|${p3}|${vol}|${selR}|${mapId}|${modeId}|${isPriv}|${scoreLim}|${botLim}|${mFocus}|${cdSec}|${mpRoom}|${mpIsHost}|${mpPlayers.map(p => p.callsign).join(',')}`;
+      const uiKey = `${scr}|${w}|${p1}|${p2}|${p3}|${selR}|${mapId}|${modeId}|${isPriv}|${scoreLim}|${botLim}|${mFocus}|${cdSec}|${mpRoom}|${mpIsHost}|${mpPlayers.map(p => p.callsign).join(',')}`;
       if (uiKey === lastUiKey) return;
       lastUiKey = uiKey;
-      audio.setVol(vol / 10);
       const nh = Math.max(1, mpPlayers.length);
       [[dom.lobbyCd, isPriv ? 'WAITING FOR HOST TO START' : `MATCH STARTING IN 0:${String(cdSec).padStart(2, '0')}`], [dom.roomCode, mpRoom], [dom.rosterSub, `${nh} ${nh === 1 ? 'human' : 'humans'} in room`]].forEach(([n, v]) => setTxt(n, v));
       const roster = mpPlayers.map(p => ({ tag: p.isHost ? 'HOST' : 'LIVE', name: p.callsign, rank: '70', motto: p.slot === mpSlot ? 'SQUAD LEADER' : 'ONLINE PLAYER', self: p.slot === mpSlot }));
@@ -1063,19 +1371,6 @@ function _snap_runtime_js()::String
 
     function syncHUD(i32, f32) {
       if (i32[M.UI] !== 6 || i32[M.UI + 2] !== 0) return;
-      const vib = i32[M.UI + 12], uavAct = i32[M.HDR + 13] === 2;
-      if (uavAct && !uavWasActive) audio.play('uav');
-      uavWasActive = uavAct;
-      if (i32[M.HDR + 16] > 0) { audio.shot(i32[M.HDR + 1]); if (vib) rumble(55, 0.45); }
-      if (i32[M.HDR + 17] > 0) { audio.hit(i32[M.HDR + 17]); if (vib) rumble(45, 0.35); }
-      if (i32[M.HDR + 23] > 0) audio.botShot(f32[M.HDR + 93], f32[M.HDR + 94]);
-      if (i32[M.HDR + 29] > 0) audio.botShot(0, 0.55);
-      (COPY.hudSfx || []).forEach(([o, cue, ms, st]) => {
-        if (i32[M.HDR + o] <= 0) return;
-        audio.play(cue);
-        if (vib && ms) rumble(ms, st);
-      });
-
       const kfc = i32[M.HDR + 53], kfk = Array.from({ length: kfc }, (_, i) => i32.subarray(M.HDR + 96 + i * 4, M.HDR + 100 + i * 4).join(',')).join('|');
       if (kfk !== lastKfKey) {
         lastKfKey = kfk;
@@ -1091,43 +1386,26 @@ function _snap_runtime_js()::String
         });
       }
       if (dom.xh) { dom.xh.style.opacity = f32[M.HDR + 65].toFixed(3); dom.xh.style.setProperty('--xh-gap', `${f32[M.HDR + 64].toFixed(1)}px`); }
-      const scOn = i32[M.HDR + 39] === 1, breathOn = scOn && i32[M.HDR + 40] === 1, popOn = f32[M.HDR + 70] > 0.01, medOn = f32[M.HDR + 71] > 0.01, rspT = f32[M.HDR + 75], kcOn = i32[M.HDR + 45] === 1, fa = i32[M.HDR + 46], sa = i32[M.HDR + 47], sbOpen = i32[M.UI + 4] === 1, cf = i32[M.UI + 18] === 2 ? i32[M.HDR + 115] : 0;
-      [
-        [dom.hitm, 'is-active', f32[M.HDR + 74] > 0.001], [dom.hitm, 'is-kill', i32[M.HDR + 7] >= 3], [dom.scope, 'is-active', scOn], [dom.breath, 'is-active', scOn], [dom.breath, 'is-holding', breathOn],
-        [dom.popup, 'is-active', popOn], [dom.medal, 'is-active', medOn], [dom.respawn, 'is-active', rspT > 0.05], [dom.kcBar, 'is-active', kcOn], [dom.domCapBar, 'is-active', cf > 0],
-        [dom.relHint, 'is-active', i32[M.HDR + 42] === 1], [dom.relBar, 'is-active', f32[M.HDR + 73] > 0.001], [dom.eqFrag, 'is-empty', fa <= 0], [dom.eqStun, 'is-empty', sa <= 0], [dom.sb, 'is-active', sbOpen],
-      ].forEach(([n, c, on]) => tog(n, c, on));
-      [[dom.vig, 'opacity', f32[M.HDR + 66].toFixed(3)], [dom.myBar, 'width', `${f32[M.HDR + 68].toFixed(1)}%`], [dom.enBar, 'width', `${f32[M.HDR + 69].toFixed(1)}%`], [dom.relFill, 'width', `${(f32[M.HDR + 73] * 100).toFixed(1)}%`], cf > 0 && [dom.domCapFill, 'width', `${(f32[M.HDR + 116] * 100).toFixed(1)}%`]].forEach(it => it && it[0] && (it[0].style[it[1]] = it[2]));
+      const rspT = f32[M.HDR + 75], rfrac = f32[M.HDR + 73], cf = i32[M.UI + 18] === 2 ? i32[M.HDR + 115] : 0;
+      tog(dom.respawn, 'is-active', rspT > 0.05);
+      tog(dom.relBar, 'is-active', rfrac > 0.001);
+      [[dom.vig, 'opacity', f32[M.HDR + 66].toFixed(3)], [dom.myBar, 'width', `${f32[M.HDR + 68].toFixed(1)}%`], [dom.enBar, 'width', `${f32[M.HDR + 69].toFixed(1)}%`], [dom.relFill, 'width', `${(rfrac * 100).toFixed(1)}%`], cf > 0 && [dom.domCapFill, 'width', `${(f32[M.HDR + 116] * 100).toFixed(1)}%`]].forEach(it => it && it[0] && (it[0].style[it[1]] = it[2]));
       if (dom.hurtArc) Object.assign(dom.hurtArc.style, { opacity: f32[M.HDR + 86].toFixed(3), transform: `translate(-50%,-50%) rotate(${f32[M.HDR + 85].toFixed(1)}deg)` });
       if (i32[M.UI + 18] === 2) dom.domPills.forEach((f, idx) => {
         const ow = i32[M.HDR + 50 + idx], prg = Math.abs(f32[M.HDR + 90 + idx]);
         [['is-neutral', ow === 0], ['is-friendly', ow === i32[M.UI + 64]], ['is-hostile', ow > 0 && ow !== i32[M.UI + 64]], ['is-contested', prg > 0.02 && prg < 0.98]].forEach(([k, on]) => tog(f, k, on));
       });
-      const mt = Math.max(0, Math.floor(f32[M.HDR + 72])), stk = i32[M.HDR + 11];
-      [
-        [dom.timer, `${Math.floor(mt / 60)}:${String(mt % 60).padStart(2, '0')}`], [dom.myK, String(i32[M.HDR + 59])], [dom.enK, String(i32[M.HDR + 60])], [dom.fragCnt, String(fa)], [dom.stunCnt, String(sa)],
-        scOn && [dom.breathPre, breathOn ? 'STEADY' : 'HOLD'], scOn && [dom.breathPost, breathOn ? '' : 'TO STEADY'], cf > 0 && [dom.domCapLbl, `CAPTURING ${String.fromCharCode(64 + cf)}`],
-        popOn && [dom.popup, `+${i32[M.HDR + 48]}`], medOn && [dom.medal, COPY.medals?.[i32[M.HDR + 49]] || 'KILL'],
-        rspT > 0.05 && [dom.respawn, `KILLED IN ACTION • RESPAWN ${rspT.toFixed(1)}s`], kcOn && [dom.kcFooter, `${nameOf(i32[M.HDR + 56])} [${COPY.kfWeap[i32[M.HDR + 58]] || 'M4A1'}] ${nameOf(i32[M.HDR + 57])}`],
-      ].forEach(it => it && setTxt(it[0], it[1]));
-      if (dom.status) {
-        const c = i32[M.HDR + 43];
-        setTxt(dom.status, COPY.status[c + 1]);
-        [['is-win', c > 0], ['is-lose', c < 0], ['is-tie', c === 0]].forEach(([k, on]) => tog(dom.status, k, on));
-      }
-      dom.streaks.forEach(([row, lbl, off, req, nm]) => {
-        const s = i32[M.HDR + off];
-        [['is-ready', s === 1], ['is-active', s === 2]].forEach(([k, on]) => tog(row, k, on));
-        setTxt(lbl, s === 2 ? `${nm} ACTIVE` : (s === 1 ? `${nm} READY` : `${Math.min(stk, req)}/${req} ${nm}`));
-      });
-      const w = i32[M.HDR + 1], mag = i32[M.HDR + 4], mcap = i32[M.HDR + 5], res = i32[M.HDR + 6], low = i32[M.HDR + 41], ak = `${w}|${mag}|${mcap}|${res}|${i32[M.HDR + 2]}|${low}`;
+      const mt = Math.max(0, Math.floor(f32[M.HDR + 72]));
+      setTxt(dom.timer, `${Math.floor(mt / 60)}:${String(mt % 60).padStart(2, '0')}`);
+      if (rspT > 0.05) setTxt(dom.respawn, `KILLED IN ACTION • RESPAWN ${rspT.toFixed(1)}s`);
+      if (i32[M.HDR + 45] === 1) setTxt(dom.kcFooter, `${nameOf(i32[M.HDR + 56])} [${COPY.kfWeap[i32[M.HDR + 58]] || 'M4A1'}] ${nameOf(i32[M.HDR + 57])}`);
+      const mag = i32[M.HDR + 4], mcap = i32[M.HDR + 5], low = i32[M.HDR + 41], ak = `${mag}|${mcap}|${low}`;
       if (ak !== lastAmmoKey) {
         lastAmmoKey = ak;
-        [[dom.res, String(res)], [dom.weapName, COPY.weapons?.[w]?.short || 'M4A1'], [dom.stance, COPY.stances[i32[M.HDR + 2]] || 'STAND']].forEach(([n, v]) => setTxt(n, v));
         const cap = Math.min(dom.ammoTicks.length, mcap);
         dom.ammoTicks.forEach((tk, i) => (tk.className = i >= cap ? 'ammo-tick is-hidden-row' : `ammo-tick ${i < mag ? (low ? 'is-low' : 'is-on') : 'is-off'}`));
       }
-      if (sbOpen) patchSB(dom.sbRows, i32);
+      if (i32[M.UI + 4] === 1) patchSB(dom.sbRows, i32);
     }
 
     function frame(ts) {
@@ -1150,20 +1428,19 @@ function _snap_runtime_js()::String
       if (gp) for (let b = 0; b < 16; b++) if (gp.buttons[b] && (gp.buttons[b].pressed || gp.buttons[b].value > 0.35)) pbtns |= (1 << b);
       let kmask = (mouseFire ? 256 : 0) | (mouseAds ? 512 : 0);
       (COPY.keyBits || []).forEach(([code, bit]) => { if (keys[code]) kmask |= bit; });
-      const [mdx, mdy, wd, em] = [pendingDx, pendingDy, pendingWheel, extraMask];
-      pendingDx = pendingDy = pendingWheel = extraMask = 0;
+      const [mdx, mdy, wd] = [pendingDx, pendingDy, pendingWheel];
+      pendingDx = pendingDy = pendingWheel = 0;
       const c = dom.canvas, aspect = c?.clientHeight > 0 ? c.clientWidth / c.clientHeight : 16 / 9;
       const [m0] = memViews(), curM = mapCache[m0[M.UI + 17]] || mapCache[0];
       wasmEx.snap_set_meshes((curM.props ? 1 : 0) | (curM.exterior ? 2 : 0) | (meshes.opTorso && meshes.opLeg ? 4 : 0) | (meshes.weap[m0[M.HDR + 1]] ? 8 : 0));
       const t0 = performance.now();
-      wasmEx.snap_frame_tick(dt, aspect, mdx, mdy, plx, ply, prx, pry, pbtns, kmask, em, wd);
+      wasmEx.snap_frame_tick(dt, aspect, mdx, mdy, plx, ply, prx, pry, pbtns, kmask, 0, wd);
       simMsAvg = simMsAvg * 0.9 + (performance.now() - t0) * 0.1;
       const [i32, f32] = memViews();
       if (i32[M.HDR + 16] > 0) shotLatch = 1;
       renderGPU(i32, f32);
       syncUI(i32, f32);
       syncHUD(i32, f32);
-      if (i32[M.UI] === 6 && i32[M.UI + 2] === 0) blitRadar(i32, f32);
       if (ws?.readyState === 1 && mpSlot > 0 && i32[M.UI] === 6) {
         if (ts - mpLastPoseTs >= 40) {
           mpLastPoseTs = ts;
@@ -1200,11 +1477,8 @@ function _snap_runtime_js()::String
       wasmEx = ex;
       Object.entries(COPY.dom || {}).forEach(([k, s]) => (dom[k] = q(s)));
       Object.entries(COPY.domAll || {}).forEach(([k, s]) => (dom[k] = qa(s)));
-      Object.assign(dom, {
-        radarCtx: dom.radar?.getContext('2d'),
-        statBars: ['dmg', 'rng', 'acc', 'mob', 'rof'].map(k => [q(`[data-stat-${k}]`), q(`[data-stat-${k}-bonus]`)]),
-        streaks: (COPY.streaks || []).map(([k, off, req, nm]) => [q(`[data-streak-row="${k}"]`), q(`[data-${k}-lbl]`), off, req, nm]),
-      });
+      dom.radarCtx = dom.radar?.getContext('2d');
+      dom.statBars = ['dmg', 'rng', 'acc', 'mob', 'rof'].map(k => [q(`[data-stat-${k}]`), q(`[data-stat-${k}-bonus]`)]);
       ex.snap_init_map(0, 0);
       initGPU();
       initWS();
@@ -1217,7 +1491,7 @@ function _snap_runtime_js()::String
       el.addEventListener('click', ev => {
         const t = ev.target.closest('[data-act],[data-cac-weapon],[data-cac-slot],[data-cac-p1],[data-cac-p2],[data-cac-p3],[data-opt-step],[data-opt],[data-pr-step],[data-spawn-class],[data-roster-idx]');
         if (!t) return;
-        audio.play('select');
+        ex.snap_play_sfx(1);
         const a = t.dataset.act, ds = t.dataset, dMatch = DS_ACT.find(([k]) => ds[k] != null);
         if (a && SIMPLE[a]) {
           if (SIMPLE[a][2] === -1) exitPL();
@@ -1265,31 +1539,26 @@ function _snap_runtime_js()::String
           if (idx >= 0) act(11, idx);
         }
       });
-      const nav = (ev, sfx, id, arg) => {
-        ev.preventDefault();
-        if (sfx) audio.play(sfx);
-        act(id, arg);
-      };
-      const onKey = ev => {
-        keys[ev.code] = true;
-        if (lastScreen === 0 && (ev.code === 'Enter' || ev.code === 'Space')) return nav(ev, 'select', 1, 1);
-        if (ev.code === 'Escape' && (lastScreen === 3 || lastScreen === 4 || lastScreen === 5)) return nav(ev, 'select', 2, 0);
-        if (lastScreen === 4 && (ev.code === 'ArrowLeft' || ev.code === 'ArrowRight')) return nav(ev, 'select', ev.code === 'ArrowLeft' ? 10 : 9, memViews()[0][M.UI + 15]);
-        if ((lastScreen !== 6 || lastPaused === 1) && lastScreen !== 0 && ['ArrowUp', 'ArrowDown', 'Enter'].includes(ev.code)) return nav(ev, ev.code === 'Enter' ? 'select' : 'hover', 28, ev.code === 'Enter' ? 0 : (ev.code === 'ArrowDown' ? 1 : -1));
-        if (ev.code === 'Tab') return nav(ev, null, 21, 1);
-        if (lastScreen === 6 && (ev.code === 'KeyP' || (ev.code === 'Escape' && !pointerLocked))) return nav(ev, null, 14, 0);
-        if (lastScreen === 6 && lastPaused === 0) extraMask |= ({ KeyV: 1, KeyG: 2, KeyE: 4, KeyQ: 8 }[ev.code] || 0);
+      const fwdKey = (ev, down) => {
+        keys[ev.code] = !!down;
+        const kid = KEY_IDS[ev.code];
+        if (!kid) return;
+        if (ex.snap_key_event(kid, down, pointerLocked ? 1 : 0)) ev.preventDefault();
+        syncUI(...memViews());
       };
       [
-        ['keydown', onKey], ['keyup', ev => { keys[ev.code] = false; if (ev.code === 'Tab') act(21, 0); }], ['blur', clearKeys],
+        ['keydown', ev => fwdKey(ev, 1)], ['keyup', ev => fwdKey(ev, 0)], ['blur', clearKeys],
         ['mousemove', ev => { if (pointerLocked) { pendingDx += ev.movementX || 0; pendingDy += ev.movementY || 0; } }],
         ['mousedown', ev => {
           if (lastScreen !== 6 || lastPaused !== 0) return;
-          if (!pointerLocked && ev.target === dom.canvas) { audio.ensure(); safeLock(); }
-          if (ev.button === 0) mouseFire = true;
-          if (ev.button === 2) mouseAds = true;
+          if (!pointerLocked && ev.target === dom.canvas) { ensureAudio(); safeLock(); }
+          if (ev.button === 0 || (ev.buttons & 1)) mouseFire = true;
+          if (ev.button === 2 || (ev.buttons & 2)) mouseAds = true;
         }],
-        ['mouseup', ev => { if (ev.button === 0) mouseFire = false; if (ev.button === 2) mouseAds = false; }],
+        ['mouseup', ev => {
+          if (ev.button === 0) mouseFire = false;
+          if (ev.button === 2) mouseAds = false;
+        }],
         ['wheel', ev => { if (lastScreen === 6 && lastPaused === 0) pendingWheel += ev.deltaY > 0 ? 1 : -1; }, { passive: true }],
         ['contextmenu', ev => { if (lastScreen === 6) ev.preventDefault(); }],
       ].forEach(([ev, fn, opt]) => window.addEventListener(ev, fn, opt));
@@ -1302,7 +1571,7 @@ function _snap_runtime_js()::String
       if (urlRoom) act(24, 0);
       requestAnimationFrame(frame);
     }
-    return { bindExports };
+    return { snap_host, bindExports };
   };
 })();
 """

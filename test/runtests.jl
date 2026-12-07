@@ -679,30 +679,28 @@ end
     js_block = split(split(wg_src, "function _snap_runtime_js()::String")[2], "function _snap_hydrate_js")[1]
     js_body = split(split(js_block, "raw\"\"\"\n")[2], "\n\"\"\"")[1]
 
-    combined_consumer = js_body * "\n" * pa_src
+    # Verify audio synthesis, radar rendering & HUD copy moved OUT of JS/JSON and INTO compiled Julia WasmGC!
+    @test !occursin("blitRadar", js_body)
+    @test !occursin("createAudio", js_body)
+    @test !occursin("\"wsfx\"", pa_src)
+    @test !occursin("\"hudSfx\"", pa_src)
+    @test !occursin("\"medals\"", pa_src)
+    @test occursin("_snap_emit_audio!", wg_src)
+    @test occursin("_snap_draw_radar!", wg_src)
+    @test occursin("ccall((:a_noise, \"snap_host\")", wg_src)
+    @test occursin("ccall((:r_begin, \"snap_host\")", wg_src)
+    @test occursin("snap_key_event", wg_src)
     for (jl_pat, cons_pat) in [
-        ("_lm_i32!(h, Int32(7),", "M.HDR + 7"),
         ("_lm_i32!(h, Int32(16),", "M.HDR + 16"),
-        ("_lm_i32!(h, Int32(17),", "M.HDR + 17"),
-        ("_lm_i32!(h, Int32(18),", "[18,\"kill\""),
-        ("_lm_i32!(h, Int32(19),", "[19,\"hurt\""),
-        ("_lm_i32!(h, Int32(20),", "[20,\"streak\""),
-        ("_lm_i32!(h, Int32(21),", "[21,\"step\""),
-        ("_lm_i32!(h, Int32(22),", "[22,\"reload\""),
-        ("_lm_i32!(h, Int32(23),", "M.HDR + 23"),
-        ("_lm_i32!(h, Int32(24),", "[24,\"strike\""),
-        ("_lm_i32!(h, Int32(25),", "[25,\"boom0\""),
-        ("_lm_i32!(h, Int32(26),", "[26,\"boom0\""),
-        ("_lm_i32!(h, Int32(27),", "[27,\"boom1\""),
-        ("_lm_i32!(h, Int32(28),", "[28,\"knife\""),
+        ("_lm_i32!(h, Int32(45),", "M.HDR + 45"),
         ("_lm_i32!(h, Int32(53),", "M.HDR + 53"),
-        ("_lm_i32!(h, Int32(113),", "[113,\"dry\""),
+        ("_lm_i32!(h, Int32(54),", "M.HDR + 54"),
         ("_lm_i32!(h, Int32(115),", "M.HDR + 115"),
         ("_lm_f32!(h, Int32(116),", "M.HDR + 116"),
         ("_lm_i32!(b, Int32(67),", "M.UI + 67"),
     ]
         @test occursin(jl_pat, wg_src)
-        @test occursin(cons_pat, combined_consumer)
+        @test occursin(cons_pat, js_body)
     end
 
     # 2. Verify JS FFI shim cleanliness (zero horizontal semicolon-crushing, zero em-dashes)
@@ -718,8 +716,8 @@ end
     n_signals = length(collect(eachmatch(r"create_signal\(", pa_src)))
     n_memos   = length(collect(eachmatch(r"create_memo\(", pa_src)))
     n_effects = length(collect(eachmatch(r"create_effect\(", pa_src)))
-    @test n_signals >= 20
-    @test n_memos >= 50
+    @test n_signals >= 45
+    @test n_memos >= 80
     @test n_effects == 0
 
     # 4. Zero em-dashes across core source & assets
@@ -749,7 +747,8 @@ end
         const exps = WebAssembly.Module.exports(mod).map(e => e.name);
         const req = [
             "snap_init_map", "snap_ui_action", "snap_set_meshes", "snap_frame_tick",
-            "snap_mp_set_remote", "snap_mp_apply_dmg", "snap_mp_credit_kill", "snap_mp_sync_room"
+            "snap_mp_set_remote", "snap_mp_apply_dmg", "snap_mp_credit_kill", "snap_mp_sync_room",
+            "snap_key_event", "snap_play_sfx"
         ];
         for (const r of req) {
             if (!exps.includes(r)) {
@@ -757,10 +756,19 @@ end
                 process.exit(2);
             }
         }
+        const hostCalls = { a_noise: 0, a_tone: 0, r_begin: 0, r_quad: 0 };
         const imps = {};
         for (const imp of WebAssembly.Module.imports(mod)) {
             if (!imps[imp.module]) imps[imp.module] = {};
-            if (imp.kind === "function") imps[imp.module][imp.name] = () => 0;
+            if (imp.kind === "function") {
+                if (imp.module === "snap_host" && imp.name === "r_begin") {
+                    imps[imp.module][imp.name] = () => { hostCalls.r_begin++; return 156; };
+                } else if (imp.module === "snap_host" && imp.name in hostCalls) {
+                    imps[imp.module][imp.name] = () => { hostCalls[imp.name]++; return 0; };
+                } else {
+                    imps[imp.module][imp.name] = () => 0;
+                }
+            }
         }
         const inst = new WebAssembly.Instance(mod, imps);
         const ex = inst.exports;
@@ -769,20 +777,25 @@ end
         ex.snap_set_meshes(15);
         ex.snap_ui_action(4, 0);
         ex.snap_frame_tick(0.016, 1.777, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        // Spawn into live match and fire weapon (kmask bit 256 = IN_BTN_FIRE) to verify casings/impacts throw 0 Wasm exceptions
-        ex.snap_ui_action(12, 0); // launch assault class
-        ex.snap_frame_tick(0.016, 1.777, 0, 0, 0, 0, 0, 0, 0, 256, 0, 0);
+        // Spawn into live match, toggle ADS via F (bit 262144), toggle Controls via H (kid=10), and fire (bit 256)
+        ex.snap_ui_action(12, 0);
+        ex.snap_key_event(10, 1, 1);
+        ex.snap_frame_tick(0.016, 1.777, 0, 0, 0, 0, 0, 0, 0, 262144 | 256, 0, 0);
         const i32 = new Int32Array(ex.memory.buffer);
         if (i32[16] <= 0 || i32[4] !== 29) {
             console.error("FIRE_CHECK_FAIL: ev_shot=" + i32[16] + " mag=" + i32[4]);
             process.exit(3);
+        }
+        if (hostCalls.a_noise < 1 || hostCalls.a_tone < 1 || hostCalls.r_begin < 1 || hostCalls.r_quad < 1) {
+            console.error("HOST_CALLS_FAIL:" + JSON.stringify(hostCalls));
+            process.exit(4);
         }
         ex.snap_mp_sync_room(1, 0, 10.0, 2, 1, 1, 30, 4);
         ex.snap_mp_set_remote(2, 1, 5.0, 0.0, 5.0, 0.0, 0.0, 100.0, 2, 0, 4, 1, 0);
         process.stdout.write("WASM_OK:" + req.length);
         """
         smoke_out = read(Cmd([node_bin, "-e", smoke_js, wasm_path]), String)
-        @test smoke_out == "WASM_OK:8"
+        @test smoke_out == "WASM_OK:10"
     end
 end
 

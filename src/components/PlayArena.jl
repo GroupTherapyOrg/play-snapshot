@@ -174,7 +174,7 @@ const _SVG_BONEYARD_BLUEPRINT = """<svg class="map-blueprint-svg" viewBox="0 0 2
 </svg>"""
 
 # All UI copy & audio/asset tables live strictly in Julia (injected via data-snap-copy; ZERO game tables in JS!)
-const _SNAP_COPY_JSON = """{"screens":["TITLE","MAIN","LOBBY","CLASS","OPTIONS","CHOOSE_CLASS","PLAYING","VICTORY"],"mapFiles":["oilyard","concourse","boneyard"],"weapMeshes":["m4_carbine","interceptor_408","ump45_smg","deagle_sidearm"],"optKeys":["sens","layout","invert","vib","vol","perf"],"privKeys":{"map":1,"mode":2,"limit":3,"bots":4},"simpleActs":{"enter-main":[1,1],"main-cac":[3,0],"lobby-cac":[3,0],"choose-cac":[3,0],"main-options":[4,0],"lobby-options":[4,0],"back-title":[1,0],"victory-main":[1,1],"cac-back":[2,0],"opt-back":[2,0],"choose-back":[2,0],"pause-resume":[15,0,1],"pause-class":[17,0,-1],"pause-menu":[18,0,-1],"pause-options":[19,0,-1],"victory-redeploy":[1,2,0]},"streaks":[["uav",13,3,"UAV"],["strike",14,5,"STRIKE"],["harrier",15,7,"HARRIER"]],"wsfx":[[0.1,1200,0.8,0.34,155,48,0.08,0.28],[0.26,700,0.6,0.52,125,36,0.18,0.44],[0.08,1650,1.0,0.28,195,62,0.06,0.22],[0.16,950,0.7,0.44,140,42,0.12,0.36]],"sfx":{"hover":[["t",620,740,0.032,0.045,"sine",0]],"select":[["t",520,880,0.055,0.075,"triangle",0]],"kill":[["t",660,990,0.11,0.16,"triangle",0],["t",990,1320,0.14,0.12,"sine",0.055]],"reload":[["n",0.05,1900,2.2,0.12,0,"bandpass"],["t",460,620,0.045,0.08,"triangle",0.03]],"dry":[["n",0.025,2800,3.2,0.11,0,"bandpass"],["t",980,520,0.022,0.07,"square",0]],"step":[["n",0.045,360,1.4,0.075,0,"lowpass"]],"hurt":[["t",150,72,0.11,0.2,"sawtooth",0]],"knife":[["n",0.1,2400,1.8,0.24,0,"bandpass"],["t",380,140,0.08,0.15,"sawtooth",0]],"streak":[["t",440,660,0.1,0.16,"triangle",0],["t",660,880,0.14,0.16,"triangle",0.09]],"uav":[["t",1180,1420,0.07,0.06,"sine",0]],"strike":[["n",0.5,420,0.7,0.3,0,"bandpass"],["t",240,95,0.42,0.24,"sawtooth",0.05]],"boom0":[["n",0.42,240,0.5,0.52,0,"lowpass"],["t",95,28,0.36,0.42,"sawtooth",0]],"boom1":[["t",2650,2400,0.34,0.18,"sine",0],["n",0.18,2200,1.4,0.25,0,"bandpass"]]},"keyBits":[["KeyW",1],["ArrowUp",1],["KeyS",2],["ArrowDown",2],["KeyA",4],["ArrowLeft",4],["KeyD",8],["ArrowRight",8],["Space",16],["ShiftLeft",32],["ShiftRight",32],["KeyC",64],["KeyZ",128],["ControlLeft",128],["KeyR",1024],["Digit1",2048],["Digit2",4096],["Digit3",8192],["Digit4",32768],["Digit5",65536],["Digit6",131072]],"stances":["STAND","CROUCH","PRONE"],"status":["LOSING","TIED","WINNING"],"kfWeap":["M4A1","INT.408","UMP-45","DEAGLE","KNIFE","FRAG","STRIKE","HARRIER","FALL"],"medals":["","FIRST BLOOD","HEADSHOT","DOUBLE KILL","MULTI KILL","QUICKSCOPE","","","","","","UAV READY","AIRSTRIKE READY","HARRIER READY"],"weapons":[{"short":"M4A1 CARBINE"},{"short":"INTERCEPTOR"},{"short":"UMP-45"},{"short":"DESERT EAGLE"}],"roster":[{"tag":"TF141","name":"OPERATOR","rank":70,"title":"JOINED THE CLUB","motto":"SQUAD LEADER","self":true},{"tag":"TF141","name":"GHOST-01","rank":70,"title":"DEAD SILENCE","motto":"OVERWATCH"},{"tag":"RGR","name":"VIPER-02","rank":64,"title":"HEADHUNTER","motto":"FLANKER"},{"tag":"SOG","name":"APEX-03","rank":70,"title":"THE DESTROYER","motto":"POINTMAN"},{"tag":"TF141","name":"RECON-04","rank":52,"title":"SILENT STRIKE","motto":"MID-TOWER"},{"tag":"RGR","name":"TITAN-05","rank":70,"title":"UNSTOPPABLE","motto":"HEAVY ASSAULT"},{"tag":"SOG","name":"ECHO-06","rank":45,"title":"HIGH COMMAND","motto":"SUPPORT"},{"tag":"LIVE","name":"PLAYER-8","rank":70,"title":"SQUADMATE","motto":"ONLINE PLAYER"}],"dom":{"canvas":"[data-snap-canvas]","radar":"[data-snap-radar]","pause":"[data-snap-pause]","perf":"[data-snap-perf]","piKd":"[data-pi-kd]","piScore":"[data-pi-score]","piStreak":"[data-pi-streak]","piK":"[data-pi-k]","victoryStats":"[data-snap-victory-stats]","lobbyCd":"[data-lobby-countdown]","roomCode":"[data-room-code]","rosterSub":"[data-roster-sub]","rosterCount":"[data-roster-count]","ccTag":"[data-cc-tag]","ccRank":"[data-cc-rank]","xh":"[data-snap-crosshair]","hitm":"[data-snap-hitmarker]","scope":"[data-snap-scope]","breath":"[data-scope-breath]","breathPre":"[data-breath-pre]","breathPost":"[data-breath-post]","popup":"[data-snap-popup]","medal":"[data-snap-medal]","respawn":"[data-snap-respawn]","kcBar":"[data-killcam-bar]","kcFooter":"[data-kc-footer]","domCapBar":"[data-dom-cap-bar]","domCapLbl":"[data-dom-cap-lbl]","domCapFill":"[data-dom-cap-fill]","relHint":"[data-reload-hint]","relBar":"[data-snap-reload-bar]","relFill":"[data-snap-reload-fill]","eqFrag":"[data-equip-frag]","eqStun":"[data-equip-stun]","sb":"[data-snap-scoreboard]","vig":"[data-snap-vignette]","myBar":"[data-hud-my-bar]","enBar":"[data-hud-en-bar]","hurtArc":"[data-snap-hurt-arc]","timer":"[data-hud-timer]","myK":"[data-hud-my-k]","enK":"[data-hud-en-k]","fragCnt":"[data-frag-cnt]","stunCnt":"[data-stun-cnt]","status":"[data-hud-status]","res":"[data-snap-res]","weapName":"[data-snap-weap-name]","stance":"[data-hud-stance]"},"hudSfx":[[18,"kill",110,0.72],[19,"hurt",130,0.85],[20,"streak",0,0],[21,"step",0,0],[22,"reload",0,0],[24,"strike",0,0],[25,"boom0",240,0.95],[26,"boom0",160,0.8],[27,"boom1",140,0.6],[28,"knife",65,0.5],[113,"dry",0,0]],"domAll":{"rosterRows":".roster-row","domPills":"[data-dom-flag]","kfRows":"[data-snap-killfeed] .kf-row","sbRows":"[data-snap-sb-body] tr","victorySbRows":"[data-victory-sb-body] tr","ammoTicks":"[data-ammo-ticks] .ammo-tick"},"dsActs":[["cacSlot",36],["cacWeapon",5],["cacP1",6],["cacP2",7],["cacP3",8],["rosterIdx",20]]}"""
+const _SNAP_COPY_JSON = """{"screens":["TITLE","MAIN","LOBBY","CLASS","OPTIONS","CHOOSE_CLASS","PLAYING","VICTORY"],"mapFiles":["oilyard","concourse","boneyard"],"weapMeshes":["m4_carbine","interceptor_408","ump45_smg","deagle_sidearm"],"optKeys":["sens","layout","invert","vib","vol","perf"],"privKeys":{"map":1,"mode":2,"limit":3,"bots":4},"simpleActs":{"enter-main":[1,1],"main-cac":[3,0],"lobby-cac":[3,0],"choose-cac":[3,0],"main-options":[4,0],"lobby-options":[4,0],"back-title":[1,0],"victory-main":[1,1],"cac-back":[2,0],"opt-back":[2,0],"choose-back":[2,0],"pause-resume":[15,0,1],"pause-class":[17,0,-1],"pause-menu":[18,0,-1],"pause-options":[19,0,-1],"victory-redeploy":[1,2,0]},"keyBits":[["KeyW",1],["ArrowUp",1],["KeyS",2],["ArrowDown",2],["KeyA",4],["ArrowLeft",4],["KeyD",8],["ArrowRight",8],["Space",16],["ShiftLeft",32],["ShiftRight",32],["KeyC",64],["KeyZ",128],["ControlLeft",128],["KeyR",1024],["Digit1",2048],["Digit2",4096],["Digit3",8192],["Digit4",32768],["Digit5",65536],["Digit6",131072],["KeyF",262144]],"kfWeap":["M4A1","INT.408","UMP-45","DEAGLE","KNIFE","FRAG","STRIKE","HARRIER","FALL"],"roster":[{"tag":"TF141","name":"OPERATOR","rank":70,"title":"JOINED THE CLUB","motto":"SQUAD LEADER","self":true},{"tag":"TF141","name":"GHOST-01","rank":70,"title":"DEAD SILENCE","motto":"OVERWATCH"},{"tag":"RGR","name":"VIPER-02","rank":64,"title":"HEADHUNTER","motto":"FLANKER"},{"tag":"SOG","name":"APEX-03","rank":70,"title":"THE DESTROYER","motto":"POINTMAN"},{"tag":"TF141","name":"RECON-04","rank":52,"title":"SILENT STRIKE","motto":"MID-TOWER"},{"tag":"RGR","name":"TITAN-05","rank":70,"title":"UNSTOPPABLE","motto":"HEAVY ASSAULT"},{"tag":"SOG","name":"ECHO-06","rank":45,"title":"HIGH COMMAND","motto":"SUPPORT"},{"tag":"LIVE","name":"PLAYER-8","rank":70,"title":"SQUADMATE","motto":"ONLINE PLAYER"}],"dom":{"canvas":"[data-snap-canvas]","radar":"[data-snap-radar]","pause":"[data-snap-pause]","perf":"[data-snap-perf]","piKd":"[data-pi-kd]","piScore":"[data-pi-score]","piStreak":"[data-pi-streak]","piK":"[data-pi-k]","victoryStats":"[data-snap-victory-stats]","lobbyCd":"[data-lobby-countdown]","roomCode":"[data-room-code]","rosterSub":"[data-roster-sub]","rosterCount":"[data-roster-count]","ccTag":"[data-cc-tag]","ccRank":"[data-cc-rank]","xh":"[data-snap-crosshair]","respawn":"[data-snap-respawn]","kcFooter":"[data-kc-footer]","domCapFill":"[data-dom-cap-fill]","relBar":"[data-snap-reload-bar]","relFill":"[data-snap-reload-fill]","vig":"[data-snap-vignette]","myBar":"[data-hud-my-bar]","enBar":"[data-hud-en-bar]","hurtArc":"[data-snap-hurt-arc]","timer":"[data-hud-timer]"},"domAll":{"rosterRows":".roster-row","domPills":"[data-dom-flag]","kfRows":"[data-snap-killfeed] .kf-row","sbRows":"[data-snap-sb-body] tr","victorySbRows":"[data-victory-sb-body] tr","ammoTicks":"[data-ammo-ticks] .ammo-tick"},"dsActs":[["cacSlot",36],["cacWeapon",5],["cacP1",6],["cacP2",7],["cacP3",8],["rosterIdx",20]]}"""
 
 function _snap_brand_lockup(; large::Bool=false)
     Div(
@@ -309,6 +309,30 @@ end
     bot_count, set_bot_count             = create_signal(Int32(6))
     vote_done, set_vote_done             = create_signal(Int32(0))
     cac_slot, set_cac_slot               = create_signal(Int32(0))
+    # Round 8: Live HUD & Toggleable Controls Signals (indices 22..44, synced directly in WasmGC!)
+    controls_open, set_controls_open     = create_signal(Int32(0))
+    hud_ads_tog, set_hud_ads_tog         = create_signal(Int32(0))
+    hud_weapon, set_hud_weapon           = create_signal(Int32(0))
+    hud_stance, set_hud_stance           = create_signal(Int32(0))
+    hud_status, set_hud_status           = create_signal(Int32(0))
+    hud_scope, set_hud_scope             = create_signal(Int32(0))
+    hud_breath, set_hud_breath           = create_signal(Int32(0))
+    hud_sb_open, set_hud_sb_open         = create_signal(Int32(0))
+    hud_rel_hint, set_hud_rel_hint       = create_signal(Int32(0))
+    hud_kc_on, set_hud_kc_on             = create_signal(Int32(0))
+    hud_medal_id, set_hud_medal_id       = create_signal(Int32(0))
+    hud_dom_flag, set_hud_dom_flag       = create_signal(Int32(0))
+    hud_frag_cnt, set_hud_frag_cnt       = create_signal(Int32(1))
+    hud_stun_cnt, set_hud_stun_cnt       = create_signal(Int32(2))
+    hud_my_kills, set_hud_my_kills       = create_signal(Int32(0))
+    hud_en_kills, set_hud_en_kills       = create_signal(Int32(0))
+    hud_res_ammo, set_hud_res_ammo       = create_signal(Int32(60))
+    hud_uav_st, set_hud_uav_st           = create_signal(Int32(0))
+    hud_str_st, set_hud_str_st           = create_signal(Int32(0))
+    hud_har_st, set_hud_har_st           = create_signal(Int32(0))
+    hud_hitm_st, set_hud_hitm_st         = create_signal(Int32(0))
+    hud_streak, set_hud_streak           = create_signal(Int32(0))
+    hud_popup_val, set_hud_popup_val     = create_signal(Int32(0))
 
     # Pure-Julia WasmGC reactive memos driving live DOM classes & text directly (ZERO dead effects!)
     cls_stage    = create_memo(() -> (screen() == Int32(6) && paused() == Int32(0)) ? "snap-stage screen-play" : (paused() != Int32(0) ? "snap-stage is-paused" : "snap-stage"))
@@ -434,10 +458,53 @@ end
     cls_opt4 = create_memo(() -> focused_opt() == Int32(4) ? "opt-row is-active" : "opt-row")
     cls_opt5 = create_memo(() -> focused_opt() == Int32(5) ? "opt-row is-active" : "opt-row")
 
+    # Round 8: Live HUD & Controls Popup Pure-Julia Reactive Memos
+    cls_controls    = create_memo(() -> (screen() == Int32(6) && paused() == Int32(0) && controls_open() == Int32(1)) ? "hud-controls-pop is-open" : "hud-controls-pop")
+    cls_ctrl_chip   = create_memo(() -> (hud_scope() == Int32(1) || hud_kc_on() == Int32(1)) ? "hud-top-right is-hidden" : (controls_open() == Int32(1) ? "hud-top-right is-open" : "hud-top-right"))
+    cls_ads_pill    = create_memo(() -> hud_ads_tog() == Int32(1) ? "hud-ads-pill is-active" : "hud-ads-pill")
+    cls_scope       = create_memo(() -> hud_scope() == Int32(1) ? "mw2-scope-overlay is-active" : "mw2-scope-overlay")
+    cls_breath      = create_memo(() -> hud_scope() == Int32(1) ? (hud_breath() == Int32(1) ? "scope-breath is-active is-holding" : "scope-breath is-active") : "scope-breath")
+    txt_breath_pre  = create_memo(() -> hud_breath() == Int32(1) ? "STEADY" : "HOLD")
+    txt_breath_post = create_memo(() -> hud_breath() == Int32(1) ? "" : "TO STEADY")
+    cls_hitm        = create_memo(() -> hud_hitm_st() == Int32(2) ? "hud-hitmarker is-active is-kill" : (hud_hitm_st() == Int32(1) ? "hud-hitmarker is-active" : "hud-hitmarker"))
+    cls_medal       = create_memo(() -> hud_medal_id() > Int32(0) ? "hud-medal is-active" : "hud-medal")
+    txt_medal       = create_memo(() -> begin
+        m = hud_medal_id()
+        m == Int32(1) ? "FIRST BLOOD" : (m == Int32(2) ? "HEADSHOT" : (m == Int32(3) ? "DOUBLE KILL" : (m == Int32(4) ? "MULTI KILL" : (m == Int32(5) ? "QUICKSCOPE" : (m == Int32(11) ? "UAV READY" : (m == Int32(12) ? "AIRSTRIKE READY" : (m == Int32(13) ? "HARRIER READY" : "KILL")))))))
+    end)
+    cls_popup       = create_memo(() -> hud_popup_val() > Int32(0) ? "hud-popup is-active" : "hud-popup")
+    txt_popup       = create_memo(() -> hud_popup_val() >= Int32(100) ? "+100" : "+50")
+    cls_dom_cap     = create_memo(() -> hud_dom_flag() > Int32(0) ? "dom-cap-bar is-active" : "dom-cap-bar")
+    txt_dom_cap     = create_memo(() -> hud_dom_flag() == Int32(1) ? "CAPTURING A" : (hud_dom_flag() == Int32(2) ? "CAPTURING B" : "CAPTURING C"))
+    cls_kc_bar      = create_memo(() -> hud_kc_on() == Int32(1) ? "mw2-killcam-bar is-active" : "mw2-killcam-bar")
+    cls_hud_status  = create_memo(() -> hud_status() > Int32(0) ? "mw2-status is-win" : (hud_status() < Int32(0) ? "mw2-status is-lose" : "mw2-status is-tie"))
+    txt_hud_status  = create_memo(() -> hud_status() > Int32(0) ? "WINNING" : (hud_status() < Int32(0) ? "LOSING" : "TIED"))
+    cls_rel_hint    = create_memo(() -> hud_rel_hint() == Int32(1) ? "hud-reload-hint is-active" : "hud-reload-hint")
+    cls_eq_frag     = create_memo(() -> hud_frag_cnt() <= Int32(0) ? "hud-equip-slot is-empty" : "hud-equip-slot")
+    cls_eq_stun     = create_memo(() -> hud_stun_cnt() <= Int32(0) ? "hud-equip-slot is-tactical is-empty" : "hud-equip-slot is-tactical")
+    txt_hud_weap    = create_memo(() -> hud_weapon() == Int32(0) ? "M4A1 CARBINE" : (hud_weapon() == Int32(1) ? "INTERCEPTOR" : (hud_weapon() == Int32(2) ? "UMP-45" : "DESERT EAGLE")))
+    txt_hud_stance  = create_memo(() -> hud_stance() == Int32(0) ? "STAND" : (hud_stance() == Int32(1) ? "CROUCH" : "PRONE"))
+    cls_sb          = create_memo(() -> hud_sb_open() == Int32(1) ? "hud-scoreboard is-active" : "hud-scoreboard")
+    cls_uav_row     = create_memo(() -> hud_uav_st() == Int32(2) ? "streak-row is-active" : (hud_uav_st() == Int32(1) ? "streak-row is-ready" : "streak-row"))
+    cls_str_row     = create_memo(() -> hud_str_st() == Int32(2) ? "streak-row is-active" : (hud_str_st() == Int32(1) ? "streak-row is-ready" : "streak-row"))
+    cls_har_row     = create_memo(() -> hud_har_st() == Int32(2) ? "streak-row is-active" : (hud_har_st() == Int32(1) ? "streak-row is-ready" : "streak-row"))
+    txt_uav_lbl     = create_memo(() -> begin
+        st = hud_uav_st(); k = hud_streak()
+        st == Int32(2) ? "UAV ACTIVE" : (st == Int32(1) ? "UAV READY" : (k == Int32(0) ? "0/3 UAV" : (k == Int32(1) ? "1/3 UAV" : (k == Int32(2) ? "2/3 UAV" : "3/3 UAV"))))
+    end)
+    txt_str_lbl     = create_memo(() -> begin
+        st = hud_str_st(); k = hud_streak()
+        st == Int32(2) ? "STRIKE ACTIVE" : (st == Int32(1) ? "STRIKE READY" : (k == Int32(0) ? "0/5 STRIKE" : (k == Int32(1) ? "1/5 STRIKE" : (k == Int32(2) ? "2/5 STRIKE" : (k == Int32(3) ? "3/5 STRIKE" : (k == Int32(4) ? "4/5 STRIKE" : "5/5 STRIKE"))))))
+    end)
+    txt_har_lbl     = create_memo(() -> begin
+        st = hud_har_st(); k = hud_streak()
+        st == Int32(2) ? "HARRIER ACTIVE" : (st == Int32(1) ? "HARRIER READY" : (k == Int32(0) ? "0/7 HARRIER" : (k == Int32(1) ? "1/7 HARRIER" : (k == Int32(2) ? "2/7 HARRIER" : (k == Int32(3) ? "3/7 HARRIER" : (k == Int32(4) ? "4/7 HARRIER" : (k == Int32(5) ? "5/7 HARRIER" : (k == Int32(6) ? "6/7 HARRIER" : "7/7 HARRIER"))))))))
+    end)
+
     Div(
         :class => cls_stage,
         Symbol("data-snap-arena") => "1",
-        Symbol("data-snap-build") => "r7-pure-julia-reactive",
+        Symbol("data-snap-build") => "r8-pure-julia-host-ffi",
         Symbol("data-snap-copy") => _SNAP_COPY_JSON,
 
         # Full-viewport WebGPU 4x MSAA HDR 3D Arena Canvas
@@ -912,7 +979,7 @@ end
 
             # Tapered Mil-Dot Sniper Scope Overlay + Hold Breath Prompt
             Div(
-                :class => "mw2-scope-overlay",
+                :class => cls_scope,
                 Symbol("data-snap-scope") => "1",
                 Div(
                     :class => "scope-ring",
@@ -921,31 +988,64 @@ end
                     Div(:class => "scope-dot"),
                 ),
                 Div(
-                    :class => "scope-breath",
+                    :class => cls_breath,
                     Symbol("data-scope-breath") => "1",
-                    Span(Symbol("data-breath-pre") => "1", "HOLD"),
+                    Span(Symbol("data-breath-pre") => "1", txt_breath_pre),
                     Span(:class => "breath-key", "SHIFT"),
-                    Span(Symbol("data-breath-post") => "1", "TO STEADY"),
+                    Span(Symbol("data-breath-post") => "1", txt_breath_post),
                 ),
             ),
 
             # Iconic X Hitmarker
             Div(
-                :class => "hud-hitmarker",
+                :class => cls_hitm,
                 Symbol("data-snap-hitmarker") => "1",
                 Span(:class => "hm-1"), Span(:class => "hm-2"),
                 Span(:class => "hm-3"), Span(:class => "hm-4"),
             ),
 
             # Score Popup, Medal Banner, Respawn Notice
-            Div(:class => "hud-medal", Symbol("data-snap-medal") => "1", "FIRST BLOOD"),
-            Div(:class => "hud-popup", Symbol("data-snap-popup") => "1", "+50"),
+            Div(:class => cls_medal, Symbol("data-snap-medal") => "1", txt_medal),
+            Div(:class => cls_popup, Symbol("data-snap-popup") => "1", txt_popup),
             Div(:class => "hud-respawn", Symbol("data-snap-respawn") => "1", "KILLED IN ACTION"),
 
             # TOP-LEFT: Framed Tactical Minimap
             Div(
                 :class => "mw2-radar-wrap",
                 Canvas(:class => "mw2-radar", :width => "156", :height => "156", Symbol("data-snap-radar") => "1"),
+            ),
+
+            # TOP-RIGHT: Subtle ADS Lock Pill + [H] Controls Toggle Hint + Toggleable In-Game Controls Card
+            Div(
+                :class => cls_ctrl_chip,
+                Symbol("data-hud-ctrl-chip") => "1",
+                Span(:class => cls_ads_pill, Symbol("data-hud-ads-pill") => "1",
+                    Span(:class => "ads-dot"), Span("ADS"), Span(:class => "hud-keycap", "F")),
+                Span(:class => "hud-ctrl-hint",
+                    Span(:class => "hud-keycap", "H"), Span("CONTROLS")),
+            ),
+            Div(
+                :class => cls_controls,
+                Symbol("data-hud-controls") => "1",
+                Div(
+                    :class => "hc-head",
+                    Span(:class => "hc-title", "CONTROLS"),
+                    Span(:class => "hc-close", Span(:class => "hud-keycap", "H"), Span("HIDE")),
+                ),
+                Div(
+                    :class => "hc-grid",
+                    Div(:class => "hc-row is-featured", Span(:class => "hc-act", "Aim Down Sights"), Span(:class => "hc-key", "RMB / F")),
+                    Div(:class => "hc-row", Span(:class => "hc-act", "Fire Weapon"), Span(:class => "hc-key", "LMB")),
+                    Div(:class => "hc-row", Span(:class => "hc-act", "Move"), Span(:class => "hc-key", "W A S D")),
+                    Div(:class => "hc-row", Span(:class => "hc-act", "Sprint / Steady"), Span(:class => "hc-key", "SHIFT")),
+                    Div(:class => "hc-row", Span(:class => "hc-act", "Jump / Mantle"), Span(:class => "hc-key", "SPACE")),
+                    Div(:class => "hc-row", Span(:class => "hc-act", "Crouch / Prone"), Span(:class => "hc-key", txt_bind_crouch)),
+                    Div(:class => "hc-row", Span(:class => "hc-act", "Melee / Reload"), Span(:class => "hc-key", txt_bind_melee)),
+                    Div(:class => "hc-row", Span(:class => "hc-act", "Swap Weapon"), Span(:class => "hc-key", "1 / 2 / Q")),
+                    Div(:class => "hc-row", Span(:class => "hc-act", "Frag / Stun"), Span(:class => "hc-key", "G / E")),
+                    Div(:class => "hc-row", Span(:class => "hc-act", "Killstreaks"), Span(:class => "hc-key", "4 / 5 / 6")),
+                    Div(:class => "hc-row", Span(:class => "hc-act", "Scoreboard / Pause"), Span(:class => "hc-key", "TAB / P")),
+                ),
             ),
 
             # Domination A/B/C Flag Status Pills (visible in Domination mode)
@@ -959,15 +1059,15 @@ end
 
             # Domination Capture Progress Bar (active while capturing/neutralizing A, B, or C)
             Div(
-                :class => "dom-cap-bar",
+                :class => cls_dom_cap,
                 Symbol("data-dom-cap-bar") => "1",
-                Div(:class => "dom-cap-label", Symbol("data-dom-cap-lbl") => "1", "CAPTURING B"),
+                Div(:class => "dom-cap-label", Symbol("data-dom-cap-lbl") => "1", txt_dom_cap),
                 Div(:class => "dom-cap-track", Div(:class => "dom-cap-fill", Symbol("data-dom-cap-fill") => "1")),
             ),
 
             # Final Killcam Cinematic Letterbox Bar
             Div(
-                :class => "mw2-killcam-bar",
+                :class => cls_kc_bar,
                 Symbol("data-killcam-bar") => "1",
                 Div(
                     :class => "kc-top",
@@ -985,7 +1085,7 @@ end
             Div(
                 :class => "mw2-bl-hud",
                 Div(:class => "hud-killfeed", Symbol("data-snap-killfeed") => "1", _kf_static_rows()...),
-                Div(:class => "mw2-status is-tie", Symbol("data-hud-status") => "1", "TIED"),
+                Div(:class => cls_hud_status, Symbol("data-hud-status") => "1", txt_hud_status),
                 Div(
                     :class => "mw2-score-cluster",
                     Div(
@@ -997,12 +1097,12 @@ end
                         :class => "mw2-bars",
                         Div(:class => "mw2-bar-row",
                             Span(:class => "bar-chev", RawHtml(_SVG_CHEV_RIGHT)),
-                            Span(:class => "bar-num", Symbol("data-hud-my-k") => "1", "0"),
+                            Span(:class => "bar-num", Symbol("data-hud-my-k") => "1", hud_my_kills),
                             Div(:class => "bar-track", Div(:class => "bar-fill is-my", Symbol("data-hud-my-bar") => "1")),
                         ),
                         Div(:class => "mw2-bar-row",
                             Span(:class => "bar-chev is-empty", " "),
-                            Span(:class => "bar-num", Symbol("data-hud-en-k") => "1", "0"),
+                            Span(:class => "bar-num", Symbol("data-hud-en-k") => "1", hud_en_kills),
                             Div(:class => "bar-track", Div(:class => "bar-fill is-en", Symbol("data-hud-en-bar") => "1")),
                         ),
                     ),
@@ -1015,29 +1115,29 @@ end
                 Div(
                     :class => "mw2-streak-stack",
                     Div(
-                        :class => "streak-row",
+                        :class => cls_uav_row,
                         Symbol("data-streak-row") => "uav",
                         RawHtml(_SVG_UAV_ICO),
                         Div(:class => "streak-pill", Symbol("data-snap-uav-pill") => "1",
-                            Span(Symbol("data-uav-lbl") => "1", "0/3 UAV"), Span(:class => "hud-keycap", "4")),
+                            Span(Symbol("data-uav-lbl") => "1", txt_uav_lbl), Span(:class => "hud-keycap", "4")),
                     ),
                     Div(
-                        :class => "streak-row",
+                        :class => cls_str_row,
                         Symbol("data-streak-row") => "strike",
                         RawHtml(_SVG_STRIKE_ICO),
                         Div(:class => "streak-pill", Symbol("data-snap-strike-pill") => "1",
-                            Span(Symbol("data-strike-lbl") => "1", "0/5 STRIKE"), Span(:class => "hud-keycap", "5")),
+                            Span(Symbol("data-strike-lbl") => "1", txt_str_lbl), Span(:class => "hud-keycap", "5")),
                     ),
                     Div(
-                        :class => "streak-row",
+                        :class => cls_har_row,
                         Symbol("data-streak-row") => "harrier",
                         RawHtml(_SVG_HARRIER_ICO),
                         Div(:class => "streak-pill", Symbol("data-snap-harrier-pill") => "1",
-                            Span(Symbol("data-harrier-lbl") => "1", "0/7 HARRIER"), Span(:class => "hud-keycap", "6")),
+                            Span(Symbol("data-harrier-lbl") => "1", txt_har_lbl), Span(:class => "hud-keycap", "6")),
                     ),
                 ),
                 Div(
-                    :class => "hud-reload-hint",
+                    :class => cls_rel_hint,
                     Symbol("data-reload-hint") => "1",
                     Span("RELOAD"),
                     Span(:class => "hud-keycap", "R"),
@@ -1048,17 +1148,17 @@ end
                     Div(
                         :class => "hud-equip-row",
                         Div(
-                            :class => "hud-equip-slot",
+                            :class => cls_eq_frag,
                             Symbol("data-equip-frag") => "1",
                             RawHtml(_SVG_FRAG_ICO),
-                            Span(:class => "hud-equip-cnt", Symbol("data-frag-cnt") => "1", "1"),
+                            Span(:class => "hud-equip-cnt", Symbol("data-frag-cnt") => "1", hud_frag_cnt),
                             Span(:class => "hud-keycap", "G"),
                         ),
                         Div(
-                            :class => "hud-equip-slot is-tactical",
+                            :class => cls_eq_stun,
                             Symbol("data-equip-stun") => "1",
                             RawHtml(_SVG_STUN_ICO),
-                            Span(:class => "hud-equip-cnt", Symbol("data-stun-cnt") => "1", "2"),
+                            Span(:class => "hud-equip-cnt", Symbol("data-stun-cnt") => "1", hud_stun_cnt),
                             Span(:class => "hud-keycap", "E"),
                         ),
                     ),
@@ -1066,11 +1166,11 @@ end
                         :class => "mw2-ammo-left",
                         Div(:class => "mw2-ammo-top",
                             Div(:class => "ammo-ticks", Symbol("data-ammo-ticks") => "1", _ammo_static_ticks()...),
-                            Span(:class => "mw2-res-num", Symbol("data-snap-res") => "1", "60"),
+                            Span(:class => "mw2-res-num", Symbol("data-snap-res") => "1", hud_res_ammo),
                         ),
                         Div(:class => "mw2-ammo-sub",
-                            Span(:class => "mw2-weap-lbl", Symbol("data-snap-weap-name") => "1", "M4A1 CARBINE"),
-                            Span(:class => "mw2-stance-lbl", Symbol("data-hud-stance") => "1", "STAND"),
+                            Span(:class => "mw2-weap-lbl", Symbol("data-snap-weap-name") => "1", txt_hud_weap),
+                            Span(:class => "mw2-stance-lbl", Symbol("data-hud-stance") => "1", txt_hud_stance),
                         ),
                     ),
                     Div(:class => "mw2-dpad-ring", RawHtml(_SVG_DPAD_CROSS)),
@@ -1079,7 +1179,7 @@ end
 
             # TAB / BACK Scoreboard
             Div(
-                :class => "hud-scoreboard",
+                :class => cls_sb,
                 Symbol("data-snap-scoreboard") => "1",
                 Div(:class => "sb-title", Symbol("data-sb-title") => "1", Span(txt_map_mode), Span("  •  LIMIT "), Span(score_limit)),
                 Table(
@@ -1137,7 +1237,7 @@ end
                         Div(
                             :class => "pi-binds-grid",
                             _pi_bind("Move / Jump", "WASD / SPACE"),
-                            _pi_bind("Fire / Aim", "LMB / RMB"),
+                            _pi_bind("Fire / Aim", "LMB / RMB · F"),
                             _pi_bind("Sprint / Steady", "SHIFT"),
                             _pi_bind("Crouch / Prone", txt_bind_crouch; key_attr="data-kb-crouch"),
                             _pi_bind("Primary / Sidearm", "1 / 2 / Q"),
