@@ -476,12 +476,8 @@ function _apply_private_match_rules!(ui::SnapUIState, st::SnapSimState)::Nothing
     if ui.is_private == Int32(1)
         st.score_limit = _clamp_i32(ui.score_limit, Int32(5), Int32(200))
         bc = _clamp_i32(ui.bot_count, Int32(0), SNAP_NUM_BOTS)
-        st.active_bot_count = bc
-        b = bc + Int32(1)
-        while b <= SNAP_NUM_BOTS
-            @inbounds st.bot_alive[b] = Int32(0)
-            b += Int32(1)
-        end
+        st.desired_bot_cap = bc
+        _recompute_active_bot_count!(st)
     end
     return nothing
 end
@@ -594,7 +590,17 @@ function snap_ui_action!(ui::SnapUIState, st::SnapSimState, act_id::Int32, arg::
         ui.focused_opt = fopt
         ui.menu_focus  = fopt
     elseif act_id == UI_ACT_LAUNCH_MATCH
-        if arg >= Int32(0) && arg <= Int32(2)
+        if arg <= Int32(-1) && arg >= Int32(-3)
+            slot_i = (-arg)
+            ui.cac_slot = slot_i - Int32(1)
+            @inbounds begin
+                ui.weapon = ui.slot_w[slot_i]
+                ui.perk1  = ui.slot_p1[slot_i]
+                ui.perk2  = ui.slot_p2[slot_i]
+                ui.perk3  = ui.slot_p3[slot_i]
+            end
+            snap_ui_recompute_stats!(ui)
+        elseif arg >= Int32(0) && arg <= Int32(2)
             ui.weapon = arg
         end
         _launch_match_common!(ui, st)
@@ -639,7 +645,7 @@ function snap_ui_action!(ui::SnapUIState, st::SnapSimState, act_id::Int32, arg::
         ui.vote_skip_done = Int32(0)
         snap_ui_clear_killfeed!(ui)
     elseif act_id == UI_ACT_SELECT_ROSTER
-        ui.selected_roster = _clamp_i32(arg, Int32(0), Int32(6))
+        ui.selected_roster = _clamp_i32(arg, Int32(0), Int32(7))
     elseif act_id == UI_ACT_SET_SCOREBOARD
         ui.scoreboard_open = arg != Int32(0) ? Int32(1) : Int32(0)
         if ui.scoreboard_open == Int32(1)

@@ -629,6 +629,49 @@ end
     return nothing
 end
 
+@inline function _push_tracer_streak!(
+    rs::SnapRenderState,
+    x0::Float32, y0::Float32, z0::Float32,
+    x1::Float32, y1::Float32, z1::Float32,
+    cam_x::Float32, cam_y::Float32, cam_z::Float32,
+    ttl::Float32, max_ttl::Float32,
+    max_len::Float32, thick::Float32,
+    r::Float32, g::Float32, b::Float32,
+)::Nothing
+    dx = x1 - x0; dy = y1 - y0; dz = z1 - z0
+    total_len = sqrt(dx * dx + dy * dy + dz * dz)
+    if total_len < 0.35f0
+        return nothing
+    end
+    inv_l = 1.0f0 / total_len
+    ux = dx * inv_l; uy = dy * inv_l; uz = dz * inv_l
+
+    prog = snap_clamp32(1.0f0 - ttl / snap_max32(0.01f0, max_ttl), 0.0f0, 1.0f0)
+    streak_len = snap_min32(max_len, total_len * 0.45f0)
+    # Fast ballistic travel along ray (head advances to impact point, tail follows by streak_len)
+    start_lead = snap_min32(total_len, snap_max32(1.4f0, streak_len))
+    head_d = start_lead + (total_len - start_lead) * prog
+    tail_d = snap_max32(0.0f0, head_d - streak_len)
+
+    # Clip near-camera portion within 1.25m of camPos so streaks never cut across the viewer face
+    cx_t = x0 + ux * tail_d - cam_x
+    cy_t = y0 + uy * tail_d - cam_y
+    cz_t = z0 + uz * tail_d - cam_z
+    if (cx_t * cx_t + cy_t * cy_t + cz_t * cz_t) < 1.5625f0
+        tail_d = snap_max32(tail_d, 1.35f0)
+    end
+    if head_d <= tail_d + 0.12f0
+        return nothing
+    end
+
+    sx0 = x0 + ux * tail_d; sy0 = y0 + uy * tail_d; sz0 = z0 + uz * tail_d
+    sx1 = x0 + ux * head_d; sy1 = y0 + uy * head_d; sz1 = z0 + uz * head_d
+    # Smooth intensity taper over lifetime
+    fade = snap_clamp32(ttl / snap_max32(0.01f0, max_ttl), 0.18f0, 1.0f0)
+    _push_segment!(rs, sx0, sy0, sz0, sx1, sy1, sz1, thick * (0.72f0 + 0.28f0 * fade), r * fade, g * fade, b * fade)
+    return nothing
+end
+
 @inline function _push_weapon_part!(
     rs::SnapRenderState,
     cam_x::Float32, cam_y::Float32, cam_z::Float32,
@@ -771,12 +814,16 @@ function _emit_operator!(
     bx::Float32, by::Float32, bz::Float32,
     byaw::Float32, anim::Float32, hit_f::Float32,
     team_mode::Int32, is_ally::Int32,
+    stance::Int32 = Int32(0),
 )::Int32
     if has_op == Int32(1) && (next_slot + Int32(2)) < SNAP_VM_MESH_SLOT
         cy = cos(byaw); sy = sin(byaw)
         rx = cy; rz = sy
-        bob_y = snap_abs32(sin(anim)) * 0.028f0
-        leg_ang = sin(anim) * 0.52f0
+        bob_y = stance == Int32(2) ? 0.0f0 : snap_abs32(sin(anim)) * 0.026f0
+        leg_ang = stance == Int32(2) ? 0.0f0 : (stance == Int32(1) ? sin(anim) * 0.34f0 : sin(anim) * 0.50f0)
+        hip_y = stance == Int32(2) ? 0.22f0 : (stance == Int32(1) ? 0.52f0 : 0.72f0)
+        torso_pitch = stance == Int32(2) ? 1.32f0 : (stance == Int32(1) ? 0.16f0 : 0.0f0)
+        leg_pitch = stance == Int32(2) ? 1.48f0 : (stance == Int32(1) ? 0.32f0 : 0.0f0)
 
         s_torso = next_slot
         s_leg_l = next_slot + Int32(1)
@@ -786,29 +833,23 @@ function _emit_operator!(
         tr = 0.0f0; tg = 0.0f0; tb = 0.0f0
         if team_mode == Int32(1)
             if is_ally == Int32(1)
-                tr = 0.18f0; tg = 0.58f0; tb = 0.95f0
+                tr = 0.16f0; tg = 0.56f0; tb = 0.94f0
             else
-                tr = 0.92f0; tg = 0.24f0; tb = 0.18f0
+                tr = 0.90f0; tg = 0.22f0; tb = 0.16f0
             end
         end
 
-        mat4_local_euler!(rs.mesh_uni_buf, s_torso * SNAP_MESH_SLOT_FLOATS + Int32(1), bx, by + 0.72f0 + bob_y, bz, 0.0f0, -byaw, 0.0f0)
+        mat4_local_euler!(rs.mesh_uni_buf, s_torso * SNAP_MESH_SLOT_FLOATS + Int32(1), bx, by + hip_y + bob_y, bz, torso_pitch, -byaw, 0.0f0)
         _write_mesh_slot_tint!(rs, s_torso, tr, tg, tb, hit_f)
         _push_mesh_draw!(rs, s_torso, MESH_KIND_OP_TORSO, Int32(1))
 
-        mat4_local_euler!(rs.mesh_uni_buf, s_leg_l * SNAP_MESH_SLOT_FLOATS + Int32(1), bx - rx * 0.125f0, by + 0.72f0, bz - rz * 0.125f0, leg_ang, -byaw, 0.0f0)
+        mat4_local_euler!(rs.mesh_uni_buf, s_leg_l * SNAP_MESH_SLOT_FLOATS + Int32(1), bx - rx * 0.125f0, by + hip_y, bz - rz * 0.125f0, leg_pitch + leg_ang, -byaw, 0.0f0)
         _write_mesh_slot_tint!(rs, s_leg_l, tr, tg, tb, hit_f)
         _push_mesh_draw!(rs, s_leg_l, MESH_KIND_OP_LEG, Int32(1))
 
-        mat4_local_euler!(rs.mesh_uni_buf, s_leg_r * SNAP_MESH_SLOT_FLOATS + Int32(1), bx + rx * 0.125f0, by + 0.72f0, bz + rz * 0.125f0, -leg_ang, -byaw, 0.0f0)
+        mat4_local_euler!(rs.mesh_uni_buf, s_leg_r * SNAP_MESH_SLOT_FLOATS + Int32(1), bx + rx * 0.125f0, by + hip_y, bz + rz * 0.125f0, leg_pitch - leg_ang, -byaw, 0.0f0)
         _write_mesh_slot_tint!(rs, s_leg_r, tr, tg, tb, hit_f)
         _push_mesh_draw!(rs, s_leg_r, MESH_KIND_OP_LEG, Int32(1))
-
-        # Subtle team IFF shoulder armband patch in TDM/Domination (grounded, non-emissive)
-        if team_mode == Int32(1)
-            _push_inst!(rs, bx - rx * 0.25f0, by + 1.24f0 + bob_y, bz - rz * 0.25f0, -byaw, 0.045f0, 0.040f0, 0.055f0, 0.0f0, tr, tg, tb, 11.0f0)
-            _push_inst!(rs, bx + rx * 0.25f0, by + 1.24f0 + bob_y, bz + rz * 0.25f0, -byaw, 0.045f0, 0.040f0, 0.055f0, 0.0f0, tr, tg, tb, 11.0f0)
-        end
     else
         _emit_fallback_bot!(rs, bx, by, bz, byaw, anim, hit_f, team_mode, is_ally)
     end
@@ -1232,7 +1273,8 @@ function snap_build_render_frame!(
 
     live_fx    = (st.mode == Int32(1) && !in_killcam)
     stun_flash = live_fx ? snap_clamp32(st.player_stun_t / 2.2f0, 0.0f0, 1.0f0) : 0.0f0
-    dmg_pulse  = live_fx ? snap_clamp32(snap_max32(Float32(st.hurt_flash), (100.0f0 - Float32(st.hp)) / 100.0f0 * 0.7f0), 0.0f0, 1.0f0) : 0.0f0
+    low_hp     = st.hp < 45.0 ? snap_clamp32((45.0f0 - Float32(st.hp)) / 45.0f0, 0.0f0, 1.0f0) : 0.0f0
+    dmg_pulse  = live_fx ? snap_clamp32(snap_max32(Float32(st.hurt_flash), low_hp * 0.88f0), 0.0f0, 1.0f0) : 0.0f0
 
     @inbounds begin
         rs.uni_buf[49] = cam_x; rs.uni_buf[50] = cam_y; rs.uni_buf[51] = cam_z; rs.uni_buf[52] = t32
@@ -1331,12 +1373,13 @@ function snap_build_render_frame!(
         b += Int32(1)
     end
 
-    # Active Remote Multiplayer Operators (organic operator_torso / operator_leg mesh slots, team-tinted, grounded hitFlash)
+    # Active Remote Multiplayer Operators (organic operator_torso / operator_leg mesh slots, team-tinted, full stance parity)
     r = Int32(1)
     while r <= MAX_REMOTES
-        @inbounds r_act = st.rem_active[r]
-        @inbounds r_hp  = st.rem_hp[r]
-        if r_act == Int32(1) && r_hp > 0.0
+        @inbounds r_act   = st.rem_active[r]
+        @inbounds r_hp    = st.rem_hp[r]
+        @inbounds r_flags = st.rem_flags[r]
+        if r_act == Int32(1) && r_hp > 0.0 && (r_flags & Int32(16)) == Int32(0)
             @inbounds begin
                 rx_p   = Float32(st.rem_x[r])
                 ry_p   = Float32(st.rem_y[r])
@@ -1347,11 +1390,13 @@ function snap_build_render_frame!(
                 r_anim = t32 * 5.0f0 + Float32(r) * 1.1f0
                 r_fire = st.rem_fire_t[r]
             end
-            next_slot = _emit_operator!(rs, next_slot, has_op, rx_p, ry_p, rz_p, ryaw, r_anim, rhit_f, team_mode, r_ally)
+            r_stance = (r_flags & Int32(8)) != Int32(0) ? Int32(2) : ((r_flags & Int32(4)) != Int32(0) ? Int32(1) : Int32(0))
+            next_slot = _emit_operator!(rs, next_slot, has_op, rx_p, ry_p, rz_p, ryaw, r_anim, rhit_f, team_mode, r_ally, r_stance)
             if r_fire > 0.0
-                # Compact 3rd-person muzzle flash spark for firing remote player
+                # Compact 3rd-person muzzle flash spark at stance-adjusted rifle muzzle
                 f_x = sin(ryaw); f_z = -cos(ryaw); rt_x = cos(ryaw); rt_z = sin(ryaw)
-                _push_inst!(rs, rx_p + rt_x * 0.24f0 + f_x * 0.78f0, ry_p + 1.08f0, rz_p + rt_z * 0.24f0 + f_z * 0.78f0, -ryaw, 0.06f0, 0.06f0, 0.10f0, 0.0f0, 1.0f0, 0.84f0, 0.36f0, 20.0f0)
+                mz_y = r_stance == Int32(2) ? 0.36f0 : (r_stance == Int32(1) ? 0.84f0 : 1.12f0)
+                _push_inst!(rs, rx_p + rt_x * 0.24f0 + f_x * 0.78f0, ry_p + mz_y, rz_p + rt_z * 0.24f0 + f_z * 0.78f0, -ryaw, 0.055f0, 0.055f0, 0.095f0, 0.0f0, 1.0f0, 0.84f0, 0.36f0, 20.0f0)
             end
         end
         r += Int32(1)
@@ -1435,7 +1480,7 @@ function snap_build_render_frame!(
         _push_inst!(rs, sx_g, sy_g + 0.080f0, sz_g, s_spin, 0.036f0, 0.025f0, 0.036f0, 0.0f0, 0.72f0, 0.88f0, 1.0f0, 20.0f0)
     end
 
-    # Domination A/B/C Flag Poles (solid shadow-casting poles + cloth banners)
+    # Domination A/B/C Flag Poles (grounded flanged collar + galvanized mast + multi-segment undulating cloth pennant)
     if st.mode_id == MODE_DOM
         f = Int32(1)
         while f <= SNAP_NUM_FLAGS
@@ -1445,24 +1490,63 @@ function snap_build_render_frame!(
                 fz_f = Float32(st.flag_z[f])
                 ow   = st.flag_owner[f]
             end
-            fr = 0.88f0; fg = 0.86f0; fb = 0.80f0
+            fr = 0.84f0; fg = 0.82f0; fb = 0.76f0
             if ow == st.player_team && ow != Int32(0)
-                fr = 0.20f0; fg = 0.72f0; fb = 1.00f0
+                fr = 0.16f0; fg = 0.58f0; fb = 0.92f0
             elseif ow != Int32(0)
-                fr = 1.00f0; fg = 0.24f0; fb = 0.18f0
+                fr = 0.88f0; fg = 0.22f0; fb = 0.16f0
             end
-            wave = sin(t32 * 3.6f0 + Float32(f) * 1.7f0) * 0.22f0
-            _push_inst!(rs, fx_f, fy_f + 0.04f0, fz_f, 0.0f0, 0.36f0, 0.04f0, 0.36f0, 0.0f0, 0.28f0, 0.30f0, 0.34f0, 5.0f0)
-            _push_inst!(rs, fx_f, fy_f + 1.85f0, fz_f, 0.0f0, 0.042f0, 1.85f0, 0.042f0, 0.0f0, 0.62f0, 0.64f0, 0.68f0, 5.0f0)
-            _push_inst!(rs, fx_f + 0.56f0 * cos(wave), fy_f + 3.25f0, fz_f + 0.56f0 * sin(wave), wave, 0.56f0, 0.40f0, 0.025f0, 0.0f0, fr, fg, fb, 11.0f0)
+            # Weighted steel collar base + bolted flange ring + galvanized mast + finial cap
+            _push_inst!(rs, fx_f, fy_f + 0.030f0, fz_f, 0.0f0, 0.34f0, 0.030f0, 0.34f0, 0.0f0, 0.22f0, 0.24f0, 0.27f0, 12.0f0)
+            _push_inst!(rs, fx_f, fy_f + 0.085f0, fz_f, 0.785f0, 0.17f0, 0.055f0, 0.17f0, 0.0f0, 0.32f0, 0.34f0, 0.38f0, 12.0f0)
+            _push_inst!(rs, fx_f, fy_f + 1.88f0, fz_f, 0.0f0, 0.034f0, 1.84f0, 0.034f0, 0.0f0, 0.54f0, 0.56f0, 0.60f0, 12.0f0)
+            _push_inst!(rs, fx_f, fy_f + 3.68f0, fz_f, 0.0f0, 0.056f0, 0.042f0, 0.056f0, 0.0f0, 0.28f0, 0.30f0, 0.34f0, 12.0f0)
+            # 3-segment undulating tactical cloth pennant + dark top sleeve trim
+            seg_c = Int32(0)
+            while seg_c < Int32(3)
+                sf_i = Float32(seg_c)
+                phase = t32 * 4.2f0 + Float32(f) * 1.7f0 - sf_i * 0.95f0
+                yaw_w = sin(phase) * (0.12f0 + sf_i * 0.09f0)
+                dist_x = 0.22f0 + sf_i * 0.38f0
+                sway_z = sin(phase) * (0.04f0 + sf_i * 0.065f0)
+                drape_y = 3.24f0 - sf_i * 0.035f0 + cos(phase) * 0.018f0
+                h_seg = 0.37f0 - sf_i * 0.035f0
+                _push_inst!(rs, fx_f + dist_x, fy_f + drape_y, fz_f + sway_z, yaw_w, 0.20f0, h_seg, 0.016f0, 0.0f0, fr, fg, fb, 11.0f0)
+                # Dark tactical contrast border stripe along top edge
+                _push_inst!(rs, fx_f + dist_x, fy_f + drape_y + h_seg - 0.045f0, fz_f + sway_z, yaw_w, 0.20f0, 0.045f0, 0.019f0, 0.0f0, 0.12f0, 0.13f0, 0.15f0, 11.0f0)
+                seg_c += Int32(1)
+            end
+            # 4 grounded cardinal perimeter anchor stakes
+            st_i = Int32(0)
+            while st_i < Int32(4)
+                sa = Float32(st_i) * 1.5707964f0
+                _push_inst!(rs, fx_f + cos(sa) * 3.15f0, fy_f + 0.10f0, fz_f + sin(sa) * 3.15f0, -sa, 0.032f0, 0.10f0, 0.032f0, 0.0f0, 0.24f0, 0.26f0, 0.28f0, 12.0f0)
+                st_i += Int32(1)
+            end
             f += Int32(1)
         end
     end
 
-    # Cutoff: everything pushed before here casts shadows; glowing rings, tracers & particles do not
+    # Cutoff: everything pushed before here casts shadows; contact shadows, soft perimeter rings, tracers & particles do not
     rs.shadow_cast_count = rs.inst_count
 
-    # Glowing Domination Ground Capture Rings + Pole Beacons (non-shadow-casting emissive)
+    # Ground contact shadow discs beneath alive bots & remote players (non-shadow-casting AO grounding)
+    cb = Int32(1)
+    while cb <= bot_lim
+        @inbounds if st.bot_alive[cb] == Int32(1)
+            @inbounds _push_inst!(rs, Float32(st.bot_x[cb]), Float32(st.bot_y[cb]) + 0.012f0, Float32(st.bot_z[cb]), 0.0f0, 0.31f0, 0.008f0, 0.31f0, 0.0f0, 0.07f0, 0.065f0, 0.06f0, 1.0f0)
+        end
+        cb += Int32(1)
+    end
+    cr = Int32(1)
+    while cr <= MAX_REMOTES
+        @inbounds if st.rem_active[cr] == Int32(1) && st.rem_hp[cr] > 0.0 && (st.rem_flags[cr] & Int32(16)) == Int32(0)
+            @inbounds _push_inst!(rs, Float32(st.rem_x[cr]), Float32(st.rem_y[cr]) + 0.012f0, Float32(st.rem_z[cr]), 0.0f0, 0.31f0, 0.008f0, 0.31f0, 0.0f0, 0.07f0, 0.065f0, 0.06f0, 1.0f0)
+        end
+        cr += Int32(1)
+    end
+
+    # Subtle Tactical Domination Ground Capture Rings + Low-Glare Top Strobe Cap (non-shadow-casting)
     if st.mode_id == MODE_DOM
         f = Int32(1)
         while f <= SNAP_NUM_FLAGS
@@ -1473,27 +1557,25 @@ function snap_build_render_frame!(
                 ow   = st.flag_owner[f]
                 pr   = st.flag_prog[f]
             end
-            fr = 0.88f0; fg = 0.86f0; fb = 0.80f0
+            fr = 0.78f0; fg = 0.76f0; fb = 0.70f0
             if ow == st.player_team && ow != Int32(0)
-                fr = 0.20f0; fg = 0.72f0; fb = 1.00f0
+                fr = 0.16f0; fg = 0.62f0; fb = 0.96f0
             elseif ow != Int32(0)
-                fr = 1.00f0; fg = 0.24f0; fb = 0.18f0
+                fr = 0.94f0; fg = 0.22f0; fb = 0.16f0
             end
             contested = (snap_abs32(pr) > 0.02f0 && snap_abs32(pr) < 0.99f0)
-            pulse = contested ? (0.55f0 + 0.45f0 * sin(t32 * 10.0f0)) : 0.82f0
+            pulse = contested ? (0.45f0 + 0.35f0 * sin(t32 * 9.0f0)) : 0.56f0
             rr = fr * pulse; rg = fg * pulse; rb = fb * pulse
-            # Top beacon orb
-            _push_inst!(rs, fx_f, fy_f + 3.74f0, fz_f, 0.0f0, 0.11f0, 0.11f0, 0.11f0, 0.0f0, rr, rg, rb, 20.0f0)
-            # 12-segment ground capture ring (radius 3.15m matching SnapSim d2 <= 10.24)
+            # Compact low-glare top strobe lens
+            _push_inst!(rs, fx_f, fy_f + 3.74f0, fz_f, 0.0f0, 0.052f0, 0.042f0, 0.052f0, 0.0f0, rr * 1.15f0, rg * 1.15f0, rb * 1.15f0, 20.0f0)
+            # 24-segment slim ground-hugging perimeter ring (radius 3.15m matching SnapSim d2 <= 10.24)
             seg = Int32(0)
             ring_r = 3.15f0
-            while seg < Int32(12)
-                a0 = Float32(seg) * 0.5235988f0
-                a1 = Float32(seg + Int32(1)) * 0.5235988f0
-                am = (a0 + a1) * 0.5f0
+            while seg < Int32(24)
+                am = (Float32(seg) + 0.5f0) * 0.2617994f0
                 rx_s = fx_f + cos(am) * ring_r
                 rz_s = fz_f + sin(am) * ring_r
-                _push_inst!(rs, rx_s, fy_f + 0.05f0, rz_s, -am, 0.055f0, 0.035f0, 0.82f0, 0.0f0, rr, rg, rb, 20.0f0)
+                _push_inst!(rs, rx_s, fy_f + 0.018f0, rz_s, -am, 0.028f0, 0.012f0, 0.42f0, 0.0f0, rr, rg, rb, 20.0f0)
                 seg += Int32(1)
             end
             f += Int32(1)
@@ -1508,21 +1590,21 @@ function snap_build_render_frame!(
         end
     end
 
-    # Tracers (kind 1 = player, 2 = bot, 3 = airstrike / Harrier autocannon)
+    # Fast-Traveling Tapered Ballistic Tracers (kind 1 = player, 2 = bot/remote, 3 = airstrike / Harrier autocannon)
     ti = Int32(1)
     while ti <= SNAP_MAX_TRACERS
         @inbounds begin
-            ttl = st.tr_ttl[ti]
+            ttl = Float32(st.tr_ttl[ti])
             kind = st.tr_kind[ti]
-            if ttl > 0.0 && kind > Int32(0)
+            if ttl > 0.0f0 && kind > Int32(0)
                 x0 = Float32(st.tr_x0[ti]); y0 = Float32(st.tr_y0[ti]); z0 = Float32(st.tr_z0[ti])
                 x1 = Float32(st.tr_x1[ti]); y1 = Float32(st.tr_y1[ti]); z1 = Float32(st.tr_z1[ti])
                 if kind == Int32(1)
-                    _push_segment!(rs, x0, y0, z0, x1, y1, z1, 0.011f0, 1.0f0, 0.92f0, 0.62f0)
+                    _push_tracer_streak!(rs, x0, y0, z0, x1, y1, z1, cam_x, cam_y, cam_z, ttl, 0.14f0, 2.2f0, 0.0045f0, 1.0f0, 0.90f0, 0.58f0)
                 elseif kind == Int32(2)
-                    _push_segment!(rs, x0, y0, z0, x1, y1, z1, 0.012f0, 1.0f0, 0.42f0, 0.24f0)
+                    _push_tracer_streak!(rs, x0, y0, z0, x1, y1, z1, cam_x, cam_y, cam_z, ttl, 0.18f0, 2.6f0, 0.0055f0, 1.0f0, 0.52f0, 0.24f0)
                 elseif kind == Int32(3)
-                    _push_segment!(rs, x0, y0, z0, x1, y1, z1, 0.095f0, 1.0f0, 0.80f0, 0.36f0)
+                    _push_tracer_streak!(rs, x0, y0, z0, x1, y1, z1, cam_x, cam_y, cam_z, ttl, 0.32f0, 6.2f0, 0.062f0, 1.0f0, 0.80f0, 0.34f0)
                 end
             end
         end
@@ -1575,11 +1657,11 @@ function snap_build_render_frame!(
         u_z = r_x * f_y - r_y * f_x
         mat4_from_cam_basis!(ms, _MS_CAM_BASIS, cam_x, cam_y, cam_z, r_x, r_y, r_z, u_x, u_y, u_z, -f_x, -f_y, -f_z)
 
-        sight_y = w_id == WEAP_CARBINE ? 0.086f0 : (w_id == WEAP_SNIPER ? 0.084f0 : 0.070f0)
-        hip_x = w_id == WEAP_DEAGLE ? 0.145f0 : (w_id == WEAP_SNIPER ? 0.19f0 : 0.175f0)
-        hip_y = w_id == WEAP_DEAGLE ? -0.145f0 : (w_id == WEAP_SNIPER ? -0.175f0 : -0.165f0)
-        hip_z = w_id == WEAP_DEAGLE ? 0.28f0 : (w_id == WEAP_SNIPER ? 0.34f0 : 0.33f0)
-        ads_z = w_id == WEAP_DEAGLE ? 0.21f0 : (w_id == WEAP_SNIPER ? 0.28f0 : 0.24f0)
+        sight_y = w_id == WEAP_CARBINE ? 0.086f0 : (w_id == WEAP_SNIPER ? 0.084f0 : (w_id == WEAP_DEAGLE ? 0.066f0 : 0.072f0))
+        hip_x = w_id == WEAP_DEAGLE ? 0.132f0 : (w_id == WEAP_SNIPER ? 0.185f0 : (w_id == WEAP_SMG ? 0.160f0 : 0.175f0))
+        hip_y = w_id == WEAP_DEAGLE ? -0.118f0 : (w_id == WEAP_SNIPER ? -0.168f0 : (w_id == WEAP_SMG ? -0.142f0 : -0.160f0))
+        hip_z = w_id == WEAP_DEAGLE ? 0.305f0 : (w_id == WEAP_SNIPER ? 0.34f0 : 0.33f0)
+        ads_z = w_id == WEAP_DEAGLE ? 0.225f0 : (w_id == WEAP_SNIPER ? 0.28f0 : 0.24f0)
 
         ads_e = ads * ads * (3.0f0 - 2.0f0 * ads)
         bob_amt = 1.0f0 - ads_e * 0.88f0

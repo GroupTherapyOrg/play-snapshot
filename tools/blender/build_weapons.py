@@ -10,6 +10,7 @@ Outputs:
 """
 
 import math
+from mathutils import Vector
 import os
 import sys
 
@@ -75,6 +76,36 @@ def _loft_arm(b, pts_radii, color, mat_id=MAT_CLOTH, cloth_amp=0.0014, cloth_fre
     )
 
 
+def _add_contoured_wrist_watch(b, p_prev, p_curr, p_next, wrist_rx=0.029, wrist_rz=0.027):
+    """Sculpt a sleek tactical watch strap and circular bezel contoured tightly along the forearm cylinder normal."""
+    p0 = Vector(p_prev)
+    p1 = Vector(p_curr)
+    p2 = Vector(p_next)
+    tang = (p2 - p0).normalized()
+    # Upward-outward normal facing the player camera on the left wrist
+    up_ref = Vector((-0.32, 0.92, 0.22)).normalized()
+    side = tang.cross(up_ref).normalized()
+    norm = side.cross(tang).normalized()
+
+    # 1. Tightly hugging matte-polymer watch strap ring wrapped cleanly around the forearm tangent
+    strap_r = max(wrist_rx, wrist_rz) + 0.0022
+    s_a = p1 - tang * 0.0085
+    s_b = p1 + tang * 0.0085
+    b.add_tube(tuple(s_a), tuple(s_b), strap_r, max(0.012, strap_r - 0.0045), segs=16, color=COL_KNUCKLE, mat_id=MAT_POLYMER)
+
+    # 2. Low-profile circular tactical watch bezel & recessed smoked dial flush against the strap surface
+    bezel_base = p1 + norm * (strap_r - 0.0020)
+    bezel_top  = p1 + norm * (strap_r + 0.0036)
+    dial_base  = p1 + norm * (strap_r + 0.0028)
+    dial_top   = p1 + norm * (strap_r + 0.0042)
+    b.add_cyl(tuple(bezel_base), tuple(bezel_top), 0.0132, 0.0120, segs=16, color=COL_GUNMETAL, mat_id=MAT_METAL)
+    b.add_cyl(tuple(dial_base), tuple(dial_top), 0.0098, 0.0098, segs=16, color=COL_LENS, mat_id=MAT_GLASS)
+    # Tiny side crown knob flush on bezel edge
+    cr_a = p1 + norm * (strap_r + 0.0010) + tang * 0.0115
+    cr_b = p1 + norm * (strap_r + 0.0010) + tang * 0.0148
+    b.add_cyl(tuple(cr_a), tuple(cr_b), 0.0022, 0.0020, segs=8, color=COL_STEEL, mat_id=MAT_METAL)
+
+
 def add_tactical_hands(
     b,
     r_grip=(0.0, -0.072, -0.085),
@@ -82,128 +113,193 @@ def add_tactical_hands(
     right_arm_off=(0.06, -0.19, -0.26),
     left_arm_off=(-0.125, -0.165, -0.01),
 ):
-    """Natural sculpted tactical gloved hands & seamless sleeves (no flat wrist puck, no heavy corduroy stripes)."""
+    """Natural sculpted tactical gloved hands with fuller jointed fingers and seamless sleeves."""
     rx, ry, rz = r_grip
     lx, ly, lz = l_grip
 
-    # --- RIGHT HAND (ergonomic gloved grip + trigger finger) ---
-    b.add_subsurf_box((rx + 0.016, ry + 0.005, rz - 0.004), (0.015, 0.031, 0.026), COL_GLOVE, MAT_CLOTH, levels=1, crease_amp=0.0008)
-    b.add_subsurf_box((rx + 0.024, ry + 0.012, rz + 0.008), (0.006, 0.021, 0.013), COL_KNUCKLE, MAT_POLYMER, levels=1)
+    # --- RIGHT HAND (ergonomic fuller gloved grip + jointed fingers + trigger finger) ---
+    b.add_subsurf_box((rx + 0.016, ry + 0.005, rz - 0.004), (0.016, 0.033, 0.028), COL_GLOVE, MAT_CLOTH, levels=1, crease_amp=0.0008)
+    b.add_subsurf_box((rx + 0.026, ry + 0.012, rz + 0.009), (0.007, 0.022, 0.014), COL_KNUCKLE, MAT_POLYMER, levels=1)
+    # 3 fuller jointed gloved fingers wrapping cleanly around frontstrap
     for fi in range(3):
-        fy = ry + 0.010 - fi * 0.0155
-        b.add_cyl((rx + 0.017, fy, rz + 0.017), (rx - 0.017, fy, rz + 0.015), 0.0072, 0.0064, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
-    # Trigger finger + thumb
-    b.add_cyl((rx + 0.021, ry + 0.025, rz + 0.005), (rx + 0.014, ry + 0.027, rz + 0.046), 0.0066, 0.0054, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
-    b.add_cyl((rx - 0.014, ry + 0.025, rz - 0.006), (rx - 0.023, ry + 0.033, rz + 0.017), 0.0078, 0.0064, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
-    # Continuous seamless wrist -> glove cuff -> forearm sleeve (no flat cylinder puck!)
+        fy = ry + 0.011 - fi * 0.0155
+        p_kn = (rx + 0.021, fy, rz + 0.016)
+        p_md = (rx + 0.006, fy - 0.002, rz + 0.024)
+        p_tp = (rx - 0.018, fy - 0.001, rz + 0.015)
+        b.add_cyl(p_kn, p_md, 0.0080, 0.0074, segs=12, color=COL_GLOVE, mat_id=MAT_CLOTH)
+        b.add_cyl(p_md, p_tp, 0.0072, 0.0064, segs=12, color=COL_GLOVE, mat_id=MAT_CLOTH)
+        b.add_sphere(p_md, 0.0074, COL_KNUCKLE, MAT_POLYMER, segs=8, rings=6)
+    # Jointed trigger finger + contoured thumb with knuckle pad
+    b.add_cyl((rx + 0.022, ry + 0.026, rz + 0.006), (rx + 0.021, ry + 0.028, rz + 0.028), 0.0074, 0.0068, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+    b.add_cyl((rx + 0.021, ry + 0.028, rz + 0.028), (rx + 0.013, ry + 0.027, rz + 0.048), 0.0066, 0.0056, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+    b.add_cyl((rx - 0.014, ry + 0.025, rz - 0.008), (rx - 0.024, ry + 0.032, rz + 0.008), 0.0086, 0.0076, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+    b.add_cyl((rx - 0.024, ry + 0.032, rz + 0.008), (rx - 0.022, ry + 0.034, rz + 0.024), 0.0074, 0.0064, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+
+    # Continuous seamless wrist -> glove cuff -> forearm sleeve
     rw0 = (rx + 0.016, ry - 0.004, rz - 0.016)
     rw1 = (rx + 0.024, ry - 0.028, rz - 0.040)
     rw2 = (rx + 0.030, ry - 0.044, rz - 0.062)
-    _loft_arm(b, [(rw0, 0.025, 0.022), (rw1, 0.028, 0.025), (rw2, 0.031, 0.028)], COL_GLOVE, MAT_CLOTH, cloth_amp=0.0008, segs=10)
+    _loft_arm(b, [(rw0, 0.026, 0.023), (rw1, 0.029, 0.026), (rw2, 0.032, 0.029)], COL_GLOVE, MAT_CLOTH, cloth_amp=0.0008, segs=12)
     _loft_arm(b, [
         (rw1, 0.031, 0.029),
         (rw2, 0.034, 0.032),
-        ((rw2[0] + right_arm_off[0]) * 0.5, (rw2[1] + right_arm_off[1]) * 0.5, (rw2[2] + right_arm_off[2]) * 0.5, ),
-    ][:2] + [
         (((rw2[0] + right_arm_off[0]) * 0.5, (rw2[1] + right_arm_off[1]) * 0.5, (rw2[2] + right_arm_off[2]) * 0.5), 0.040, 0.038),
         (right_arm_off, 0.046, 0.044),
-    ], COL_SLEEVE, MAT_CLOTH, cloth_amp=0.0014, cloth_freq=16.0, segs=10)
+    ], COL_SLEEVE, MAT_CLOTH, cloth_amp=0.0014, cloth_freq=16.0, segs=12)
 
-    # --- LEFT SUPPORT HAND (cradling handguard / forend) ---
-    b.add_subsurf_box((lx - 0.010, ly - 0.014, lz), (0.024, 0.015, 0.034), COL_GLOVE, MAT_CLOTH, levels=1, crease_amp=0.0008)
-    b.add_subsurf_box((lx - 0.026, ly - 0.008, lz + 0.004), (0.006, 0.011, 0.022), COL_KNUCKLE, MAT_POLYMER, levels=1)
+    # --- LEFT SUPPORT HAND (fuller contoured gloved grip cradling handguard / forend) ---
+    b.add_subsurf_box((lx - 0.011, ly - 0.014, lz), (0.026, 0.016, 0.036), COL_GLOVE, MAT_CLOTH, levels=1, crease_amp=0.0008)
+    b.add_subsurf_box((lx - 0.027, ly - 0.008, lz + 0.004), (0.007, 0.012, 0.024), COL_KNUCKLE, MAT_POLYMER, levels=1)
     for fi in range(4):
-        fz = lz - 0.021 + fi * 0.0145
-        b.add_cyl((lx + 0.013, ly - 0.015, fz), (lx + 0.023, ly + 0.007, fz), 0.0066, 0.0056, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
-    b.add_cyl((lx - 0.023, ly + 0.004, lz - 0.011), (lx - 0.023, ly + 0.017, lz + 0.026), 0.0080, 0.0066, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+        fz = lz - 0.022 + fi * 0.0148
+        p_b = (lx + 0.012, ly - 0.016, fz)
+        p_m = (lx + 0.023, ly - 0.006, fz)
+        p_t = (lx + 0.024, ly + 0.010, fz)
+        b.add_cyl(p_b, p_m, 0.0076, 0.0070, segs=12, color=COL_GLOVE, mat_id=MAT_CLOTH)
+        b.add_cyl(p_m, p_t, 0.0068, 0.0060, segs=12, color=COL_GLOVE, mat_id=MAT_CLOTH)
+        b.add_sphere(p_m, 0.0070, COL_KNUCKLE, MAT_POLYMER, segs=8, rings=6)
+    # Fuller left thumb indexed along left side of handguard
+    b.add_cyl((lx - 0.024, ly + 0.002, lz - 0.012), (lx - 0.025, ly + 0.014, lz + 0.008), 0.0088, 0.0078, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+    b.add_cyl((lx - 0.025, ly + 0.014, lz + 0.008), (lx - 0.023, ly + 0.020, lz + 0.030), 0.0076, 0.0066, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+
     lw0 = (lx - 0.018, ly - 0.015, lz - 0.018)
     lw1 = (lx - 0.034, ly - 0.036, lz - 0.044)
     lw2 = (lx - 0.048, ly - 0.052, lz - 0.064)
-    _loft_arm(b, [(lw0, 0.025, 0.023), (lw1, 0.029, 0.027), (lw2, 0.032, 0.030)], COL_GLOVE, MAT_CLOTH, cloth_amp=0.0008, segs=10)
-    # Subtle low-profile matte watch case nestled flush on outer left wrist (no protruding puck!)
-    b.add_box((lw1[0] - 0.004, lw1[1] + 0.024, lw1[2] - 0.004), (0.013, 0.0045, 0.014), COL_KNUCKLE, MAT_POLYMER, bevel=0.002, segments=1)
-    b.add_box((lw1[0] - 0.004, lw1[1] + 0.0275, lw1[2] - 0.004), (0.010, 0.0015, 0.011), COL_LENS, MAT_GLASS, bevel=0.0005, segments=1)
+    _loft_arm(b, [(lw0, 0.026, 0.024), (lw1, 0.030, 0.028), (lw2, 0.033, 0.031)], COL_GLOVE, MAT_CLOTH, cloth_amp=0.0008, segs=12)
+    # Sleek wrist watch strap & circular bezel contoured strictly along forearm tangent/normal (ZERO floating slab!)
+    _add_contoured_wrist_watch(b, lw0, lw1, lw2, wrist_rx=0.030, wrist_rz=0.028)
     _loft_arm(b, [
         (lw1, 0.031, 0.029),
         (lw2, 0.035, 0.033),
         (((lw2[0] + left_arm_off[0]) * 0.5, (lw2[1] + left_arm_off[1]) * 0.5, (lw2[2] + left_arm_off[2]) * 0.5), 0.042, 0.040),
         (left_arm_off, 0.048, 0.046),
-    ], COL_SLEEVE, MAT_CLOTH, cloth_amp=0.0014, cloth_freq=16.0, segs=10)
+    ], COL_SLEEVE, MAT_CLOTH, cloth_amp=0.0014, cloth_freq=16.0, segs=12)
 
 
 def add_pistol_two_hand_grip(b, grip_center=(0.0, -0.058, -0.042)):
-    """Two-handed modern tactical Weaver/isosceles pistol grip for Desert Eagle .50 AE."""
+    """Two-handed modern tactical Weaver/isosceles pistol grip with fuller contoured gloved fingers."""
     gx, gy, gz = grip_center
 
     # Right firing hand wrapping rear & right side of polymer grip
-    b.add_subsurf_box((gx + 0.017, gy + 0.006, gz - 0.006), (0.013, 0.032, 0.026), COL_GLOVE, MAT_CLOTH, levels=1, crease_amp=0.0008)
-    b.add_subsurf_box((gx + 0.024, gy + 0.014, gz + 0.006), (0.005, 0.020, 0.013), COL_KNUCKLE, MAT_POLYMER, levels=1)
-    # 3 right fingers wrapped around front strap
+    b.add_subsurf_box((gx + 0.018, gy + 0.006, gz - 0.006), (0.014, 0.034, 0.028), COL_GLOVE, MAT_CLOTH, levels=1, crease_amp=0.0008)
+    b.add_subsurf_box((gx + 0.026, gy + 0.014, gz + 0.007), (0.006, 0.021, 0.014), COL_KNUCKLE, MAT_POLYMER, levels=1)
+    # 3 fuller jointed right fingers wrapped around front strap
     for fi in range(3):
-        fy = gy + 0.008 - fi * 0.015
-        b.add_cyl((gx + 0.017, fy, gz + 0.020), (gx - 0.014, fy, gz + 0.019), 0.0068, 0.0062, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
-    # Right trigger finger reaching cleanly inside trigger guard
-    b.add_cyl((gx + 0.020, gy + 0.026, gz + 0.008), (gx + 0.010, gy + 0.028, gz + 0.048), 0.0062, 0.0052, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+        fy = gy + 0.009 - fi * 0.015
+        p_kn = (gx + 0.019, fy, gz + 0.018)
+        p_md = (gx + 0.003, fy - 0.001, gz + 0.025)
+        p_tp = (gx - 0.015, fy, gz + 0.019)
+        b.add_cyl(p_kn, p_md, 0.0076, 0.0070, segs=12, color=COL_GLOVE, mat_id=MAT_CLOTH)
+        b.add_cyl(p_md, p_tp, 0.0068, 0.0062, segs=12, color=COL_GLOVE, mat_id=MAT_CLOTH)
+    # Right jointed trigger finger reaching cleanly inside trigger guard
+    b.add_cyl((gx + 0.021, gy + 0.026, gz + 0.007), (gx + 0.018, gy + 0.028, gz + 0.028), 0.0070, 0.0064, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+    b.add_cyl((gx + 0.018, gy + 0.028, gz + 0.028), (gx + 0.010, gy + 0.028, gz + 0.049), 0.0062, 0.0054, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
     # Right thumb resting high along left-rear tang
-    b.add_cyl((gx - 0.015, gy + 0.030, gz - 0.012), (gx - 0.022, gy + 0.038, gz + 0.018), 0.0074, 0.0062, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+    b.add_cyl((gx - 0.015, gy + 0.030, gz - 0.012), (gx - 0.023, gy + 0.037, gz + 0.006), 0.0080, 0.0072, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+    b.add_cyl((gx - 0.023, gy + 0.037, gz + 0.006), (gx - 0.022, gy + 0.039, gz + 0.022), 0.0070, 0.0060, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
 
-    # Left support hand cupping cleanly over right fingers with thumbs forward!
-    b.add_subsurf_box((gx - 0.019, gy + 0.001, gz + 0.004), (0.013, 0.032, 0.028), COL_GLOVE, MAT_CLOTH, levels=1, crease_amp=0.0008)
-    b.add_subsurf_box((gx - 0.027, gy + 0.006, gz + 0.016), (0.005, 0.020, 0.013), COL_KNUCKLE, MAT_POLYMER, levels=1)
-    # 4 left support fingers wrapping smoothly around outside of right fingers
+    # Left support hand cupping cleanly over right fingers with thumbs-forward grip
+    b.add_subsurf_box((gx - 0.020, gy + 0.001, gz + 0.004), (0.014, 0.034, 0.030), COL_GLOVE, MAT_CLOTH, levels=1, crease_amp=0.0008)
+    b.add_subsurf_box((gx - 0.028, gy + 0.006, gz + 0.016), (0.006, 0.021, 0.014), COL_KNUCKLE, MAT_POLYMER, levels=1)
+    # 4 fuller jointed left support fingers wrapping smoothly around outside of right fingers
     for fi in range(4):
-        fy = gy + 0.010 - fi * 0.0145
-        b.add_cyl((gx - 0.018, fy, gz + 0.028), (gx + 0.016, fy, gz + 0.028), 0.0068, 0.0060, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+        fy = gy + 0.011 - fi * 0.0145
+        p_kn = (gx - 0.020, fy, gz + 0.026)
+        p_md = (gx - 0.001, fy - 0.001, gz + 0.033)
+        p_tp = (gx + 0.017, fy, gz + 0.027)
+        b.add_cyl(p_kn, p_md, 0.0075, 0.0069, segs=12, color=COL_GLOVE, mat_id=MAT_CLOTH)
+        b.add_cyl(p_md, p_tp, 0.0068, 0.0060, segs=12, color=COL_GLOVE, mat_id=MAT_CLOTH)
+        b.add_sphere(p_md, 0.0068, COL_KNUCKLE, MAT_POLYMER, segs=8, rings=6)
     # Left support thumb indexed forward along left frame dust cover
-    b.add_cyl((gx - 0.022, gy + 0.026, gz + 0.010), (gx - 0.020, gy + 0.036, gz + 0.056), 0.0072, 0.0060, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+    b.add_cyl((gx - 0.023, gy + 0.025, gz + 0.009), (gx - 0.022, gy + 0.034, gz + 0.034), 0.0080, 0.0070, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
+    b.add_cyl((gx - 0.022, gy + 0.034, gz + 0.034), (gx - 0.020, gy + 0.038, gz + 0.058), 0.0068, 0.0058, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
 
     # Natural converging dual forearms tapering smoothly back toward player shoulders
     rw0 = (gx + 0.022, gy - 0.006, gz - 0.022)
     rw1 = (gx + 0.044, gy - 0.032, gz - 0.064)
     r_end = (0.145, -0.175, -0.265)
-    _loft_arm(b, [(rw0, 0.024, 0.022), (rw1, 0.028, 0.026)], COL_GLOVE, MAT_CLOTH, cloth_amp=0.0008, segs=10)
+    _loft_arm(b, [(rw0, 0.025, 0.023), (rw1, 0.029, 0.027)], COL_GLOVE, MAT_CLOTH, cloth_amp=0.0008, segs=12)
     _loft_arm(b, [
         (rw1, 0.030, 0.028),
         (((rw1[0] + r_end[0]) * 0.5, (rw1[1] + r_end[1]) * 0.5, (rw1[2] + r_end[2]) * 0.5), 0.038, 0.036),
         (r_end, 0.046, 0.044),
-    ], COL_SLEEVE, MAT_CLOTH, cloth_amp=0.0014, cloth_freq=16.0, segs=10)
+    ], COL_SLEEVE, MAT_CLOTH, cloth_amp=0.0014, cloth_freq=16.0, segs=12)
 
     lw0 = (gx - 0.024, gy - 0.010, gz - 0.016)
     lw1 = (gx - 0.048, gy - 0.036, gz - 0.058)
     l_end = (-0.150, -0.175, -0.255)
-    _loft_arm(b, [(lw0, 0.024, 0.022), (lw1, 0.028, 0.026)], COL_GLOVE, MAT_CLOTH, cloth_amp=0.0008, segs=10)
-    b.add_box((lw1[0] - 0.004, lw1[1] + 0.022, lw1[2] - 0.003), (0.012, 0.004, 0.013), COL_KNUCKLE, MAT_POLYMER, bevel=0.002, segments=1)
-    b.add_box((lw1[0] - 0.004, lw1[1] + 0.025, lw1[2] - 0.003), (0.009, 0.0015, 0.010), COL_LENS, MAT_GLASS, bevel=0.0005, segments=1)
+    _loft_arm(b, [(lw0, 0.025, 0.023), (lw1, 0.029, 0.027)], COL_GLOVE, MAT_CLOTH, cloth_amp=0.0008, segs=12)
+    # Tightly contoured wrist watch strap & bezel aligned with left forearm normal (ZERO floating slab!)
+    _add_contoured_wrist_watch(b, lw0, lw1, l_end, wrist_rx=0.029, wrist_rz=0.027)
     _loft_arm(b, [
         (lw1, 0.030, 0.028),
         (((lw1[0] + l_end[0]) * 0.5, (lw1[1] + l_end[1]) * 0.5, (lw1[2] + l_end[2]) * 0.5), 0.038, 0.036),
         (l_end, 0.046, 0.044),
-    ], COL_SLEEVE, MAT_CLOTH, cloth_amp=0.0014, cloth_freq=16.0, segs=10)
+    ], COL_SLEEVE, MAT_CLOTH, cloth_amp=0.0014, cloth_freq=16.0, segs=12)
 
 
 def build_m4_carbine():
     b = SnapMeshBuilder()
 
-    # Upper receiver (chamfered monolithic profile)
-    b.add_box((0.0, 0.014, 0.005), (0.022, 0.023, 0.118), COL_GUNMETAL, MAT_METAL, bevel=0.0045, segments=2)
-    # Lower receiver & flared magwell
-    b.add_box((0.0, -0.016, -0.006), (0.020, 0.019, 0.098), COL_DARKMET, MAT_METAL, bevel=0.0035, segments=2)
-    b.add_box((0.0, -0.034, 0.044), (0.021, 0.016, 0.035), COL_DARKMET, MAT_METAL, bevel=0.003, segments=2)
-    # Clean recessed ejection port + matte metallic bolt carrier + brass deflector + forward assist
-    b.add_box((0.0215, 0.014, 0.028), (0.0025, 0.0085, 0.032), COL_STEEL, MAT_METAL, bevel=0.001, segments=1)
-    b.add_box((0.024, 0.002, 0.028), (0.0022, 0.0055, 0.034), COL_DARKMET, MAT_METAL, bevel=0.0008, segments=1)
-    b.add_box((0.0255, 0.015, -0.016), (0.0075, 0.0085, 0.0095), COL_GUNMETAL, MAT_METAL, bevel=0.002, segments=1)
-    b.add_cyl((0.022, 0.007, -0.042), (0.033, 0.004, -0.070), 0.0065, 0.0080, segs=12, color=COL_GUNMETAL, mat_id=MAT_METAL)
+    # Upper receiver (chamfered monolithic profile with upper rail deck shoulder)
+    b.add_box((0.0, 0.014, 0.005), (0.022, 0.023, 0.118), COL_GUNMETAL, MAT_METAL, bevel=0.0048, segments=2)
+    # Lower receiver & flared magwell + recessed side magwell lightening cut
+    b.add_box((0.0, -0.016, -0.006), (0.020, 0.019, 0.098), COL_DARKMET, MAT_METAL, bevel=0.0038, segments=2)
+    b.add_box((0.0, -0.034, 0.044), (0.0215, 0.016, 0.035), COL_DARKMET, MAT_METAL, bevel=0.0032, segments=2)
+    b.add_box((0.0, -0.048, 0.044), (0.0228, 0.0032, 0.037), COL_GUNMETAL, MAT_METAL, bevel=0.0012, segments=1)
+    # Crisp receiver pins (front pivot + rear takedown + trigger/hammer pins on both sides)
+    for zp in (-0.088, 0.084):
+        b.add_cyl((-0.0215, -0.006, zp), (0.0215, -0.006, zp), 0.0038, 0.0038, segs=10, color=COL_STEEL, mat_id=MAT_METAL)
+    for zp in (-0.024, -0.046):
+        b.add_cyl((-0.0212, -0.022, zp), (0.0212, -0.022, zp), 0.0022, 0.0022, segs=8, color=COL_STEEL, mat_id=MAT_METAL)
+    # Ambidextrous fire selector switch, left bolt catch paddle, right magazine release button
+    b.add_cyl((-0.022, -0.016, -0.072), (0.022, -0.016, -0.072), 0.0046, 0.0046, segs=10, color=COL_DARKMET, mat_id=MAT_METAL)
+    b.add_box((-0.0235, -0.016, -0.062), (0.0026, 0.0032, 0.011), COL_GUNMETAL, MAT_METAL, bevel=0.0008, segments=1)
+    b.add_box((-0.0220, -0.006,  0.024), (0.0026, 0.0110, 0.0075), COL_GUNMETAL, MAT_METAL, bevel=0.0008, segments=1)
+    b.add_box(( 0.0220, -0.016,  0.026), (0.0028, 0.0055, 0.0085), COL_STEEL, MAT_METAL, bevel=0.0008, segments=1)
+
+    # Recessed ejection port cavity + machined bolt carrier group + hinged open dust cover + brass deflector + teardrop forward assist
+    b.add_box((0.0205, 0.014, 0.028), (0.0022, 0.0095, 0.034), (0.04, 0.04, 0.05), MAT_METAL, bevel=0.0006, segments=1)
+    b.add_box((0.0216, 0.014, 0.028), (0.0018, 0.0072, 0.029), COL_STEEL, MAT_STEEL, bevel=0.0008, segments=1)
+    # Hinged open dust cover plate + spring rod + detent nub
+    b.add_box((0.0245, 0.000, 0.028), (0.0024, 0.0062, 0.035), COL_DARKMET, MAT_METAL, bevel=0.0008, segments=1, rot_xyz=(0.0, 0.0, -0.22))
+    b.add_cyl((0.0232, 0.0055, -0.008), (0.0232, 0.0055, 0.064), 0.0016, 0.0016, segs=6, color=COL_GUNMETAL, mat_id=MAT_METAL)
+    b.add_box((0.0268, -0.001, 0.028), (0.0020, 0.0025, 0.0040), COL_STEEL, MAT_METAL)
+    # Angular shell brass deflector + teardrop forward assist housing & plunger
+    b.add_box((0.0255, 0.015, -0.016), (0.0075, 0.0085, 0.0095), COL_GUNMETAL, MAT_METAL, bevel=0.0022, segments=1)
+    b.add_cyl((0.021, 0.007, -0.036), (0.031, 0.004, -0.066), 0.0068, 0.0076, segs=12, color=COL_GUNMETAL, mat_id=MAT_METAL)
+    b.add_cyl((0.031, 0.004, -0.064), (0.036, 0.003, -0.078), 0.0086, 0.0092, segs=12, color=COL_DARKMET, mat_id=MAT_METAL)
     # Clean matte metallic charging handle T-latch
     b.add_box((0.0, 0.028, -0.115), (0.022, 0.0045, 0.008), COL_GUNMETAL, MAT_METAL, bevel=0.0015, segments=1)
     b.add_box((-0.018, 0.028, -0.119), (0.006, 0.0045, 0.004), COL_STEEL, MAT_METAL, bevel=0.001, segments=1)
 
-    # Delta ring + Quad-rail RIS Handguard (cylindrical core + matte polymer tan rail covers = MAT_POLYMER!)
+    # Delta ring + Quad-rail RIS Handguard with GROOVED / VENTED tan rail covers (NOT a flat plank!)
     b.add_cyl((0.0, 0.011, 0.118), (0.0, 0.011, 0.144), 0.026, 0.024, segs=18, color=COL_DARKMET, mat_id=MAT_METAL)
-    b.add_cyl((0.0, 0.011, 0.142), (0.0, 0.011, 0.345), 0.023, 0.023, segs=16, color=COL_DARKMET, mat_id=MAT_METAL)
-    b.add_box((-0.025, 0.011, 0.242), (0.0055, 0.011, 0.088), COL_TAN, MAT_POLYMER, bevel=0.002, segments=2)
-    b.add_box(( 0.025, 0.011, 0.242), (0.0055, 0.011, 0.088), COL_TAN, MAT_POLYMER, bevel=0.002, segments=2)
-    b.add_box(( 0.000,-0.014, 0.242), (0.011, 0.0055, 0.088), COL_TAN_DARK, MAT_POLYMER, bevel=0.002, segments=2)
+    # Inner dark perforated barrel shroud tube + visible stainless gas tube above barrel
+    b.add_cyl((0.0, 0.011, 0.142), (0.0, 0.011, 0.345), 0.0195, 0.0195, segs=16, color=(0.06, 0.065, 0.07), mat_id=MAT_METAL)
+    b.add_cyl((0.0, 0.026, 0.142), (0.0, 0.026, 0.352), 0.0030, 0.0030, segs=8, color=COL_STEEL, mat_id=MAT_STEEL)
+    # Exposed dark aluminum quad-rail side & bottom bars + cooling vent ribs
+    for sx in (-1.0, 1.0):
+        b.add_box((sx * 0.0215, 0.011, 0.244), (0.0040, 0.0085, 0.098), COL_DARKMET, MAT_METAL, bevel=0.0012, segments=1)
+        # Segmented KAC-style grooved tan polymer rail cover ribs (12 distinct tactile grip slats with dark heat-vent gaps!)
+        for ri in range(12):
+            rz_rib = 0.156 + ri * 0.0155
+            col_r = COL_TAN if (ri % 2 == 0) else (0.58, 0.50, 0.37)
+            b.add_box((sx * 0.0262, 0.011, rz_rib), (0.0042, 0.0115, 0.0056), col_r, MAT_POLYMER, bevel=0.0014, segments=1)
+        # Upper & lower cooling vent bridge rails
+        b.add_box((sx * 0.0175, 0.0255, 0.244), (0.0032, 0.0035, 0.096), COL_GUNMETAL, MAT_METAL, bevel=0.0008, segments=1)
+        b.add_box((sx * 0.0175, -0.0035, 0.244), (0.0032, 0.0035, 0.096), COL_GUNMETAL, MAT_METAL, bevel=0.0008, segments=1)
+        for vi in range(7):
+            vz = 0.166 + vi * 0.0255
+            b.add_box((sx * 0.0195, 0.024, vz), (0.0018, 0.0038, 0.0075), (0.04, 0.045, 0.05), MAT_METAL)
+            b.add_box((sx * 0.0195, -0.002, vz), (0.0018, 0.0038, 0.0075), (0.04, 0.045, 0.05), MAT_METAL)
+    # Bottom ribbed tan rail cover slats
+    b.add_box((0.0, -0.0105, 0.244), (0.0085, 0.0040, 0.098), COL_DARKMET, MAT_METAL, bevel=0.0012, segments=1)
+    for ri in range(12):
+        rz_rib = 0.156 + ri * 0.0155
+        b.add_box((0.0, -0.0152, rz_rib), (0.0115, 0.0040, 0.0056), COL_TAN_DARK, MAT_POLYMER, bevel=0.0014, segments=1)
+    # Front handguard endcap ring
+    b.add_cyl((0.0, 0.011, 0.340), (0.0, 0.011, 0.350), 0.0245, 0.0235, segs=18, color=COL_DARKMET, mat_id=MAT_METAL)
     add_picatinny_rail(b, 0.0, 0.039, -0.105, 0.340, width=0.014, step=0.013, color=COL_GUNMETAL)
 
     # Free-floating barrel + gas block + A2 triangular front sight post + birdcage flash hider
@@ -224,29 +320,37 @@ def build_m4_carbine():
     b.add_box((0.0, -0.046, -0.024), (0.006, 0.003, 0.032), COL_DARKMET, MAT_METAL, bevel=0.001, segments=1)
     b.add_box((0.0, -0.031, -0.032), (0.003, 0.012, 0.004), COL_STEEL, MAT_STEEL, rot_xyz=(0.25, 0.0, 0.0))
 
-    # Buffer tube + Collapsible SOPMOD Crane stock (matte polymer MAT_POLYMER = 16!)
+    # Buffer tube + Collapsible SOPMOD Crane stock (matte polymer MAT_POLYMER = 16)
     b.add_cyl((0.0, 0.010, -0.112), (0.0, 0.010, -0.295), 0.016, 0.016, segs=16, color=COL_DARKMET, mat_id=MAT_METAL)
     b.add_box((0.0, 0.004, -0.235), (0.024, 0.024, 0.072), COL_TAN, MAT_POLYMER, bevel=0.006, segments=2)
     b.add_prism_strip([(0.026, -0.172), (-0.010, -0.172), (-0.065, -0.298), (0.026, -0.298)], 0.015, COL_POLY, MAT_POLYMER, bevel=0.004)
     b.add_box((0.0, -0.020, -0.304), (0.018, 0.046, 0.010), COL_DARKMET, MAT_POLYMER, bevel=0.003, segments=1)
 
-    # --- SLEEK BEVELED EOTECH / AIMPOINT REFLEX OPTIC (exact optical center y=0.086, z=-0.015) ---
-    # Low-profile machined rail mount + forward battery housing + side locking lever
-    b.add_box((0.0, 0.050, -0.008), (0.019, 0.0075, 0.042), COL_DARKMET, MAT_METAL, bevel=0.0022, segments=2)
-    b.add_box((0.0, 0.058,  0.024), (0.018, 0.011, 0.016), COL_POLY, MAT_POLYMER, bevel=0.003, segments=2) # Forward battery cap
-    b.add_cyl((-0.022, 0.050, -0.018), (-0.029, 0.050, -0.018), 0.0055, 0.0055, segs=10, color=COL_STEEL, mat_id=MAT_METAL)
-    # Sleek thin beveled protective aluminum hood (chamfered arch frame, not a blocky box!)
-    b.add_box((-0.0205, 0.082, -0.015), (0.0032, 0.024, 0.026), COL_GUNMETAL, MAT_METAL, bevel=0.0014, segments=2)
-    b.add_box(( 0.0205, 0.082, -0.015), (0.0032, 0.024, 0.026), COL_GUNMETAL, MAT_METAL, bevel=0.0014, segments=2)
-    b.add_box(( 0.0000, 0.1055,-0.015), (0.0215, 0.0032,0.026), COL_GUNMETAL, MAT_METAL, bevel=0.0014, segments=2)
-    b.add_box(( 0.0000, 0.059, -0.015), (0.020,  0.0030,0.026), COL_DARKMET,  MAT_METAL, bevel=0.0010, segments=1)
-    # Open see-through inner bezel trim (ZERO opaque glass pane blocking the sight aperture!)
-    b.add_box((-0.0178, 0.082, -0.015), (0.0014, 0.0205, 0.018), COL_DARKMET, MAT_POLYMER, bevel=0.0006, segments=1)
-    b.add_box(( 0.0178, 0.082, -0.015), (0.0014, 0.0205, 0.018), COL_DARKMET, MAT_POLYMER, bevel=0.0006, segments=1)
-    b.add_box(( 0.0000, 0.1022,-0.015), (0.0178, 0.0014, 0.018), COL_DARKMET, MAT_POLYMER, bevel=0.0005, segments=1)
-    b.add_box(( 0.0000, 0.0622,-0.015), (0.0178, 0.0014, 0.018), COL_DARKMET, MAT_POLYMER, bevel=0.0005, segments=1)
-    # Windage & elevation adjustment turret caps on right side
-    b.add_cyl((0.021, 0.072, -0.012), (0.026, 0.072, -0.012), 0.0042, 0.0042, segs=10, color=COL_DARKMET, mat_id=MAT_METAL)
+    # --- SLIMMER CHAMFERED EOTECH EXPS3 REFLEX OPTIC (exact optical center y=0.086, z=-0.015) ---
+    # Low-profile QD rail mount + transverse CR123 battery drum + side throw lever
+    b.add_box((0.0, 0.049, -0.008), (0.018, 0.0065, 0.042), COL_DARKMET, MAT_METAL, bevel=0.0020, segments=2)
+    b.add_cyl((-0.016, 0.056, 0.022), (0.016, 0.056, 0.022), 0.0095, 0.0095, segs=14, color=COL_POLY, mat_id=MAT_POLYMER)
+    b.add_cyl((0.015, 0.056, 0.022), (0.020, 0.056, 0.022), 0.0085, 0.0085, segs=12, color=COL_GUNMETAL, mat_id=MAT_METAL)
+    b.add_box((-0.0205, 0.049, -0.016), (0.0030, 0.0042, 0.016), COL_STEEL, MAT_METAL, bevel=0.0010, segments=1)
+    # Slim chamfered aluminum upper hood arch (vertical lower walls + 45-deg chamfered upper shoulders + slim top arch!)
+    b.add_box((-0.0202, 0.0785, -0.015), (0.0024, 0.0185, 0.024), COL_GUNMETAL, MAT_METAL, bevel=0.0010, segments=2)
+    b.add_box(( 0.0202, 0.0785, -0.015), (0.0024, 0.0185, 0.024), COL_GUNMETAL, MAT_METAL, bevel=0.0010, segments=2)
+    b.add_box((-0.0168, 0.1005, -0.015), (0.0024, 0.0072, 0.024), COL_GUNMETAL, MAT_METAL, bevel=0.0010, segments=2, rot_xyz=(0.0, 0.0, -0.785))
+    b.add_box(( 0.0168, 0.1005, -0.015), (0.0024, 0.0072, 0.024), COL_GUNMETAL, MAT_METAL, bevel=0.0010, segments=2, rot_xyz=(0.0, 0.0,  0.785))
+    b.add_box(( 0.0000, 0.1052, -0.015), (0.0138, 0.0024, 0.024), COL_GUNMETAL, MAT_METAL, bevel=0.0010, segments=2)
+    b.add_box(( 0.0000, 0.0585, -0.015), (0.0195, 0.0028, 0.025), COL_DARKMET,  MAT_METAL, bevel=0.0010, segments=1)
+    # Recessed dark inner optical lens bezel (clean open aperture, ZERO opaque glass blocking reticle!)
+    b.add_box((-0.0176, 0.080, -0.015), (0.0013, 0.0175, 0.015), COL_DARKMET, MAT_POLYMER, bevel=0.0005, segments=1)
+    b.add_box(( 0.0176, 0.080, -0.015), (0.0013, 0.0175, 0.015), COL_DARKMET, MAT_POLYMER, bevel=0.0005, segments=1)
+    b.add_box((-0.0148, 0.0985,-0.015), (0.0013, 0.0056, 0.015), COL_DARKMET, MAT_POLYMER, bevel=0.0004, segments=1, rot_xyz=(0.0, 0.0, -0.785))
+    b.add_box(( 0.0148, 0.0985,-0.015), (0.0013, 0.0056, 0.015), COL_DARKMET, MAT_POLYMER, bevel=0.0004, segments=1, rot_xyz=(0.0, 0.0,  0.785))
+    b.add_box(( 0.0000, 0.1024,-0.015), (0.0124, 0.0013, 0.015), COL_DARKMET, MAT_POLYMER, bevel=0.0004, segments=1)
+    b.add_box(( 0.0000, 0.0616,-0.015), (0.0176, 0.0013, 0.015), COL_DARKMET, MAT_POLYMER, bevel=0.0004, segments=1)
+    # Recessed rear rubber brightness buttons + right-side windage/elevation turrets
+    b.add_box((-0.006, 0.056, -0.039), (0.0038, 0.0032, 0.0018), COL_POLY, MAT_POLYMER)
+    b.add_box(( 0.006, 0.056, -0.039), (0.0038, 0.0032, 0.0018), COL_POLY, MAT_POLYMER)
+    b.add_cyl((0.020, 0.072, -0.011), (0.025, 0.072, -0.011), 0.0038, 0.0038, segs=10, color=COL_DARKMET, mat_id=MAT_METAL)
+    b.add_cyl((0.020, 0.064, -0.021), (0.025, 0.064, -0.021), 0.0038, 0.0038, segs=10, color=COL_DARKMET, mat_id=MAT_METAL)
     # Crisp tiny central glowing red-dot reticle cleanly suspended in open frame at (0.0, 0.086, -0.015)
     b.add_sphere((0.0, 0.086, -0.015), 0.0014, (1.0, 0.14, 0.08), MAT_EMISSIVE, segs=10, rings=6)
 
@@ -316,46 +420,75 @@ def build_interceptor_408():
 def build_ump45_smg():
     b = SnapMeshBuilder()
 
-    # Angular matte-polymer monolithic upper receiver + ventilated forend (MAT_POLYMER = 16, zero cloth weave!)
-    b.add_box((0.0, 0.014, 0.010), (0.023, 0.028, 0.160), COL_POLY, MAT_POLYMER, bevel=0.0045, segments=2)
-    b.add_box((0.0, -0.018, -0.028), (0.020, 0.016, 0.095), COL_DARKMET, MAT_POLYMER, bevel=0.0035, segments=2)
-    # Cooling slots along forend sides
-    for zi in range(4):
-        zpos = 0.080 + zi * 0.022
-        b.add_box((-0.0235, 0.018, zpos), (0.002, 0.008, 0.006), COL_DARKMET, MAT_METAL)
-        b.add_box(( 0.0235, 0.018, zpos), (0.002, 0.008, 0.006), COL_DARKMET, MAT_METAL)
-    # Ejection port + matte brushed steel bolt + left folding charging handle
-    b.add_box((0.0225, 0.016, 0.015), (0.0025, 0.009, 0.026), COL_STEEL, MAT_STEEL, bevel=0.001, segments=1)
-    b.add_cyl((-0.022, 0.026, 0.125), (-0.044, 0.026, 0.118), 0.005, 0.0055, segs=10, color=COL_DARKMET, mat_id=MAT_METAL)
+    # Chamfered monolithic UMP-45 upper receiver (rear body + top chamfered spine + recessed cooling-slot forend)
+    # Rear solid upper receiver housing (z in [-0.150, +0.065])
+    b.add_box((0.0, 0.014, -0.042), (0.0225, 0.027, 0.108), COL_POLY, MAT_POLYMER, bevel=0.0050, segments=2)
+    # Upper chamfered receiver shoulders along full length
+    for sx in (-1.0, 1.0):
+        b.add_box((sx * 0.0185, 0.034, 0.010), (0.0055, 0.0075, 0.158), COL_POLY, MAT_POLYMER, bevel=0.0022, segments=1, rot_xyz=(0.0, 0.0, -sx * 0.42))
+    # Lower receiver & flared magazine well + crisp upper/lower receiver seam line + takedown pins
+    b.add_box((0.0, -0.017, -0.028), (0.0195, 0.016, 0.096), COL_DARKMET, MAT_POLYMER, bevel=0.0038, segments=2)
+    b.add_box((0.0, -0.028,  0.046), (0.0205, 0.016, 0.026), COL_POLY, MAT_POLYMER, bevel=0.0032, segments=2)
+    b.add_cyl((-0.022, -0.004, -0.105), (0.022, -0.004, -0.105), 0.0036, 0.0036, segs=10, color=COL_STEEL, mat_id=MAT_METAL)
+    b.add_cyl((-0.022, -0.004,  0.022), (0.022, -0.004,  0.022), 0.0036, 0.0036, segs=10, color=COL_STEEL, mat_id=MAT_METAL)
 
-    # Heavy shrouded .45 ACP cylindrical barrel + muzzle flange
+    # Real recessed cooling slots along ventilated forend (z in [0.064, 0.172])
+    # Dark recessed inner barrel cavity core + upper/lower polymer bridges + 6 vertical separator ribs forming 5 real recessed slots
+    b.add_box((0.0, 0.012, 0.118), (0.0165, 0.022, 0.054), (0.04, 0.045, 0.05), MAT_METAL, bevel=0.0020, segments=1)
+    b.add_box((0.0, 0.032, 0.118), (0.0222, 0.0085, 0.055), COL_POLY, MAT_POLYMER, bevel=0.0030, segments=2)
+    b.add_box((0.0, -0.007, 0.118), (0.0220, 0.0080, 0.055), COL_POLY, MAT_POLYMER, bevel=0.0030, segments=2)
+    for ri in range(6):
+        zr = 0.068 + ri * 0.020
+        b.add_box((-0.0205, 0.0125, zr), (0.0035, 0.0165, 0.0046), COL_POLY, MAT_POLYMER, bevel=0.0012, segments=1)
+        b.add_box(( 0.0205, 0.0125, zr), (0.0035, 0.0165, 0.0046), COL_POLY, MAT_POLYMER, bevel=0.0012, segments=1)
+    # Short side accessory Picatinny rails on lower forend cheeks
+    for sx in (-1.0, 1.0):
+        b.add_box((sx * 0.0238, -0.004, 0.118), (0.0028, 0.0055, 0.046), COL_DARKMET, MAT_METAL, bevel=0.0010, segments=1)
+
+    # Recessed ejection port + brushed steel bolt + left folding HK charging handle
+    b.add_box((0.0212, 0.016, 0.015), (0.0022, 0.010, 0.028), (0.04, 0.045, 0.05), MAT_METAL)
+    b.add_box((0.0224, 0.016, 0.015), (0.0020, 0.0082, 0.024), COL_STEEL, MAT_STEEL, bevel=0.001, segments=1)
+    b.add_cyl((-0.022, 0.026, 0.125), (-0.045, 0.026, 0.116), 0.0050, 0.0058, segs=10, color=COL_DARKMET, mat_id=MAT_METAL)
+
+    # Heavy shrouded .45 ACP cylindrical barrel + muzzle flange + crown recess
     b.add_cyl((0.0, 0.004, 0.162), (0.0, 0.004, 0.258), 0.0125, 0.012, segs=18, color=COL_DARKMET, mat_id=MAT_METAL)
     b.add_tube((0.0, 0.004, 0.246), (0.0, 0.004, 0.268), 0.0145, 0.008, segs=16, color=COL_GUNMETAL, mat_id=MAT_METAL)
 
-    # Iconic long straight vertical .45 ACP polymer magazine + ergonomic grip + trigger guard
-    b.add_box((0.0, -0.096, 0.046), (0.014, 0.088, 0.019), COL_POLY, MAT_POLYMER, bevel=0.003, segments=2)
-    b.add_box((0.0, -0.184, 0.046), (0.016, 0.008, 0.022), COL_DARKMET, MAT_METAL, bevel=0.002, segments=1)
-    b.add_box((0.0, -0.068, -0.072), (0.016, 0.046, 0.021), COL_POLY, MAT_POLYMER, bevel=0.005, segments=2, rot_xyz=(-0.28, 0.0, 0.0))
-    b.add_box((0.0, -0.048, -0.020), (0.006, 0.003, 0.032), COL_POLY, MAT_POLYMER, bevel=0.001, segments=1)
+    # Iconic long straight vertical .45 ACP polymer magazine with witness-window ribs
+    b.add_box((0.0, -0.096, 0.046), (0.014, 0.088, 0.019), COL_POLY, MAT_POLYMER, bevel=0.0032, segments=2)
+    for my in (-0.058, -0.086, -0.114, -0.142):
+        b.add_box((0.0, my, 0.046), (0.0148, 0.004, 0.016), COL_DARKMET, MAT_POLYMER)
+    b.add_box((0.0, -0.184, 0.046), (0.0165, 0.0085, 0.0225), COL_DARKMET, MAT_METAL, bevel=0.002, segments=1)
 
-    # Side-folding skeletal matte polymer stock (MAT_POLYMER = 16!)
+    # Contoured ergonomic pistol grip with finger-grooved frontstrap + ambidextrous selector + curved trigger
+    b.add_box((0.0, -0.066, -0.072), (0.0155, 0.046, 0.021), COL_POLY, MAT_POLYMER, bevel=0.0055, segments=2, rot_xyz=(-0.28, 0.0, 0.0))
+    b.add_box((0.0, -0.068, -0.073), (0.0170, 0.036, 0.015), COL_DARKMET, MAT_POLYMER, bevel=0.0030, segments=1, rot_xyz=(-0.28, 0.0, 0.0))
+    for fi in range(3):
+        b.add_cyl((-0.011, -0.048 - fi * 0.017, -0.048 - fi * 0.005), (0.011, -0.048 - fi * 0.017, -0.048 - fi * 0.005), 0.0052, 0.0052, segs=8, color=COL_POLY, mat_id=MAT_POLYMER)
+    b.add_box((-0.021, -0.016, -0.064), (0.003, 0.0036, 0.012), COL_GUNMETAL, MAT_METAL, bevel=0.0008, segments=1)
+    b.add_box((0.0, -0.048, -0.020), (0.006, 0.0032, 0.032), COL_POLY, MAT_POLYMER, bevel=0.0012, segments=1)
+    b.add_box((0.0, -0.032, -0.026), (0.003, 0.012, 0.0038), COL_STEEL, MAT_METAL, rot_xyz=(0.24, 0.0, 0.0))
+
+    # Side-folding skeletal matte polymer stock + hinge knuckle
+    b.add_cyl((-0.022, 0.002, -0.150), (-0.022, 0.028, -0.150), 0.0065, 0.0065, segs=10, color=COL_DARKMET, mat_id=MAT_METAL)
     b.add_box((0.0, 0.022, -0.228), (0.010, 0.008, 0.082), COL_POLY, MAT_POLYMER, bevel=0.002, segments=1)
     b.add_box((0.0, -0.022, -0.228), (0.010, 0.008, 0.082), COL_POLY, MAT_POLYMER, bevel=0.002, segments=1, rot_xyz=(0.14, 0.0, 0.0))
     b.add_box((0.0, -0.008, -0.312), (0.016, 0.048, 0.012), COL_DARKMET, MAT_POLYMER, bevel=0.003, segments=2)
 
-    # Top Picatinny rail + Low-Profile Tactical Reflex Optic mounted flush (centered at y=0.070!)
-    # (Replaces the old glowing green lollipop orb on a thin stalk!)
+    # Top Picatinny rail + Slim Chamfered Tactical Reflex Optic mounted flush (exact optical center y=0.070!)
     add_picatinny_rail(b, 0.0, 0.044, -0.125, 0.140, width=0.014, step=0.013, color=COL_DARKMET)
-    # Flush reflex rail clamp base (y=0.049..0.056)
-    b.add_box((0.0, 0.052, -0.018), (0.017, 0.0055, 0.030), COL_DARKMET, MAT_METAL, bevel=0.0018, segments=2)
-    b.add_cyl((-0.018, 0.052, -0.022), (-0.023, 0.052, -0.022), 0.0040, 0.0040, segs=8, color=COL_STEEL, mat_id=MAT_METAL)
-    # Sleek beveled open-aperture micro-reflex hood (x in [-0.017, +0.017], y in [0.056, 0.084], center y=0.070)
-    b.add_box((-0.0168, 0.070, -0.018), (0.0026, 0.0145, 0.019), COL_GUNMETAL, MAT_POLYMER, bevel=0.0012, segments=2)
-    b.add_box(( 0.0168, 0.070, -0.018), (0.0026, 0.0145, 0.019), COL_GUNMETAL, MAT_POLYMER, bevel=0.0012, segments=2)
-    b.add_box(( 0.0000, 0.084, -0.018), (0.0176, 0.0026, 0.019), COL_GUNMETAL, MAT_POLYMER, bevel=0.0012, segments=2)
-    # Completely open see-through sight window (ZERO opaque glass pane!) + crisp emerald central dot at (0.0, 0.070, -0.018)
+    b.add_box((0.0, 0.0515, -0.018), (0.0165, 0.0052, 0.030), COL_DARKMET, MAT_METAL, bevel=0.0018, segments=2)
+    b.add_cyl((-0.0175, 0.0515, -0.022), (-0.0225, 0.0515, -0.022), 0.0038, 0.0038, segs=8, color=COL_STEEL, mat_id=MAT_METAL)
+    # Slim beveled open-aperture micro-reflex hood with 45-degree chamfered upper shoulders (center y=0.070)
+    b.add_box((-0.0164, 0.0680, -0.018), (0.0020, 0.0115, 0.018), COL_GUNMETAL, MAT_METAL, bevel=0.0009, segments=2)
+    b.add_box(( 0.0164, 0.0680, -0.018), (0.0020, 0.0115, 0.018), COL_GUNMETAL, MAT_METAL, bevel=0.0009, segments=2)
+    b.add_box((-0.0136, 0.0812, -0.018), (0.0020, 0.0052, 0.018), COL_GUNMETAL, MAT_METAL, bevel=0.0009, segments=2, rot_xyz=(0.0, 0.0, -0.785))
+    b.add_box(( 0.0136, 0.0812, -0.018), (0.0020, 0.0052, 0.018), COL_GUNMETAL, MAT_METAL, bevel=0.0009, segments=2, rot_xyz=(0.0, 0.0,  0.785))
+    b.add_box(( 0.0000, 0.0846, -0.018), (0.0110, 0.0020, 0.018), COL_GUNMETAL, MAT_METAL, bevel=0.0009, segments=2)
+    b.add_box(( 0.0000, 0.0575, -0.018), (0.0160, 0.0020, 0.018), COL_DARKMET,  MAT_POLYMER, bevel=0.0006, segments=1)
+    # Crisp emerald central dot at (0.0, 0.070, -0.018) inside open aperture
     b.add_sphere((0.0, 0.070, -0.018), 0.0013, (0.18, 1.0, 0.44), MAT_EMISSIVE, segs=10, rings=6)
-    # Low-profile folded backup iron sights fore and aft (sleek, unobstructed sight picture)
+    # Low-profile folded backup iron sights fore and aft
     b.add_box((0.0, 0.050, -0.118), (0.013, 0.005, 0.012), COL_GUNMETAL, MAT_METAL, bevel=0.0015, segments=1)
     b.add_box((0.0, 0.050,  0.132), (0.011, 0.005, 0.010), COL_GUNMETAL, MAT_METAL, bevel=0.0015, segments=1)
 
@@ -367,77 +500,79 @@ def build_deagle_sidearm():
     """
     Iconic MW2 Desert Eagle .50 AE secondary sidearm viewmodel.
     Oriented +Z forward, sightline dead-center at y=0.070 (matches SnapScene.jl sight_y=0.070).
-    Features sculpted angular brushed-chrome/gunmetal slide, vented triangular barrel rib,
-    matte micro-stippled wraparound polymer grip (MAT_POLYMER=16), beaver-tail, external hammer,
-    3-dot green tritium combat iron sights, and two-handed tactical pistol grip.
+    Features crisp machined angular brushed-chrome slide bevels, triangular fluted barrel shroud,
+    9 angled cocking serrations, matte micro-stippled wraparound polymer grip (MAT_POLYMER=16),
+    beaver-tail, external hammer, 3-dot green tritium sights, and two-handed tactical grip.
     """
     b = SnapMeshBuilder()
 
-    # 1. HEAVY ANGULAR BRUSHED STAINLESS/CHROME SLIDE (rear reciprocating block + angled cuts)
-    # Rear slide housing (z in [-0.088, +0.025], y in [0.020, 0.060])
-    b.add_box((0.0, 0.040, -0.032), (0.0185, 0.020, 0.058), COL_CHROME, MAT_STEEL, bevel=0.0032, segments=2)
-    # Forward slide side rails flanking the iconic fixed barrel (z in [0.024, 0.112])
-    b.add_box((-0.015, 0.034, 0.068), (0.0045, 0.014, 0.046), COL_CHROME, MAT_STEEL, bevel=0.0018, segments=1)
-    b.add_box(( 0.015, 0.034, 0.068), (0.0045, 0.014, 0.046), COL_CHROME, MAT_STEEL, bevel=0.0018, segments=1)
-    # Dramatic open top/right ejection port recess + dark steel breech block
-    b.add_box((0.002, 0.042, 0.046), (0.012, 0.012, 0.024), COL_DARKMET, MAT_METAL, bevel=0.0015, segments=1)
-    # Rear angled cocking serrations (7 crisp machined grooves on both sides of slide)
-    for si in range(7):
-        zs = -0.078 + si * 0.0068
-        b.add_box((-0.0188, 0.040, zs), (0.0014, 0.0155, 0.0020), COL_GUNMETAL, MAT_METAL, rot_xyz=(0.14, 0.0, 0.0))
-        b.add_box(( 0.0188, 0.040, zs), (0.0014, 0.0155, 0.0020), COL_GUNMETAL, MAT_METAL, rot_xyz=(0.14, 0.0, 0.0))
+    # 1. HEAVY ANGULAR BRUSHED STAINLESS/CHROME SLIDE WITH CRISP MACHINED 45-DEG BEVELS
+    # Rear reciprocating slide lower flank block (z in [-0.088, +0.026], y in [0.020, 0.052])
+    b.add_box((0.0, 0.036, -0.031), (0.0186, 0.016, 0.058), COL_CHROME, MAT_STEEL, bevel=0.0026, segments=2)
+    # Machined angled upper slide bevels & flat top deck (angular trapezoidal profile!)
+    b.add_box((0.0, 0.055, -0.031), (0.0132, 0.0065, 0.057), COL_CHROME, MAT_STEEL, bevel=0.0022, segments=2)
+    for sx in (-1.0, 1.0):
+        b.add_box((sx * 0.0156, 0.0535, -0.031), (0.0036, 0.0068, 0.056), COL_CHROME, MAT_STEEL, bevel=0.0014, segments=1, rot_xyz=(0.0, 0.0, -sx * 0.68))
+    # Recessed rear firing-pin stop plate + extractor slot on right slide flank
+    b.add_box((0.0, 0.041, -0.089), (0.0068, 0.012, 0.0018), COL_DARKMET, MAT_METAL, bevel=0.0005, segments=1)
+    b.add_box((0.0188, 0.044, 0.010), (0.0014, 0.0038, 0.016), COL_GUNMETAL, MAT_METAL)
+    # Forward slide side rails flanking the iconic fixed barrel (z in [0.024, 0.114])
+    b.add_box((-0.0152, 0.034, 0.068), (0.0044, 0.014, 0.046), COL_CHROME, MAT_STEEL, bevel=0.0018, segments=2)
+    b.add_box(( 0.0152, 0.034, 0.068), (0.0044, 0.014, 0.046), COL_CHROME, MAT_STEEL, bevel=0.0018, segments=2)
+    # Dramatic open top/right ejection port recess + dark steel breech block & bolt face
+    b.add_box((0.002, 0.042, 0.046), (0.012, 0.012, 0.025), COL_DARKMET, MAT_METAL, bevel=0.0015, segments=1)
+    # 9 crisp angled rear cocking serrations on both sides of slide
+    for si in range(9):
+        zs = -0.080 + si * 0.0056
+        b.add_box((-0.0190, 0.037, zs), (0.0016, 0.0135, 0.0018), COL_DARKMET, MAT_METAL, rot_xyz=(0.18, 0.0, 0.0))
+        b.add_box(( 0.0190, 0.037, zs), (0.0016, 0.0135, 0.0018), COL_DARKMET, MAT_METAL, rot_xyz=(0.18, 0.0, 0.0))
     # Ambidextrous wing thumb safety levers at rear of slide
     for side in (-1.0, 1.0):
-        b.add_box((side * 0.0215, 0.034, -0.068), (0.0040, 0.0055, 0.013), COL_DARKMET, MAT_METAL, bevel=0.0012, segments=1)
+        b.add_box((side * 0.0218, 0.035, -0.068), (0.0042, 0.0055, 0.014), COL_DARKMET, MAT_METAL, bevel=0.0012, segments=1)
 
-    # 2. ICONIC FIXED TRIANGULAR BARREL & VENTED TOP RIB (z in [0.042, 0.218])
-    # Sculpted chamfered barrel shroud (wide at base, sleek flat top rib!)
-    b.add_box((0.0, 0.037, 0.130), (0.0155, 0.016, 0.088), COL_CHROME, MAT_STEEL, bevel=0.0038, segments=2)
-    b.add_box((0.0, 0.054, 0.128), (0.0105, 0.006, 0.086), COL_CHROME, MAT_STEEL, bevel=0.0022, segments=2)
-    # 2 machined dovetail vent slots along top barrel rib
-    for zv in (0.105, 0.158):
-        b.add_box((0.0, 0.0595, zv), (0.0110, 0.0022, 0.008), COL_DARKMET, MAT_METAL, bevel=0.0005, segments=1)
-    # Massive .50 AE hollow polygonal muzzle crown (inner bore ~12.7mm!)
-    b.add_tube((0.0, 0.039, 0.205), (0.0, 0.039, 0.224), 0.0118, 0.0064, segs=16, color=COL_DARKMET, mat_id=MAT_METAL)
+    # 2. ICONIC FIXED TRIANGULAR BARREL SHROUD WITH FLUTING & WEAVER TOP RIB (z in [0.042, 0.218])
+    # Wide lower barrel core + angled triangular sloped side flats + crisp narrow flat top rib
+    b.add_box((0.0, 0.034, 0.130), (0.0156, 0.0135, 0.088), COL_CHROME, MAT_STEEL, bevel=0.0032, segments=2)
+    b.add_box((0.0, 0.0535, 0.128), (0.0098, 0.0068, 0.087), COL_CHROME, MAT_STEEL, bevel=0.0020, segments=2)
+    for sx in (-1.0, 1.0):
+        # Triangular angled upper barrel flanks
+        b.add_box((sx * 0.0128, 0.0455, 0.130), (0.0042, 0.0095, 0.086), COL_CHROME, MAT_STEEL, bevel=0.0018, segments=2, rot_xyz=(0.0, 0.0, -sx * 0.56))
+        # Recessed dark triangular barrel fluting groove running along each angled barrel flank!
+        b.add_box((sx * 0.0142, 0.0462, 0.140), (0.0018, 0.0032, 0.062), COL_GUNMETAL, MAT_METAL, bevel=0.0006, segments=1, rot_xyz=(0.0, 0.0, -sx * 0.56))
+    # 3 machined Weaver dovetail cross-slots along top barrel rib
+    for zv in (0.082, 0.124, 0.166):
+        b.add_box((0.0, 0.0598, zv), (0.0104, 0.0022, 0.0068), COL_DARKMET, MAT_METAL, bevel=0.0005, segments=1)
+    # Massive .50 AE hollow polygonal muzzle crown (inner bore ~12.7mm)
+    b.add_tube((0.0, 0.039, 0.205), (0.0, 0.039, 0.224), 0.0120, 0.0064, segs=18, color=COL_DARKMET, mat_id=MAT_METAL)
     # Lower gas-system front recoil plug under barrel
     b.add_cyl((0.0, 0.019, 0.195), (0.0, 0.019, 0.219), 0.0072, 0.0068, segs=12, color=COL_GUNMETAL, mat_id=MAT_METAL)
 
     # 3. SCULPTED LOWER FRAME, DUST COVER, TRIGGER GUARD, BEAVER-TAIL & EXTERNAL HAMMER
-    # Full-length heavy lower receiver & under-barrel dust cover
     b.add_box((0.0, 0.014, 0.068), (0.0162, 0.011, 0.144), COL_GUNMETAL, MAT_METAL, bevel=0.0028, segments=2)
-    # Sculpted rear beaver-tail tang extending cleanly over hand web
     b.add_prism_strip(
         [(0.022, -0.072), (0.022, -0.104), (0.011, -0.098), (0.008, -0.068)],
         0.013, COL_GUNMETAL, MAT_METAL, bevel=0.0022,
     )
-    # Skeletonized external spur hammer tucked cleanly under slide rear
     b.add_prism_strip(
         [(0.025, -0.084), (0.044, -0.098), (0.036, -0.106), (0.018, -0.092)],
         0.0042, COL_DARKMET, MAT_METAL, bevel=0.0012,
     )
-    # Angular squared combat trigger guard (bottom bar + angled front finger-rest + curved trigger)
     b.add_box((0.0, -0.025, 0.016), (0.0065, 0.0032, 0.032), COL_GUNMETAL, MAT_METAL, bevel=0.0012, segments=1)
     b.add_box((0.0, -0.006, 0.046), (0.0065, 0.021, 0.0038), COL_GUNMETAL, MAT_METAL, bevel=0.0012, segments=1, rot_xyz=(-0.16, 0.0, 0.0))
     b.add_box((0.0, -0.005, 0.012), (0.0032, 0.014, 0.0036), COL_DARKMET, MAT_METAL, bevel=0.0008, segments=1, rot_xyz=(0.28, 0.0, 0.0))
-    # Slide-stop lever & takedown latch on left frame
     b.add_box((-0.0175, 0.019, 0.010), (0.0022, 0.0040, 0.024), COL_DARKMET, MAT_METAL, bevel=0.0008, segments=1)
 
-    # 4. MATTE MICRO-STIPPLED WRAPAROUND POLYMER GRIP (MAT_POLYMER = 16!) + MAG FLOORPLATE
-    # Structural metal grip frame core
+    # 4. MATTE MICRO-STIPPLED WRAPAROUND POLYMER GRIP (MAT_POLYMER = 16) + MAG FLOORPLATE
     b.add_box((0.0, -0.056, -0.042), (0.0155, 0.056, 0.026), COL_GUNMETAL, MAT_METAL, bevel=0.0035, segments=2, rot_xyz=(-0.26, 0.0, 0.0))
-    # Ergonomic matte black wraparound rubberized polymer grip panels (MAT_POLYMER!)
     b.add_box((0.0, -0.058, -0.045), (0.0188, 0.050, 0.025), COL_POLY, MAT_POLYMER, bevel=0.0055, segments=2, rot_xyz=(-0.26, 0.0, 0.0))
-    # Brushed steel heavy .50 AE magazine baseplate
     b.add_box((0.0, -0.114, -0.057), (0.0175, 0.0085, 0.030), COL_CHROME, MAT_STEEL, bevel=0.0022, segments=1, rot_xyz=(-0.26, 0.0, 0.0))
 
     # 5. CRISP 3-DOT GREEN TRITIUM COMBAT IRON SIGHTS (exact sightline y = 0.070!)
-    # Rear Novak-style low-profile sight dovetail base + twin rear blades + 2 tiny emerald tritium dots
     b.add_box((0.0, 0.062, -0.072), (0.0145, 0.0040, 0.0085), COL_DARKMET, MAT_METAL, bevel=0.0010, segments=1)
     b.add_box((-0.0085, 0.0695, -0.072), (0.0048, 0.0058, 0.0075), COL_DARKMET, MAT_METAL, bevel=0.0010, segments=1)
     b.add_box(( 0.0085, 0.0695, -0.072), (0.0048, 0.0058, 0.0075), COL_DARKMET, MAT_METAL, bevel=0.0010, segments=1)
     b.add_sphere((-0.0068, 0.070, -0.0762), 0.0011, (0.16, 1.0, 0.36), MAT_EMISSIVE, segs=8, rings=6)
     b.add_sphere(( 0.0068, 0.070, -0.0762), 0.0011, (0.16, 1.0, 0.36), MAT_EMISSIVE, segs=8, rings=6)
-    # Ramped matte-black front sight blade + 1 crisp emerald tritium dot at (0.0, 0.070, 0.196)
     b.add_prism_strip(
         [(0.058, 0.194), (0.058, 0.214), (0.073, 0.200), (0.073, 0.194)],
         0.0024, COL_DARKMET, MAT_METAL, bevel=0.0006,

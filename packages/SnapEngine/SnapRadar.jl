@@ -24,6 +24,7 @@ const RADAR_KIND_FLAG_ENEMY  = 7.0f0
     px::Float64, py::Float64, pz::Float64,
     cy::Float32, sy::Float32,
     alpha::Float32, kind::Float32, elev_override::Float32, use_override::Bool,
+    clamp_r::Float32 = SNAP_RADAR_CLAMP_R,
 )::Int32
     if blip_cnt >= SNAP_MAX_RADAR_BLIPS
         return blip_cnt
@@ -38,8 +39,8 @@ const RADAR_KIND_FLAG_ENEMY  = 7.0f0
 
     rad = sqrt(nx * nx + ny * ny)
     clamped = 0.0f0
-    if rad > SNAP_RADAR_CLAMP_R
-        sc = SNAP_RADAR_CLAMP_R / rad
+    if rad > clamp_r
+        sc = clamp_r / rad
         nx *= sc
         ny *= sc
         clamped = 1.0f0
@@ -79,26 +80,7 @@ function snap_compute_radar!(rs::SnapRenderState, st::SnapSimState)::Nothing
 
     blip_cnt = Int32(0)
 
-    # 1. Domination A/B/C Flag Blips (when mode_id == MODE_DOM)
-    if st.mode_id == MODE_DOM
-        f = Int32(1)
-        while f <= SNAP_NUM_FLAGS
-            @inbounds begin
-                fx = st.flag_x[f]
-                fy = st.flag_y[f]
-                fz = st.flag_z[f]
-                ow = st.flag_owner[f]
-            end
-            fkind = ow == Int32(0) ? RADAR_KIND_FLAG_NEUT : (ow == st.player_team ? RADAR_KIND_FLAG_ALLY : RADAR_KIND_FLAG_ENEMY)
-            blip_cnt = _push_radar_blip!(
-                rs, blip_cnt, fx, fy, fz, px, py, pz, cy, sy,
-                1.0f0, fkind, Float32(f), true,
-            )
-            f += Int32(1)
-        end
-    end
-
-    # 2. Bot Blips (allies always visible in team modes; hostiles ONLY on fire ping or UAV sonar!)
+    # 1. Bot Blips (allies always visible in team modes; hostiles ONLY on fire ping or UAV sonar!)
     bot_lim = st.active_bot_count < Int32(0) ? Int32(0) : (st.active_bot_count > SNAP_NUM_BOTS ? SNAP_NUM_BOTS : st.active_bot_count)
     b = Int32(1)
     while b <= bot_lim
@@ -174,6 +156,26 @@ function snap_compute_radar!(rs::SnapRenderState, st::SnapSimState)::Nothing
             end
         end
         r += Int32(1)
+    end
+
+    # 3. Domination A/B/C Flag Blips emitted LAST so objectives render cleanly on top of unit dots
+    # Clamped at 0.80f0 (inside circular rim) so A/B/C glyphs never clip against the outer radar bezel
+    if st.mode_id == MODE_DOM
+        f = Int32(1)
+        while f <= SNAP_NUM_FLAGS
+            @inbounds begin
+                fx = st.flag_x[f]
+                fy = st.flag_y[f]
+                fz = st.flag_z[f]
+                ow = st.flag_owner[f]
+            end
+            fkind = ow == Int32(0) ? RADAR_KIND_FLAG_NEUT : (ow == st.player_team ? RADAR_KIND_FLAG_ALLY : RADAR_KIND_FLAG_ENEMY)
+            blip_cnt = _push_radar_blip!(
+                rs, blip_cnt, fx, fy, fz, px, py, pz, cy, sy,
+                1.0f0, fkind, Float32(f), true, 0.80f0,
+            )
+            f += Int32(1)
+        end
     end
 
     rs.radar_blip_count = blip_cnt

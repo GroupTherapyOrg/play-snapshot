@@ -67,3 +67,27 @@ Persistent round-by-round evaluation ledger across `play-snapshot`, `Therapy.jl`
   - Graphics: Ground Oil Yard hazard pier, valve stems, tower brace gussets; connect Concourse roof columns + add skylight glass/signage/terrazzo; fix Deagle chrome blowout (`MAT_STEEL` + 4-band IBL) and wrist watch slab; remove floating blue shoulder cubes + athletic operator silhouette; short muzzle-origin tracers; subtle low-HP crimson vignette; organic wind-rippled Domination flags.
   - Physics/Maps/MP: Sync `player_team`, immediate `ws.onmessage` UI refresh, differentiated spawns, Concourse roof collider, 30-wp safe spawns, stance/shot-latch/remote combat sync, UMP 32-round mag & real `reload_dur`, empty-mag auto-reload, hipfire movement bloom.
   - UI/UX/Perf/Pure-Julia: Single `--xh-gap` crosshair, `.kf-hostile` killfeed, Domination `.dom-cap-bar`, dark self roster contrast, 8-slot roster, Custom Class 1-3 in Choose Class, single MSAA resolve, cached GPU views & DOM refs, dominant-axis triplanar fast path, `visibilitychange` rAF guard, trim `_snap_runtime_js()` to `<= 550 NBNC LOC` with zero `innerHTML` builders.
+
+## Round 4 Checkpoint (2026-12-07)
+
+| Gate | Target | R3 | R4 | Status |
+|---|---|---|---|---|
+| WasmTarget.jl (`bceae2ad`) | >= 8.0 | 9.2 | **8.8** | PASS |
+| Therapy.jl (`5f04a06`) | >= 8.0 | 7.8 | **8.6** | PASS |
+| Cat 1: Graphics, Lighting, Shadows & Blender | >= 9.0 | 7.6 | **7.3** | FAIL |
+| Cat 2: Classic MW2 Physics & Gunplay | >= 9.0 | 7.8 | **8.4** | FAIL |
+| Cat 3: Maps, Verticality, Smart Bots & Real MP | >= 9.0 | 7.5 | **8.6** | FAIL |
+| Cat 4: UI/UX, `snapshot.show` x MW2 & Zero Slop | >= 9.0 | 8.2 | **9.2** | PASS |
+| Cat 5: Performance & Stability | >= 9.0 | 8.1 | **9.2** | PASS |
+| Cat 6: Pure-Julia WasmGC & Therapy.jl Purity | >= 9.0 | 7.9 | **9.3** | PASS |
+
+### Round 4 Highlights
+- Therapy.jl elevated to **8.6 / 10 PASS** (all 5 R3 P1/P2 fixes verified, 0 failures across full test suite).
+- Performance & Stability elevated to **9.2 / 10 PASS**: fixed 40-byte `.snapmesh` vertex stride, fixed Wasm `Float32` casing/impact firing exception, `60 FPS`, `rafP99 16.8 ms`, `simMs 0.12-0.19 ms`, `gpuMs 2.44-3.45 ms`, 0 console/GPU errors across both MP clients.
+- UI/UX elevated to **9.2 / 10 PASS** and Pure-Julia Architecture elevated to **9.3 / 10 PASS** (681 NBNC LOC clean FFI shim, 0 crushed lines, 0 `innerHTML`, 22 signals / 61 memos / 0 effects, 237/237 tests passing).
+
+### Round 5 Targeted Exit Plan (Final 3 Gates)
+- **Cat 1 (`7.3 -> >= 9.0`)**: Fix Desert Eagle brushed-stainless chrome + recessed serrations + raised/pulled-back grip framing showing both gloved hands & watch; replace Oil Yard stacked pillow mesas with deeply embedded angular fractured sandstone crags + matte dusty LPG spheres + scorched burner cage flare; fix Concourse floating FIDS hanger rod + extend security columns into vaulted roof ribs + remove opaque black skylight planks + glossy reflective terrazzo floor (`roughness 0.08-0.13`, skylight/light-strip reflection + micro-speckle); tame Boneyard fuselage/nacelle specular whiteout + ground nacelle cradle + matte painted forklift; add high-freq sand grit, dry matte rust, planked Oil Yard foreground crate, colored Domination cloth flags, subtle catenary power lines.
+- **Cat 2 (`8.4 -> >= 9.0`)**: Clear `st.ev_dry_fire = Int32(0)` in `snap_tick!`; negate prone/crouch operator pitch (`-1.32f0`, `-1.48f0`, `-0.16f0`) in `_emit_operator!` with matrix-transform regression tests.
+- **Cat 3 (`8.6 -> >= 9.0`)**: Fix remote firing tracer stance bitmask (`& 8` prone `0.42`, `& 4` crouch `0.92`); add multi-target remote blast hit ring buffer so frag/airstrike blasts hit multiple humans; add server-side range & fire-rate sanity checks in `src/Multiplayer.jl`; prove live 2-client Chromium PvP damage & kill round-trip (`0x02 -> 0x11` HP drop + kill credit + killfeed) in `capture_round5.mjs`.
+- **Minor Cat 4/5/6 P2 Polish**: Fix lobby player count cap (`Math.min(8, ...)`), mute Custom tab underline when hovering presets, slightly darken killstreak pill backing, remove non-host `lobby-start` direct `:on_click` flash, update stale `SnapWebGPU.jl:4` comment.

@@ -70,6 +70,7 @@ mutable struct MPRoom
     map_id::Int32
     mode_id::Int32
     score_limit::Int32
+    bot_count::Int32
     state::Symbol # :lobby or :playing
     countdown::Float64
     countdown_started_at::Float64
@@ -259,6 +260,7 @@ function _mp_room_info_dict_locked(room::MPRoom)::Dict{String, Any}
         "mapId" => Int(room.map_id),
         "modeId" => Int(room.mode_id),
         "scoreLimit" => Int(room.score_limit),
+        "bots" => Int(room.bot_count),
         "state" => String(room.state),
         "countdown" => round(room.countdown; digits = 1),
         "hostSlot" => Int(_mp_host_slot_locked(room)),
@@ -280,6 +282,7 @@ function _mp_joined_dict_locked(room::MPRoom, player::MPPlayer)::Dict{String, An
         "mapId" => Int(room.map_id),
         "modeId" => Int(room.mode_id),
         "scoreLimit" => Int(room.score_limit),
+        "bots" => Int(room.bot_count),
         "state" => String(room.state),
         "countdown" => round(room.countdown; digits = 1),
         "isHost" => (player.conn_id == room.host_conn_id),
@@ -297,6 +300,7 @@ function _mp_match_start_dict_locked(room::MPRoom)::Dict{String, Any}
         "mapId" => Int(room.map_id),
         "modeId" => Int(room.mode_id),
         "scoreLimit" => Int(room.score_limit),
+        "bots" => Int(room.bot_count),
     )
 end
 
@@ -694,6 +698,7 @@ function mp_handle_join!(conn::Therapy.WSConnection, payload::AbstractDict)
                 Int32(0),
                 init_mode,
                 _mp_default_score_limit(init_mode),
+                init_mode == Int32(3) ? Int32(1) : Int32(6),
                 :lobby,
                 MP_LOBBY_COUNTDOWN,
                 time(),
@@ -829,6 +834,7 @@ function mp_handle_set_rules!(conn::Therapy.WSConnection, payload::AbstractDict)
         new_map = _mp_opt_int32(payload, "mapId")
         new_mode = _mp_opt_int32(payload, "modeId")
         new_limit = _mp_opt_int32(payload, "scoreLimit")
+        new_bots = _mp_opt_int32(payload, "bots")
 
         if new_map !== nothing
             clamped_map = clamp(new_map, Int32(0), MP_MAP_COUNT - Int32(1))
@@ -851,6 +857,11 @@ function mp_handle_set_rules!(conn::Therapy.WSConnection, payload::AbstractDict)
             room.score_limit = clamp(new_limit, Int32(5), Int32(500))
         elseif mode_changed
             room.score_limit = _mp_default_score_limit(room.mode_id)
+        end
+        if new_bots !== nothing
+            room.bot_count = clamp(new_bots, Int32(0), Int32(6))
+        elseif mode_changed
+            room.bot_count = room.mode_id == Int32(3) ? Int32(1) : Int32(6)
         end
 
         room_id = room.room_id
@@ -935,8 +946,12 @@ function mp_handle_disconnect!(conn::Therapy.WSConnection)
         _mp_remove_player_locked!(conn.id)
     end
 
-    if room_id !== nothing && room_info_msg !== nothing
-        Therapy.broadcast_channel(_mp_room_channel(room_id), room_info_msg; async = MP_ASYNC_BROADCAST[])
+    if room_id !== nothing
+        ch = _mp_room_channel(room_id)
+        Therapy.unsubscribe(conn, ch)
+        if room_info_msg !== nothing
+            Therapy.broadcast_channel(ch, room_info_msg; async = MP_ASYNC_BROADCAST[])
+        end
     end
     return room_info_msg
 end

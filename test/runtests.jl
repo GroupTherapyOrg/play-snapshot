@@ -193,7 +193,7 @@ end
     p2 = MPPlayer("c2", Int32(4), "BRAVO", Int32(2), Int32(9), Int32(4), false,
         -4.5f0, 0.0f0, 11.25f0, -1.2f0, 0.25f0, 0.0f0, UInt8(1), MP_FLAG_DEAD, UInt64(0))
     rm = MPRoom(
-        "TEST", true, "c1", Int32(2), Int32(1), Int32(50), :playing, 0.0, 0.0,
+        "TEST", true, "c1", Int32(2), Int32(1), Int32(50), Int32(6), :playing, 0.0, 0.0,
         Set{String}(), Dict("c2" => p2, "c1" => p1), Dict(Int32(1) => "c1", Int32(4) => "c2"), UInt64(0),
     )
     snap_bytes = encode_snapshot_packet(rm)
@@ -595,26 +595,30 @@ end
     js_block = split(split(wg_src, "function _snap_runtime_js()::String")[2], "function _snap_hydrate_js")[1]
     js_body = split(split(js_block, "raw\"\"\"\n")[2], "\n\"\"\"")[1]
 
-    for (jl_pat, js_pat) in [
+    combined_consumer = js_body * "\n" * pa_src
+    for (jl_pat, cons_pat) in [
         ("_lm_i32!(h, Int32(7),", "M.HDR + 7"),
-        ("_lm_i32!(h, Int32(16),", "[16,"),
-        ("_lm_i32!(h, Int32(17),", "[17,"),
-        ("_lm_i32!(h, Int32(18),", "[18,"),
-        ("_lm_i32!(h, Int32(19),", "[19,"),
-        ("_lm_i32!(h, Int32(20),", "[20,"),
-        ("_lm_i32!(h, Int32(21),", "[21,"),
-        ("_lm_i32!(h, Int32(22),", "[22,"),
-        ("_lm_i32!(h, Int32(23),", "[23,"),
-        ("_lm_i32!(h, Int32(24),", "[24,"),
-        ("_lm_i32!(h, Int32(25),", "[25,"),
-        ("_lm_i32!(h, Int32(26),", "[26,"),
-        ("_lm_i32!(h, Int32(27),", "[27,"),
-        ("_lm_i32!(h, Int32(28),", "[28,"),
+        ("_lm_i32!(h, Int32(16),", "M.HDR + 16"),
+        ("_lm_i32!(h, Int32(17),", "M.HDR + 17"),
+        ("_lm_i32!(h, Int32(18),", "[18,\"kill\""),
+        ("_lm_i32!(h, Int32(19),", "[19,\"hurt\""),
+        ("_lm_i32!(h, Int32(20),", "[20,\"streak\""),
+        ("_lm_i32!(h, Int32(21),", "[21,\"step\""),
+        ("_lm_i32!(h, Int32(22),", "[22,\"reload\""),
+        ("_lm_i32!(h, Int32(23),", "M.HDR + 23"),
+        ("_lm_i32!(h, Int32(24),", "[24,\"strike\""),
+        ("_lm_i32!(h, Int32(25),", "[25,\"boom0\""),
+        ("_lm_i32!(h, Int32(26),", "[26,\"boom0\""),
+        ("_lm_i32!(h, Int32(27),", "[27,\"boom1\""),
+        ("_lm_i32!(h, Int32(28),", "[28,\"knife\""),
         ("_lm_i32!(h, Int32(53),", "M.HDR + 53"),
-        ("_lm_i32!(b, Int32(67),", "cacSlot"),
+        ("_lm_i32!(h, Int32(113),", "[113,\"dry\""),
+        ("_lm_i32!(h, Int32(115),", "M.HDR + 115"),
+        ("_lm_f32!(h, Int32(116),", "M.HDR + 116"),
+        ("_lm_i32!(b, Int32(67),", "M.UI + 67"),
     ]
         @test occursin(jl_pat, wg_src)
-        @test occursin(js_pat, js_body)
+        @test occursin(cons_pat, combined_consumer)
     end
 
     # 2. Verify JS FFI shim cleanliness (zero horizontal semicolon-crushing, zero em-dashes)
@@ -624,7 +628,7 @@ end
     non_for_crushed = count(l -> count(==(';'), l) >= 3 && !occursin("for (", l), nbnc)
     @test semis_per_line <= 0.90
     @test non_for_crushed == 0
-    @test !occursin('—', js_body)
+    @test !occursin('\u2014', js_body)
 
     # 3. Verify genuine Therapy.jl reactive architecture in PlayArena.jl
     n_signals = length(collect(eachmatch(r"create_signal\(", pa_src)))
@@ -647,7 +651,7 @@ end
         "static/shaders/world_pbr.wgsl",
         "static/shaders/post_bloom.wgsl",
     ]
-        @test !occursin('—', read(joinpath(root, rel), String))
+        @test !occursin('\u2014', read(joinpath(root, rel), String))
     end
 
     # 5. Verify built WasmGC binary exports all 8 snap_* entry points and executes cleanly in Node
@@ -678,16 +682,43 @@ end
         const ex = inst.exports;
         ex._init();
         ex.snap_init_map(1, 0);
-        ex.snap_set_meshes(1, 1, 1, 1);
-        ex.snap_ui_action(4, 0, 0);
-        ex.snap_frame_tick(0.016, 1.777, 0);
-        ex.snap_mp_sync_room(1, 0, 0, 1, 2);
-        ex.snap_mp_set_remote(1, 1, 0, 5.0, 0.0, 5.0, 0.0, 0.0, 0, 100);
+        ex.snap_set_meshes(15);
+        ex.snap_ui_action(4, 0);
+        ex.snap_frame_tick(0.016, 1.777, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        // Spawn into live match and fire weapon (kmask bit 256 = IN_BTN_FIRE) to verify casings/impacts throw 0 Wasm exceptions
+        ex.snap_ui_action(12, 0); // launch assault class
+        ex.snap_frame_tick(0.016, 1.777, 0, 0, 0, 0, 0, 0, 0, 256, 0, 0);
+        const i32 = new Int32Array(ex.memory.buffer);
+        if (i32[16] <= 0 || i32[4] !== 29) {
+            console.error("FIRE_CHECK_FAIL: ev_shot=" + i32[16] + " mag=" + i32[4]);
+            process.exit(3);
+        }
+        ex.snap_mp_sync_room(1, 0, 10.0, 2, 1, 1, 30, 4);
+        ex.snap_mp_set_remote(2, 1, 5.0, 0.0, 5.0, 0.0, 0.0, 100.0, 2, 0, 4, 1, 0);
         process.stdout.write("WASM_OK:" + req.length);
         """
         smoke_out = read(Cmd([node_bin, "-e", smoke_js, wasm_path]), String)
         @test smoke_out == "WASM_OK:8"
     end
 end
+
+
+    @testset "JS FFI Shim Hygiene & Purity" begin
+        sw_path = joinpath(@__DIR__, "..", "packages", "SnapWebGPU", "SnapWebGPU.jl")
+        sw_src = read(sw_path, String)
+        m = match(r"function _snap_runtime_js\(\)::String\s+return raw\"\"\"\n([\s\S]*?)\n\"\"\"\nend", sw_src)
+        @test m !== nothing
+        js = m.captures[1]
+        nbnc = [l for l in split(js, '\n') if !isempty(strip(l)) && !startswith(strip(l), "//")]
+        crushed = [l for l in nbnc if count(==(';'), l) >= 3 && !occursin("for (", l) && !occursin("for(", l)]
+        semis = sum(count(==(';'), l) for l in nbnc)
+        @test length(crushed) == 0
+        @test (semis / length(nbnc)) <= 0.85
+        @test !occursin("innerHTML", js)
+        @test !occursin('\u2014', js)
+        @test occursin("vc * 40", js)
+        @test occursin("vbl(40,", js)
+        @test occursin("0x4D504E53", js)
+    end
 
 println("ALL Multiplayer binary WebSocket room server tests PASSED!")

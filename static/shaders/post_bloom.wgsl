@@ -198,15 +198,19 @@ fn fs_post_combine(inp : PostOut) -> @location(0) vec4<f32> {
   let vig = clamp(1.0 - r2 * 0.085, 0.84, 1.0);
   col *= vig;
 
-  // Step 5: Damage crimson edge pulse (strictly outer radial edge vignette, zero when damage < 0.01)
+  // Step 5: Damage dark-crimson outer bezel pulse (strictly outer bezel, zero pink daylight sky wash)
   if (postUni.damage >= 0.01) {
     let dmg = clamp(postUni.damage, 0.0, 1.0);
     let radialDist = length(vc);
-    let edgeMask = smoothstep(0.42, 0.95, radialDist);
-    let crimson = vec3<f32>(0.58, 0.03, 0.02);
-    col = mix(col, crimson, edgeMask * dmg * 0.55);
+    let ang = atan2(vc.y, vc.x);
+    let radNoise = 0.5 + 0.5 * (sin(ang * 7.0 + radialDist * 4.5) * 0.55 + cos(ang * 13.0 - radialDist * 6.0) * 0.45);
+    let noisyDist = radialDist + (radNoise - 0.5) * 0.14;
+    let edgeMask = smoothstep(0.68, 1.18, noisyDist);
+    let maskAmt = edgeMask * dmg;
     let dLum = lumaSRGB(col);
-    col = mix(col, vec3<f32>(dLum), edgeMask * dmg * 0.18);
+    let desat = mix(col, vec3<f32>(dLum * 0.62), maskAmt * 0.58);
+    let darkCrimson = vec3<f32>(0.24, 0.012, 0.010);
+    col = mix(desat, darkCrimson, maskAmt * 0.46);
   }
 
   // Step 6: Stun / flashbang white concussion overlay

@@ -233,7 +233,7 @@ fn fs_sky(inp : SkyOut) -> @location(0) vec4<f32> {
   return vec4<f32>(col, 1.0);
 }
 
-// ---- PASS 2B / 2C: 11-LAYER TRI-PLANAR PBR + 12-TAP VOGEL SHADOWS ----
+// ---- PASS 2B / 2C: 11-LAYER TRI-PLANAR PBR + 4-TAP ROTATED VOGEL SHADOWS ----
 @vertex
 fn vs_main(inp : VSIn) -> VSOut {
   var out : VSOut;
@@ -271,9 +271,9 @@ fn sampleShadowVogel(wp : vec3<f32>, N : vec3<f32>, ndl : f32, fragXY : vec2<f32
   let radius = 1.25 / 2048.0;
   let bias = 0.00046 + 0.00068 * (1.0 - ndl);
   var vis = 0.0;
-  for (var i = 0; i < 12; i++) {
+  for (var i = 0; i < 4; i++) {
     let fi = f32(i);
-    let r = sqrt((fi + 0.5) / 12.0) * radius;
+    let r = sqrt((fi + 0.5) * 0.25) * radius;
     let th = fi * 2.3999632 + rotAng;
     let off = vec2<f32>(cos(th), sin(th)) * r;
     vis += textureSampleCompareLevel(
@@ -283,7 +283,7 @@ fn sampleShadowVogel(wp : vec3<f32>, N : vec3<f32>, ndl : f32, fragXY : vec2<f32
       z - bias
     );
   }
-  return mix(1.0, vis * (1.0 / 12.0), fade);
+  return mix(1.0, vis * 0.25, fade);
 }
 
 struct PBRSample {
@@ -303,33 +303,56 @@ fn sampleTriplanarPBR(
   scale : f32,
   normStrength : f32
 ) -> PBRSample {
-  var bw = pow(abs(N), vec3<f32>(5.0));
+  var bw = pow(abs(N), vec3<f32>(8.0));
   bw = bw / (bw.x + bw.y + bw.z + 0.0001);
 
-  let uvX = p.zy * scale; let dxX = dp_dx.zy * scale; let dyX = dp_dy.zy * scale;
-  let uvY = p.xz * scale; let dxY = dp_dx.xz * scale; let dyY = dp_dy.xz * scale;
-  let uvZ = p.xy * scale; let dxZ = dp_dx.xy * scale; let dyZ = dp_dy.xy * scale;
+  // Dominant-axis threshold skipping: axis-aligned floors & walls sample 1 axis (2 taps) instead of 3 (6 taps)
+  var alb = vec4<f32>(0.0);
+  var rm  = vec2<f32>(0.0);
+  var wN  = vec3<f32>(0.0);
+  var wSum = 0.0;
 
-  let aX = textureSampleGrad(texAlb, pbrSamp, uvX, layer, dxX, dyX);
-  let aY = textureSampleGrad(texAlb, pbrSamp, uvY, layer, dxY, dyY);
-  let aZ = textureSampleGrad(texAlb, pbrSamp, uvZ, layer, dxZ, dyZ);
+  if (bw.x > 0.12) {
+    let uvX = p.zy * scale;
+    let dxX = dp_dx.zy * scale;
+    let dyX = dp_dy.zy * scale;
+    let aX = textureSampleGrad(texAlb, pbrSamp, uvX, layer, dxX, dyX);
+    let nX = textureSampleGrad(texNrm, pbrSamp, uvX, layer, dxX, dyX);
+    let tX = (nX.xy * 2.0 - 1.0) * normStrength;
+    alb += aX * bw.x;
+    rm  += nX.zw * bw.x;
+    wN  += vec3<f32>(N.x, N.y + tX.y, N.z + tX.x) * bw.x;
+    wSum += bw.x;
+  }
+  if (bw.y > 0.12) {
+    let uvY = p.xz * scale;
+    let dxY = dp_dx.xz * scale;
+    let dyY = dp_dy.xz * scale;
+    let aY = textureSampleGrad(texAlb, pbrSamp, uvY, layer, dxY, dyY);
+    let nY = textureSampleGrad(texNrm, pbrSamp, uvY, layer, dxY, dyY);
+    let tY = (nY.xy * 2.0 - 1.0) * normStrength;
+    alb += aY * bw.y;
+    rm  += nY.zw * bw.y;
+    wN  += vec3<f32>(N.x + tY.x, N.y, N.z + tY.y) * bw.y;
+    wSum += bw.y;
+  }
+  if (bw.z > 0.12) {
+    let uvZ = p.xy * scale;
+    let dxZ = dp_dx.xy * scale;
+    let dyZ = dp_dy.xy * scale;
+    let aZ = textureSampleGrad(texAlb, pbrSamp, uvZ, layer, dxZ, dyZ);
+    let nZ = textureSampleGrad(texNrm, pbrSamp, uvZ, layer, dxZ, dyZ);
+    let tZ = (nZ.xy * 2.0 - 1.0) * normStrength;
+    alb += aZ * bw.z;
+    rm  += nZ.zw * bw.z;
+    wN  += vec3<f32>(N.x + tZ.x, N.y + tZ.y, N.z) * bw.z;
+    wSum += bw.z;
+  }
 
-  let nX = textureSampleGrad(texNrm, pbrSamp, uvX, layer, dxX, dyX);
-  let nY = textureSampleGrad(texNrm, pbrSamp, uvY, layer, dxY, dyY);
-  let nZ = textureSampleGrad(texNrm, pbrSamp, uvZ, layer, dxZ, dyZ);
-
-  let alb = aX * bw.x + aY * bw.y + aZ * bw.z;
-  let rm  = nX.zw * bw.x + nY.zw * bw.y + nZ.zw * bw.z;
-
-  // Whiteout tangent-to-world normal blending across all 3 tri-planar axes
-  let tX = (nX.xy * 2.0 - 1.0) * normStrength;
-  let tY = (nY.xy * 2.0 - 1.0) * normStrength;
-  let tZ = (nZ.xy * 2.0 - 1.0) * normStrength;
-
-  let wNX = vec3<f32>(N.x, N.y + tX.y, N.z + tX.x);
-  let wNY = vec3<f32>(N.x + tY.x, N.y, N.z + tY.y);
-  let wNZ = vec3<f32>(N.x + tZ.x, N.y + tZ.y, N.z);
-  let blendedN = normalize(wNX * bw.x + wNY * bw.y + wNZ * bw.z);
+  let invW = 1.0 / max(wSum, 0.0001);
+  alb *= invW;
+  rm  *= invW;
+  let blendedN = normalize(wN);
 
   var out : PBRSample;
   out.albedo = alb.rgb;
@@ -347,53 +370,74 @@ fn sampleSandStochasticPBR(
   N : vec3<f32>,
   normStrength : f32
 ) -> PBRSample {
-  var bw = pow(abs(N), vec3<f32>(5.0));
+  var bw = pow(abs(N), vec3<f32>(8.0));
   bw = bw / (bw.x + bw.y + bw.z + 0.0001);
 
   let layer0 : i32 = 0;
 
-  // Dual-scale 37-degree rotated stochastic XZ blending destroys repetitive sand stripes
-  let uv1 = p.xz * 0.24;
-  let dx1 = dp_dx.xz * 0.24;
-  let dy1 = dp_dy.xz * 0.24;
+  var alb = vec4<f32>(0.0);
+  var rm  = vec2<f32>(0.0);
+  var wN  = vec3<f32>(0.0);
+  var wSum = 0.0;
 
-  let rot37  = mat2x2<f32>(0.7986, -0.6018, 0.6018, 0.7986);
-  let rot37T = mat2x2<f32>(0.7986,  0.6018, -0.6018, 0.7986);
-  let uv2 = (rot37 * p.xz) * 0.13 + vec2<f32>(3.7, 1.9);
-  let dx2 = (rot37 * dp_dx.xz) * 0.13;
-  let dy2 = (rot37 * dp_dy.xz) * 0.13;
+  // Optimized 2-tap blended offset on XZ ground (4 samples instead of 8 on flat terrain, zero tiling repetition)
+  if (bw.y > 0.12) {
+    let uv1 = p.xz * 0.24;
+    let dx1 = dp_dx.xz * 0.24;
+    let dy1 = dp_dy.xz * 0.24;
 
-  let w = smoothstep(0.25, 0.75, fbm2_fast(p.xz * 0.09));
+    let rot37  = mat2x2<f32>(0.7986, -0.6018, 0.6018, 0.7986);
+    let rot37T = mat2x2<f32>(0.7986,  0.6018, -0.6018, 0.7986);
+    let uv2 = (rot37 * p.xz) * 0.13 + vec2<f32>(3.7, 1.9);
+    let dx2 = (rot37 * dp_dx.xz) * 0.13;
+    let dy2 = (rot37 * dp_dy.xz) * 0.13;
 
-  let aY1 = textureSampleGrad(texAlb, pbrSamp, uv1, layer0, dx1, dy1);
-  let aY2 = textureSampleGrad(texAlb, pbrSamp, uv2, layer0, dx2, dy2);
-  let nY1 = textureSampleGrad(texNrm, pbrSamp, uv1, layer0, dx1, dy1);
-  let nY2 = textureSampleGrad(texNrm, pbrSamp, uv2, layer0, dx2, dy2);
+    let w = smoothstep(0.25, 0.75, fbm2_fast(p.xz * 0.09));
 
-  let aY  = mix(aY1, aY2, w);
-  let rmY = mix(nY1.zw, nY2.zw, w);
-  let tY1 = (nY1.xy * 2.0 - 1.0) * normStrength;
-  let tY2 = rot37T * ((nY2.xy * 2.0 - 1.0) * normStrength);
-  let tY  = mix(tY1, tY2, w);
+    let aY1 = textureSampleGrad(texAlb, pbrSamp, uv1, layer0, dx1, dy1);
+    let aY2 = textureSampleGrad(texAlb, pbrSamp, uv2, layer0, dx2, dy2);
+    let nY1 = textureSampleGrad(texNrm, pbrSamp, uv1, layer0, dx1, dy1);
 
-  // Side tri-planar axes for sculpted desert rocks and mesa embankments
-  let uvX = p.zy * 0.24; let dxX = dp_dx.zy * 0.24; let dyX = dp_dy.zy * 0.24;
-  let uvZ = p.xy * 0.24; let dxZ = dp_dx.xy * 0.24; let dyZ = dp_dy.xy * 0.24;
-  let aX = textureSampleGrad(texAlb, pbrSamp, uvX, layer0, dxX, dyX);
-  let aZ = textureSampleGrad(texAlb, pbrSamp, uvZ, layer0, dxZ, dyZ);
-  let nX = textureSampleGrad(texNrm, pbrSamp, uvX, layer0, dxX, dyX);
-  let nZ = textureSampleGrad(texNrm, pbrSamp, uvZ, layer0, dxZ, dyZ);
+    let aY  = mix(aY1, aY2, w);
+    let rmY = nY1.zw;
+    let tY  = (nY1.xy * 2.0 - 1.0) * normStrength;
 
-  let alb = aX * bw.x + aY * bw.y + aZ * bw.z;
-  let rm  = nX.zw * bw.x + rmY * bw.y + nZ.zw * bw.z;
+    alb += aY * bw.y;
+    rm  += rmY * bw.y;
+    wN  += vec3<f32>(N.x + tY.x, N.y, N.z + tY.y) * bw.y;
+    wSum += bw.y;
+  }
 
-  let tX = (nX.xy * 2.0 - 1.0) * normStrength;
-  let tZ = (nZ.xy * 2.0 - 1.0) * normStrength;
+  // Side tri-planar axes skipped completely on flat ground; active only on steep rocky mesa cliffs
+  if (bw.x > 0.12) {
+    let uvX = p.zy * 0.24;
+    let dxX = dp_dx.zy * 0.24;
+    let dyX = dp_dy.zy * 0.24;
+    let aX = textureSampleGrad(texAlb, pbrSamp, uvX, layer0, dxX, dyX);
+    let nX = textureSampleGrad(texNrm, pbrSamp, uvX, layer0, dxX, dyX);
+    let tX = (nX.xy * 2.0 - 1.0) * normStrength;
+    alb += aX * bw.x;
+    rm  += nX.zw * bw.x;
+    wN  += vec3<f32>(N.x, N.y + tX.y, N.z + tX.x) * bw.x;
+    wSum += bw.x;
+  }
+  if (bw.z > 0.12) {
+    let uvZ = p.xy * 0.24;
+    let dxZ = dp_dx.xy * 0.24;
+    let dyZ = dp_dy.xy * 0.24;
+    let aZ = textureSampleGrad(texAlb, pbrSamp, uvZ, layer0, dxZ, dyZ);
+    let nZ = textureSampleGrad(texNrm, pbrSamp, uvZ, layer0, dxZ, dyZ);
+    let tZ = (nZ.xy * 2.0 - 1.0) * normStrength;
+    alb += aZ * bw.z;
+    rm  += nZ.zw * bw.z;
+    wN  += vec3<f32>(N.x + tZ.x, N.y + tZ.y, N.z) * bw.z;
+    wSum += bw.z;
+  }
 
-  let wNX = vec3<f32>(N.x, N.y + tX.y, N.z + tX.x);
-  let wNY = vec3<f32>(N.x + tY.x, N.y, N.z + tY.y);
-  let wNZ = vec3<f32>(N.x + tZ.x, N.y + tZ.y, N.z);
-  let blendedN = normalize(wNX * bw.x + wNY * bw.y + wNZ * bw.z);
+  let invW = 1.0 / max(wSum, 0.0001);
+  alb *= invW;
+  rm  *= invW;
+  let blendedN = normalize(wN);
 
   var out : PBRSample;
   out.albedo = alb.rgb;
@@ -438,10 +482,12 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   else if (m == 10) { layer = 5; uvScale = 2.60; normStr = 0.55; useLocal = true; }
   else if (m == 11) { layer = 6; uvScale = 2.80; normStr = 0.78; useLocal = true; }
   else if (m == 12 || m == 13) { layer = 7; uvScale = 2.20; normStr = 0.30; useLocal = true; }
-  else if (m == 14) { layer = 8; uvScale = 0.68; normStr = 0.72; }
+  else if (m == 14) { layer = 8; uvScale = 1.85; normStr = 0.72; }
   else if (m == 15) { layer = 9; uvScale = 0.55; normStr = 0.65; }
   else if (m == 16) { layer = 10; uvScale = 14.0; normStr = 0.62; useLocal = true; }
   else if (m == 17) { layer = 10; uvScale = 6.0; normStr = 0.22; }
+  else if (m == 18) { layer = 5; uvScale = 1.25; normStr = 0.34; }
+  else if (m == 19) { layer = 6; uvScale = 3.20; normStr = 0.68; useLocal = true; }
 
   // Tighten viewmodel micro-detail scale (2.8x finer for metal/fabric/brass; polymer stays 14.0)
   if (!useShadow && m != 16) {
@@ -475,9 +521,14 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     roughness = clamp(roughness * 0.96, 0.68, 0.96);
     metallic = 0.0;
   } else if (m == 2) {
-    let dustTop = smoothstep(0.68, 0.96, Ngeom.y) * select(0.22, 0.06, theme == 1);
+    let dustTop = smoothstep(0.68, 0.96, Ngeom.y) * select(0.22, 0.04, theme == 1);
     base = mix(base, vec3<f32>(0.44, 0.34, 0.22), dustTop);
     metallic = 0.0;
+    // Polished airport terrazzo floor & mezzanine inside Concourse terminal (N.y > 0.85, terrazzo tint)
+    if (theme == 1 && useShadow && Ngeom.y > 0.85 && wp.x < 2.25 && inp.color.r > 0.46) {
+      roughness = clamp(0.25 + (roughness - 0.5) * 0.14, 0.23, 0.32);
+      N = normalize(mix(Ngeom, N, 0.22));
+    }
   } else if (m == 3 || m == 6 || m == 8) {
     let rustPatch = smoothstep(0.50, 0.76, fbm2_fast(wp.xz * 0.45 + vec2<f32>(wp.y * 0.7, 2.1)));
     base = mix(base, vec3<f32>(0.24, 0.085, 0.035), rustPatch * 0.45);
@@ -492,11 +543,13 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     metallic = 0.02;
     roughness = clamp(0.76 + (roughness - 0.5) * 0.3, 0.65, 0.94);
   } else if (m == 12) {
-    metallic = 0.94;
-    roughness = 0.19;
+    // MAT_STEEL / Brushed chrome & stainless steel: prevent chalk-white blowout on Desert Eagle slide
+    base = clamp(vLin * (0.58 + 0.52 * texLin), vec3<f32>(0.05), vec3<f32>(0.76));
+    metallic = 0.92;
+    roughness = clamp(0.20 + (roughness - 0.5) * 0.22, 0.14, 0.34);
   } else if (m == 13) {
-    base = vec3<f32>(0.015, 0.024, 0.032);
-    metallic = 0.12;
+    base = mix(vec3<f32>(0.015, 0.026, 0.038), vLin * 0.36, 0.32);
+    metallic = 0.14;
     roughness = 0.06;
     N = Ngeom;
   } else if (m == 14) {
@@ -521,6 +574,19 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     base = vLin * (0.78 + 0.28 * texLin);
     roughness = clamp(0.41 + (roughness - 0.62) * 0.28, 0.36, 0.46);
     metallic = 0.14;
+  } else if (m == 18) {
+    // MAT_STRUCT (layer_5): clean oxidized structural steel I-beams & weathered aircraft aluminum (zero rivets / zero blood-red rust)
+    let oilStreak = smoothstep(0.58, 0.84, fbm2_fast(vec2<f32>(wp.x * 1.35 + wp.z * 1.35, wp.y * 0.32)));
+    let panelVar = 0.90 + 0.18 * fbm2_fast(wp.xz * 0.48 + vec2<f32>(wp.y * 0.75, 2.3));
+    base = clamp(vLin * (0.64 + 0.54 * texLin) * panelVar, vec3<f32>(0.03), vec3<f32>(0.80));
+    base = mix(base, base * vec3<f32>(0.54, 0.52, 0.50), oilStreak * 0.26);
+    metallic = 0.74;
+    roughness = clamp(0.32 + (roughness - 0.5) * 0.24 + oilStreak * 0.15, 0.20, 0.56);
+  } else if (m == 19) {
+    // MAT_PATCH (layer_6): sculpted Velcro operator team accent strips (matte ripstop cloth)
+    base = vLin * (0.78 + 0.52 * texLin);
+    metallic = 0.0;
+    roughness = clamp(0.80 + (roughness - 0.5) * 0.22, 0.70, 0.94);
   }
 
   // Grounded non-emissive hit feedback on shot operators (eliminates HDR white-ghost bloom)
@@ -574,11 +640,36 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   let hemi = N.y * 0.5 + 0.5;
   let envScale = select(0.52, worldEnvScale, useShadow);
   let envDiff = mix(sandCol, skyCol, hemi) * envScale * (1.0 - metallic * 0.72);
+  // 4-band procedural cubemap IBL (warm dark ground, bright horizon band, mid-sky, deep zenith)
+  // plus sharp anisotropic sun specular so chrome, gunmetal, glass & terrazzo pop with contrast
   let R = reflect(-V, N);
-  let rHemi = smoothstep(-0.25, 0.55, R.y);
-  let rSun = pow(max(dot(R, L), 0.0), mix(44.0, 4.0, roughness)) * (1.0 - roughness) * 1.45;
-  let envSpecCol = mix(sandCol * 0.85, skyCol * 1.48, rHemi) + (sunCol * 0.38) * rSun * shadow;
-  let envSpec = envSpecCol * F * (1.0 - roughness * 0.72) * select(0.88, 0.72, useShadow);
+  var iblGround  = vec3<f32>(0.22, 0.15, 0.09);
+  var iblHorizon = vec3<f32>(1.10, 0.84, 0.54);
+  var iblMidSky  = vec3<f32>(0.42, 0.60, 0.84);
+  var iblZenith  = vec3<f32>(0.13, 0.34, 0.66);
+  if (theme == 1) {
+    iblGround  = vec3<f32>(0.20, 0.22, 0.26);
+    iblHorizon = vec3<f32>(0.96, 0.99, 1.05);
+    iblMidSky  = vec3<f32>(0.36, 0.64, 0.96);
+    iblZenith  = vec3<f32>(0.10, 0.32, 0.82);
+  } else if (theme == 2) {
+    iblGround  = vec3<f32>(0.24, 0.14, 0.07);
+    iblHorizon = vec3<f32>(1.24, 0.76, 0.36);
+    iblMidSky  = vec3<f32>(0.54, 0.44, 0.56);
+    iblZenith  = vec3<f32>(0.14, 0.24, 0.54);
+  }
+  let rBlur = roughness * 0.36;
+  var envCube = mix(iblGround, iblHorizon, smoothstep(-0.26 - rBlur, 0.04 + rBlur, R.y));
+  envCube = mix(envCube, iblMidSky, smoothstep(0.05, 0.34 + rBlur * 0.8, R.y));
+  envCube = mix(envCube, iblZenith, smoothstep(0.30, 0.84 + rBlur * 0.4, R.y));
+  let rAz = normalize(vec2<f32>(R.x, R.z) + vec2<f32>(0.0001));
+  let lAz = normalize(vec2<f32>(L.x, L.z) + vec2<f32>(0.0001));
+  let azWrap = 0.80 + 0.36 * max(dot(rAz, lAz), 0.0);
+  let rSunSharp = pow(max(dot(R, L), 0.0), mix(92.0, 8.0, roughness)) * (1.0 - roughness * 0.85) * 1.65;
+  let rAnisoDir = normalize(vec3<f32>(R.x, R.y * 0.64, R.z));
+  let rSunAniso = pow(max(dot(rAnisoDir, L), 0.0), mix(26.0, 4.0, roughness)) * (1.0 - roughness) * 0.52;
+  let envSpecCol = envCube * azWrap + (sunCol * 0.36) * (rSunSharp + rSunAniso) * shadow;
+  let envSpec = envSpecCol * F * (1.0 - roughness * 0.72) * select(0.92, 0.76, useShadow);
 
   // Subtle texture micro-AO (world BVH contact AO is baked in vertex colors)
   let microAO = mix(0.76, 1.04, pbr.microAO);
@@ -664,7 +755,13 @@ fn vs_mesh(inp : MeshVSIn) -> VSOut {
   out.clipPos   = u.viewProj * wp4;
   out.worldPos  = wp4.xyz;
   out.worldNorm = wn;
-  out.color     = inp.colMat.rgb;
+  var vCol      = inp.colMat.rgb;
+  let mPatchId  = i32(inp.colMat.w + 0.5);
+  let tSum      = mUni.tintFlash.r + mUni.tintFlash.g + mUni.tintFlash.b;
+  if (mPatchId == 19 && tSum > 0.05) {
+    vCol = mUni.tintFlash.rgb;
+  }
+  out.color     = vCol;
   out.matId     = inp.colMat.w;
   out.localPos  = inp.pos;
   out.hitFlash  = fl;

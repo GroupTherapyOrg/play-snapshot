@@ -464,7 +464,7 @@ end
     snap_init_map!(st, MAP_CONCOURSE, MODE_DOM)
     snap_start_match!(st, WEAP_CARBINE)
     @test st.map_id == MAP_CONCOURSE
-    @test st.brush_count == Int32(87) && st.brush_count <= SNAP_MAX_BRUSHES
+    @test st.brush_count == Int32(88) && st.brush_count <= SNAP_MAX_BRUSHES
     @test !_collides_world(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
     # Initial spawn sightline unobstructed >= 20m down main terminal concourse
     @test world_raycast(st, st.px, st.py + PLR_STAND_EYE, st.pz, sin(st.yaw), 0.0, -cos(st.yaw), 30.0) >= 20.0
@@ -1020,3 +1020,39 @@ end
 end
 
 println("ALL Round 1 + Round 2 + Round 3 SnapSim Physics, 3 Maps, 4 Modes, Smooth MP, Smooth Killcam & WasmTarget tests PASSED!")
+
+
+@testset "16. Round 4: Concourse Roof Shelter, Empty-Mag Auto-Reload, Stance Hitboxes & Slot Spawns" begin
+    st = create_empty_snap_state()
+    snap_init_map!(st, MAP_CONCOURSE, MODE_TDM)
+    # Indoor terminal floor under vaulted roof must be sky-occluded against airstrikes
+    @test world_raycast(st, -8.0, 1.5, 4.0, 0.0, 1.0, 0.0, 26.0) < 6.0
+    # Tarmac outside x > 2.4 remains open sky
+    @test world_raycast(st, 10.0, 1.5, 4.0, 0.0, 1.0, 0.0, 26.0) >= 25.5
+
+    # Differentiated spawns for Slot 1 vs Slot 2
+    st.player_slot = Int32(1); st.player_team = Int32(1)
+    _set_initial_map_spawn!(st)
+    p1x, p1z = st.px, st.pz
+    st.player_slot = Int32(2); st.player_team = Int32(2)
+    _set_initial_map_spawn!(st)
+    @test hypot(st.px - p1x, st.pz - p1z) > 12.0
+
+    # Empty-mag click initiates auto-reload when reserve > 0, else dry-fire
+    snap_init_map!(st, MAP_OILYARD, MODE_FFA)
+    snap_start_match!(st, WEAP_CARBINE)
+    st.ammo_mag[1] = Int32(0); st.ammo_res[1] = Int32(30); st.reload_timer = 0.0
+    _fire_player_weapon!(st)
+    @test st.reload_timer > 0.0 && st.ev_reload == Int32(1)
+    st.ammo_mag[1] = Int32(0); st.ammo_res[1] = Int32(0); st.reload_timer = 0.0
+    _fire_player_weapon!(st)
+    @test st.ev_dry_fire == Int32(1)
+
+    # Remote prone hitbox shrinks vertically (standing head ray misses prone remote)
+    snap_set_remote_player!(st, Int32(2), Int32(1), -10.0, 0.0, 4.0, 0.0, 0.0, 100.0, Int32(2), WEAP_CARBINE, Int32(8), Int32(0), Int32(0))
+    hk, _, _, _ = _raycast_enemies(st, -10.0, 1.55, 10.0, 0.0, 0.0, -1.0, 0.0, 20.0)
+    @test hk != Int32(2)
+    # Low ray hits prone remote cleanly
+    hk2, _, _, _ = _raycast_enemies(st, -10.0, 0.45, 10.0, 0.0, 0.0, -1.0, 0.0, 20.0)
+    @test hk2 == Int32(2)
+end

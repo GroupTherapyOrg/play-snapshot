@@ -446,6 +446,12 @@ mutable struct SnapSimState
     kc_killer_id::Int32
     kc_bot_alive::Vector{Int32}
     kc_byaw::Vector{Float64}
+    # Round 4: Full MP stance/weapon hit sync, differentiated spawns & dry-fire
+    player_slot::Int32
+    desired_bot_cap::Int32
+    ev_hit_remote_weap::Int32
+    ev_dry_fire::Int32
+    rem_flags::Vector{Int32}
 end
 
 function create_empty_snap_state()::SnapSimState
@@ -500,6 +506,8 @@ function create_empty_snap_state()::SnapSimState
         Int32(0), Int32[], Int32[], Int32[], Int32[],
         Int32(0), Int32(0), Int32(0), Int32(0), Int32(0), Int32(0), Int32(0),
         Int32(1), 0.0f0, Int32(-1), Int32[], Float64[],
+        # Round 4 fields
+        Int32(1), Int32(-1), Int32(0), Int32(0), Int32[],
     )
 end
 
@@ -889,7 +897,7 @@ function _build_yard09_map!(st::SnapSimState)::Nothing
     _add_brush!(st,  -3.8, 0.46, -15.4, 0.62, 0.46, 0.62, MAT_PROP)
 
     # Oil Yard Domination Flags (A: SW Yard, B: Central Tower South, C: NE Gate)
-    _set_flag!(st, Int32(1), -9.2, 0.0,  6.8)
+    _set_flag!(st, Int32(1), -7.4, 0.0, 11.2)
     _set_flag!(st, Int32(2),  0.0, 0.0, -6.8)
     _set_flag!(st, Int32(3), 13.0, 0.0, -7.8)
     return nothing
@@ -987,6 +995,7 @@ function _build_concourse_map!(st::SnapSimState)::Nothing
     _add_aabb!(st, 16.46, 17.14, 0.0, 0.94, 14.86, 15.54, MAT_PROP) # tarmac_barrel_0
     _add_aabb!(st, 17.26, 17.94, 0.0, 0.94, 14.46, 15.14, MAT_PROP) # tarmac_barrel_1
     _add_aabb!(st, 8.26, 8.94, 0.0, 0.94, -15.94, -15.26, MAT_PROP) # tarmac_barrel_2
+    _add_aabb!(st, -20.4, 2.4, 6.45, 6.95, -20.4, 20.4, MAT_CONC) # concourse_terminal_roof
     _set_flag!(st, Int32(1), -13.5, 0.0, 11.5) # Flag A
     _set_flag!(st, Int32(2), -3.5, 0.0, 0.0) # Flag B
     _set_flag!(st, Int32(3), 13.6, 1.6, 0.0) # Flag C
@@ -1230,7 +1239,7 @@ function _build_concourse_waypoints!(st::SnapSimState)::Nothing
     @inbounds begin st.wp_x[17] = 13.6; st.wp_y[17] = 1.6; st.wp_z[17] = -5.5; end
     @inbounds begin st.wp_x[18] = 13.6; st.wp_y[18] = 1.6; st.wp_z[18] = 6.2; end
     @inbounds begin st.wp_x[19] = 11.4; st.wp_y[19] = 0.0; st.wp_z[19] = 13.8; end
-    @inbounds begin st.wp_x[20] = 3.5; st.wp_y[20] = 0.0; st.wp_z[20] = 10.4; end
+    @inbounds begin st.wp_x[20] = 3.5; st.wp_y[20] = 0.0; st.wp_z[20] = 11.4; end
     @inbounds begin st.wp_x[21] = 4.2; st.wp_y[21] = 0.0; st.wp_z[21] = -13.2; end
     @inbounds begin st.wp_x[22] = 11.2; st.wp_y[22] = 0.0; st.wp_z[22] = -13.5; end
     @inbounds begin st.wp_x[23] = 17.8; st.wp_y[23] = 0.0; st.wp_z[23] = -8.0; end
@@ -1678,8 +1687,8 @@ function _pick_safe_spawn_wp(st::SnapSimState, ignore_bot::Int32, check_player::
     best_wp = Int32(1)
     best_score = -1.0e12
     spawn_team = ignore_bot > Int32(0) ? (@inbounds st.bot_team[ignore_bot]) : st.player_team
-    # Candidate spawn nodes: ground perimeter & mid lanes (1..16) plus NW derrick (27) on Oil Yard, or 1..12 on Concourse/Boneyard
-    cand_limit = st.map_id == MAP_OILYARD ? Int32(17) : Int32(12)
+    # Candidate spawn nodes: perimeter/lanes on Oil Yard, full 30-node tactical spread on Concourse/Boneyard
+    cand_limit = st.map_id == MAP_OILYARD ? Int32(17) : SNAP_NUM_WPS
     cand_idx = Int32(1)
     while cand_idx <= cand_limit
         w = (st.map_id == MAP_OILYARD && cand_idx == Int32(17)) ? Int32(27) : cand_idx
@@ -1814,7 +1823,9 @@ function _recompute_active_bot_count!(st::SnapSimState)::Nothing
         end
         r += Int32(1)
     end
-    target = base_bots - rem_cnt
+    max_fill = base_bots - rem_cnt
+    if max_fill < Int32(0); max_fill = Int32(0); end
+    target = st.desired_bot_cap >= Int32(0) ? min(st.desired_bot_cap, max_fill) : max_fill
     if target < Int32(0); target = Int32(0); end
     if target > SNAP_NUM_BOTS; target = SNAP_NUM_BOTS; end
     st.active_bot_count = target
@@ -1966,7 +1977,18 @@ function snap_set_remote_player!(
         st.rem_hp[idx]     = hp
         st.rem_team[idx]   = team
         st.rem_weap[idx]   = weap
-        if fire_flag != Int32(0)
+        st.rem_flags[idx] = fire_flag
+        if (fire_flag & Int32(1)) != Int32(0)
+            if st.rem_fire_t[idx] <= 0.04 && hp > 0.0 && (fire_flag & Int32(16)) == Int32(0)
+                cp_r = cos(pitch)
+                rdx = sin(yaw) * cp_r; rdy = sin(pitch); rdz = -cos(yaw) * cp_r
+                rh = (fire_flag & Int32(4)) != Int32(0) ? 0.42 : ((fire_flag & Int32(2)) != Int32(0) ? 0.92 : 1.28)
+                rox = x + sin(yaw) * 0.50 + cos(yaw) * 0.20
+                roy = y + rh
+                roz = z - cos(yaw) * 0.50 + sin(yaw) * 0.20
+                rt = world_raycast(st, rox, roy, roz, rdx, rdy, rdz, 55.0)
+                _push_tracer!(st, rox, roy, roz, rox + rdx * rt, roy + rdy * rt, roz + rdz * rt, 0.11, Int32(2))
+            end
             st.rem_fire_t[idx] = 0.18
         end
         st.rem_kills[idx]  = kills
@@ -2117,6 +2139,7 @@ function ensure_snap_buffers!(st::SnapSimState)::Nothing
     st.rem_tgt_yaw    = zeros(Float64, nr)
     st.rem_tgt_pitch  = zeros(Float64, nr)
     st.rem_interp_t   = zeros(Float32, nr)
+    st.rem_flags      = zeros(Int32, nr)
 
     nkc = Int(KC_LEN)
     st.kc_px        = zeros(Float64, nkc)
@@ -2436,19 +2459,31 @@ function snap_set_loadout!(st::SnapSimState, weapon_id::Int32, perk1::Int32, per
 end
 
 function _set_initial_map_spawn!(st::SnapSimState)::Nothing
+    slot_idx = st.player_slot >= Int32(1) ? st.player_slot : Int32(1)
+    alt_side = (slot_idx >= Int32(2)) || (st.player_team == Int32(2))
+    jitter = Float64((slot_idx - Int32(1)) % Int32(4)) * 1.15
     if st.map_id == MAP_CONCOURSE
-        # SW Terminal open hall (map_specs.json spawn 2) facing NE toward Flag B & Jetbridge (26m LOS!)
-        st.px = -10.5; st.py = 0.0; st.pz = 17.5
+        if alt_side
+            st.px = 11.2 - jitter * 0.4; st.py = 0.0; st.pz = -13.5 + jitter * 0.5
+        else
+            st.px = -10.5 + jitter * 0.4; st.py = 0.0; st.pz = 17.5 - jitter * 0.3
+        end
         st.yaw = atan(-3.5 - st.px, -(0.0 - st.pz))
         st.pitch = 0.02
     elseif st.map_id == MAP_BONEYARD
-        # SW Scrapyard open lane (map_specs.json spawn 1) facing NE toward Central Fuselage (21m LOS!)
-        st.px = -17.2; st.py = 0.0; st.pz = 16.8
+        if alt_side
+            st.px = 15.8 - jitter * 0.5; st.py = 0.0; st.pz = -14.8 + jitter * 0.4
+        else
+            st.px = -17.2 + jitter * 0.4; st.py = 0.0; st.pz = 16.8 - jitter * 0.4
+        end
         st.yaw = atan(0.0 - st.px, -(0.0 - st.pz))
         st.pitch = 0.02
     else
-        # Iconic Oil Yard SW open lane facing NE straight toward the central Refinery Tower (LOS >= 14m!)
-        st.px = -13.8; st.py = 0.0; st.pz = 12.2
+        if alt_side
+            st.px = 12.8 - jitter * 0.4; st.py = 0.0; st.pz = -12.4 + jitter * 0.5
+        else
+            st.px = -13.8 + jitter * 0.4; st.py = 0.0; st.pz = 12.2 - jitter * 0.4
+        end
         dx = 0.0 - st.px
         dz = 0.0 - st.pz
         dy = 3.2 - PLR_STAND_EYE
@@ -2524,7 +2559,7 @@ function snap_start_match!(st::SnapSimState, weapon_id::Int32)::Nothing
     st.mp_kf_count = Int32(0)
     st.mp_ev_kill = Int32(0); st.mp_ev_hit = Int32(0); st.mp_ev_streak = Int32(0)
     st.mp_ev_medal = Int32(0); st.mp_ev_hurt = Int32(0); st.mp_ev_died = Int32(0); st.mp_ev_wallbang = Int32(0)
-    st.ev_hit_remote_idx = Int32(-1); st.ev_hit_remote_dmg = 0.0; st.ev_hit_remote_head = Int32(0)
+    st.ev_hit_remote_idx = Int32(-1); st.ev_hit_remote_dmg = 0.0; st.ev_hit_remote_head = Int32(0); st.ev_hit_remote_weap = Int32(0); st.ev_dry_fire = Int32(0)
     st.kc_head = Int32(1); st.kc_count = Int32(0); st.kc_active = Int32(0); st.kc_play_t = 0.0
     st.kc_play_idx = Int32(1); st.kc_play_idx1 = Int32(1); st.kc_play_frac = 0.0f0
     st.kc_killer = Int32(-1); st.kc_killer_id = Int32(-1); st.kc_victim = Int32(-1); st.kc_weap = Int32(0)
@@ -3025,21 +3060,23 @@ function _raycast_enemies(
 
     r = Int32(1)
     while r <= MAX_REMOTES
-        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
+        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && (st.rem_flags[r] & Int32(16)) == Int32(0) && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
             rx = st.rem_x[r]; ry = st.rem_y[r]; rz = st.rem_z[r]
-            th = ray_aabb_t(ox, oy, oz, dx, dy, dz, rx, ry + 1.57, rz, 0.22, 0.17, 0.22, best_t)
+            rf = st.rem_flags[r]
+            hscale = (rf & Int32(8)) != Int32(0) ? 0.34 : ((rf & Int32(4)) != Int32(0) ? 0.72 : 1.0)
+            th = ray_aabb_t(ox, oy, oz, dx, dy, dz, rx, ry + 1.57 * hscale, rz, 0.22, 0.17 * hscale + 0.03, 0.22, best_t)
             if th >= min_t && th < best_t
                 best_t = th; hit_kind = Int32(2); hit_idx = r; hit_zone = Int32(3)
             end
-            tc = ray_aabb_t(ox, oy, oz, dx, dy, dz, rx, ry + 1.21, rz, 0.34, 0.19, 0.28, best_t)
+            tc = ray_aabb_t(ox, oy, oz, dx, dy, dz, rx, ry + 1.21 * hscale, rz, 0.34, 0.19 * hscale + 0.03, 0.28, best_t)
             if tc >= min_t && tc < best_t
                 best_t = tc; hit_kind = Int32(2); hit_idx = r; hit_zone = Int32(2)
             end
-            ts = ray_aabb_t(ox, oy, oz, dx, dy, dz, rx, ry + 0.87, rz, 0.30, 0.15, 0.24, best_t)
+            ts = ray_aabb_t(ox, oy, oz, dx, dy, dz, rx, ry + 0.87 * hscale, rz, 0.30, 0.15 * hscale + 0.02, 0.24, best_t)
             if ts >= min_t && ts < best_t
                 best_t = ts; hit_kind = Int32(2); hit_idx = r; hit_zone = Int32(1)
             end
-            tl = ray_aabb_t(ox, oy, oz, dx, dy, dz, rx, ry + 0.36, rz, 0.28, 0.36, 0.24, best_t)
+            tl = ray_aabb_t(ox, oy, oz, dx, dy, dz, rx, ry + 0.36 * hscale, rz, 0.28, 0.36 * hscale, 0.24, best_t)
             if tl >= min_t && tl < best_t
                 best_t = tl; hit_kind = Int32(2); hit_idx = r; hit_zone = Int32(0)
             end
@@ -3055,6 +3092,15 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
     widx = Int(w) + 1
     @inbounds mag = st.ammo_mag[widx]
     if mag <= Int32(0)
+        @inbounds res_ammo = st.ammo_res[widx]
+        if res_ammo > Int32(0) && st.reload_timer <= 0.0
+            st.reload_dur = weap_reload_time(w, st.perk1)
+            st.reload_timer = st.reload_dur
+            st.ev_reload = Int32(1)
+        else
+            st.ev_dry_fire = Int32(1)
+            st.fire_cd = 0.20
+        end
         return nothing
     end
     @inbounds st.ammo_mag[widx] = mag - Int32(1)
@@ -3068,8 +3114,8 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
     eff_yaw   = snap_wrap_angle(st.yaw + st.recoil_yaw + st.sway_yaw + st.flinch_yaw)
 
     uk, r_k1 = snap_rand01(st.rng); uy, r_k2 = snap_rand01(r_k1); st.rng = r_k2
-    kick_p = w == WEAP_SNIPER ? (0.042 + uk * 0.046) : (w == WEAP_DEAGLE ? (0.042 + uk * 0.012) : (w == WEAP_SMG ? (-0.004 + uk * 0.024) : (-0.002 + uk * 0.019)))
-    kick_y = w == WEAP_SNIPER ? ((uy - 0.5) * 0.030) : (w == WEAP_DEAGLE ? ((uy - 0.5) * 0.020) : (w == WEAP_SMG ? ((uy - 0.5) * 0.022) : ((uy - 0.5) * 0.014)))
+    kick_p = w == WEAP_SNIPER ? (0.046 + uk * 0.048) : (w == WEAP_DEAGLE ? (0.046 + uk * 0.016) : (w == WEAP_SMG ? (0.006 + uk * 0.024) : (0.005 + uk * 0.019)))
+    kick_y = w == WEAP_SNIPER ? ((uy - 0.5) * 0.030) : (w == WEAP_DEAGLE ? ((uy - 0.5) * 0.022) : (w == WEAP_SMG ? ((uy - 0.5) * 0.026) : ((uy - 0.5) * 0.017)))
     st.recoil_pitch = snap_clamp(st.recoil_pitch + kick_p, -0.35, 0.35)
     st.recoil_yaw   = snap_clamp(st.recoil_yaw + kick_y, -0.25, 0.25)
     st.recoil_kick  = (w == WEAP_SNIPER || w == WEAP_DEAGLE) ? 1.0 : 0.65
@@ -3078,6 +3124,9 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
     hip_spread = w == WEAP_SNIPER ? 0.052 : (w == WEAP_SMG ? 0.019 : (w == WEAP_DEAGLE ? 0.022 : 0.025))
     if st.perk3 == Int32(0); hip_spread *= 0.65; end
     if st.stance == STANCE_CROUCH; hip_spread *= 0.80; elseif st.stance == STANCE_PRONE; hip_spread *= 0.60; end
+    horiz_spd = sqrt(st.vx * st.vx + st.vz * st.vz)
+    move_frac = snap_clamp(horiz_spd / 7.5, 0.0, 1.0)
+    hip_spread += move_frac * (w == WEAP_SMG ? 0.011 : 0.017)
     if st.grounded == Int32(0); hip_spread += 0.032; end
 
     spread = 0.0
@@ -3158,6 +3207,7 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
             st.ev_hit_remote_idx  = rslot
             st.ev_hit_remote_dmg  = dmg
             st.ev_hit_remote_head = hit_head ? Int32(1) : Int32(0)
+            st.ev_hit_remote_weap = w
             if rem_after <= 0.0
                 st.hit_timer = 0.24
                 st.hit_kind = hit_head ? Int32(4) : Int32(3)
@@ -3253,6 +3303,7 @@ function _do_player_melee!(st::SnapSimState)::Nothing
             st.ev_hit_remote_idx  = rslot
             st.ev_hit_remote_dmg  = 150.0
             st.ev_hit_remote_head = Int32(0)
+            st.ev_hit_remote_weap = WEAP_MELEE
             st.hit_timer = 0.24
             st.hit_kind = Int32(3)
             st.ev_hit = Int32(3)
@@ -3375,7 +3426,7 @@ function _detonate_frag!(st::SnapSimState)::Nothing
             if d < 6.5 && _has_los(st, fx, fy + 0.25, fz, rx, ry + 0.95, rz)
                 dmg = 190.0 * (1.0 - d / 6.5)
                 @inbounds rslot = st.rem_slot[r] > Int32(0) ? st.rem_slot[r] : r
-                st.ev_hit_remote_idx = rslot; st.ev_hit_remote_dmg = dmg; st.ev_hit_remote_head = Int32(0)
+                st.ev_hit_remote_idx = rslot; st.ev_hit_remote_dmg = dmg; st.ev_hit_remote_head = Int32(0); st.ev_hit_remote_weap = WEAP_FRAG
                 @inbounds st.rem_hit_t[r] = 0.22
                 st.hit_timer = 0.18; st.hit_kind = Int32(1); st.ev_hit = Int32(1)
             end
@@ -3414,6 +3465,19 @@ function _detonate_stun!(st::SnapSimState)::Nothing
             end
         end
         b += Int32(1)
+    end
+
+    r = Int32(1)
+    while r <= MAX_REMOTES
+        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
+            rx = st.rem_x[r]; ry = st.rem_y[r]; rz = st.rem_z[r]
+            d = sqrt((rx - sx) * (rx - sx) + (ry + 0.9 - sy) * (ry + 0.9 - sy) + (rz - sz) * (rz - sz))
+            if d < 8.5 && _has_los(st, sx, sy + 0.25, sz, rx, ry + 0.95, rz)
+                @inbounds st.rem_hit_t[r] = 0.20
+                st.hit_timer = 0.16; st.hit_kind = Int32(1); st.ev_hit = Int32(1)
+            end
+        end
+        r += Int32(1)
     end
 
     # Self-stun flash & speed damp if player caught close
@@ -3526,6 +3590,26 @@ function _detonate_strike_blast!(st::SnapSimState, blast_idx::Int32)::Nothing
         b += Int32(1)
     end
 
+    r = Int32(1)
+    while r <= MAX_REMOTES
+        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
+            ex = st.rem_x[r]; ey = st.rem_y[r]; ez = st.rem_z[r]
+            dx = ex - bx; dz = ez - bz
+            hd = sqrt(dx * dx + dz * dz)
+            if hd < 7.8
+                t_sky = world_raycast(st, ex, ey + 1.55, ez, 0.0, 1.0, 0.0, 26.0)
+                if t_sky >= 25.5
+                    dmg = (1.0 - hd / 7.8) * 180.0 + 45.0
+                    @inbounds rslot = st.rem_slot[r] > Int32(0) ? st.rem_slot[r] : r
+                    st.ev_hit_remote_idx = rslot; st.ev_hit_remote_dmg = dmg; st.ev_hit_remote_head = Int32(0); st.ev_hit_remote_weap = WEAP_STRIKE
+                    @inbounds st.rem_hit_t[r] = 0.22
+                    st.hit_timer = 0.20; st.hit_kind = Int32(1); st.ev_hit = Int32(1)
+                end
+            end
+        end
+        r += Int32(1)
+    end
+
     if st.mode == Int32(1) && st.hp > 0.0 && st.respawn_timer <= 0.0
         pdx = st.px - bx; pdz = st.pz - bz
         phd = sqrt(pdx * pdx + pdz * pdz)
@@ -3586,7 +3670,35 @@ function _tick_harrier!(st::SnapSimState, dt::Float64)::Nothing
         b += Int32(1)
     end
 
-    if best_b > Int32(0)
+    best_r = Int32(-1)
+    r_h = Int32(1)
+    while r_h <= MAX_REMOTES
+        @inbounds if st.rem_active[r_h] == Int32(1) && st.rem_hp[r_h] > 0.0 && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r_h])
+            rx = st.rem_x[r_h]; ry = st.rem_y[r_h]; rz = st.rem_z[r_h]
+            d2 = (rx - hx) * (rx - hx) + (rz - hz) * (rz - hz)
+            if d2 < best_d2 && _has_los(st, hx, hy - 0.6, hz, rx, ry + 1.35, rz)
+                best_d2 = d2; best_b = Int32(-1); best_r = r_h
+            end
+        end
+        r_h += Int32(1)
+    end
+
+    if best_r > Int32(0)
+        @inbounds begin
+            tx = st.rem_x[best_r]; ty = st.rem_y[best_r] + 1.1; tz = st.rem_z[best_r]
+        end
+        st.harrier_yaw = atan(tx - hx, -(tz - hz))
+        if st.harrier_fire_t <= 0.0f0
+            st.harrier_fire_t = 0.42f0
+            st.ev_harrier_shot = Int32(1)
+            st.harrier_tx = tx; st.harrier_ty = ty; st.harrier_tz = tz
+            _push_tracer!(st, hx, hy - 0.5, hz, tx, ty, tz, 0.22, Int32(3))
+            @inbounds rslot = st.rem_slot[best_r] > Int32(0) ? st.rem_slot[best_r] : best_r
+            st.ev_hit_remote_idx = rslot; st.ev_hit_remote_dmg = 42.0; st.ev_hit_remote_head = Int32(0); st.ev_hit_remote_weap = WEAP_HARRIER
+            @inbounds st.rem_hit_t[best_r] = 0.16
+            st.hit_timer = 0.16; st.hit_kind = Int32(1); st.ev_hit = Int32(1)
+        end
+    elseif best_b > Int32(0)
         @inbounds begin
             tx = st.bot_x[best_b]; ty = st.bot_y[best_b] + 1.1; tz = st.bot_z[best_b]
         end
@@ -3881,6 +3993,34 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
             k += Int32(1)
         end
 
+        # Candidates 100+r: Hostile remote human players
+        rr = Int32(1)
+        while rr <= MAX_REMOTES
+            @inbounds if st.rem_active[rr] == Int32(1) && st.rem_hp[rr] > 0.0 && (st.rem_flags[rr] & Int32(16)) == Int32(0) && _is_hostile_teams(st.mode_id, bteam, st.rem_team[rr])
+                to_x = st.rem_x[rr] - bx
+                to_y = (st.rem_y[rr] + 1.22) - (by + 1.44)
+                to_z = st.rem_z[rr] - bz
+                d = sqrt(to_x * to_x + to_y * to_y + to_z * to_z)
+                if d > 0.25 && d < 36.0
+                    hd = sqrt(to_x * to_x + to_z * to_z)
+                    fdot = hd > 0.01 ? ((bfwd_x * to_x + bfwd_z * to_z) / hd) : 1.0
+                    in_fov = (fdot > 0.45) || (prev_tgt == Int32(100) + rr) || (d < 3.5) || (st.rem_fire_t[rr] > 0.0)
+                    if in_fov
+                        invd = 1.0 / d
+                        tw = world_raycast(st, bx, by + 1.44, bz, to_x * invd, to_y * invd, to_z * invd, d)
+                        if tw >= d - 0.45
+                            sc = prev_tgt == Int32(100) + rr ? (d - 2.0) : d
+                            if sc < best_score
+                                best_score = sc; best_tgt = Int32(100) + rr
+                                best_tx = to_x; best_ty = to_y; best_tz = to_z; best_dist = d
+                            end
+                        end
+                    end
+                end
+            end
+            rr += Int32(1)
+        end
+
         @inbounds st.bot_target[b] = best_tgt
 
         # Tactical Goal Selection via Floyd-Warshall shortest paths:
@@ -4037,7 +4177,10 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                 rlen = sqrt(raw_x * raw_x + raw_y * raw_y + raw_z * raw_z)
                 bdx = raw_x / rlen; bdy = raw_y / rlen; bdz = raw_z / rlen
 
-                ox = bx; oy = by + 1.38; oz = bz
+                @inbounds byaw_s = st.bot_yaw[b]
+                ox = bx + sin(byaw_s) * 0.48 + cos(byaw_s) * 0.20
+                oy = by + 1.24
+                oz = bz - cos(byaw_s) * 0.48 + sin(byaw_s) * 0.20
                 wall_t = world_raycast(st, ox, oy, oz, bdx, bdy, bdz, 60.0)
                 hit_t = wall_t
                 hit_ent = Int32(-1)

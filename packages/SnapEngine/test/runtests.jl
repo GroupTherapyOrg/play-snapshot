@@ -362,7 +362,14 @@ end
         Int32(1), Int32(1), Int32(1), Int32(1),
     )
     @test rs.post_uni_buf[1] == 0.0f0
-    @test isapprox(rs.post_uni_buf[2], 0.56f0; atol=1.0f-4)
+    @test isapprox(rs.post_uni_buf[2], (25.0f0 / 45.0f0) * 0.88f0; atol=1.0f-4)
+    # High HP (>= 45) with hurt_flash == 0 must not sustain damage vignette
+    st.hp = 65.0
+    snap_build_render_frame!(
+        rs, st, 0.016, 1.12, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0,
+        Int32(1), Int32(1), Int32(1), Int32(1),
+    )
+    @test rs.post_uni_buf[2] == 0.0f0
 
     # 3. Desert Eagle (weap_id = 3) viewmodel + Swap Dip + Melee Knife Slash
     st.hp = 100.0
@@ -523,11 +530,12 @@ end
     @test rs.uav_sonar_r == 0.0f0
     # 3 Domination flags + 1 friendly remote + 1 firing enemy remote = 5 blips (silent enemy hidden!)
     @test rs.radar_blip_count == Int32(5)
-    @test rs.radar_blip_buf[5]  == RADAR_KIND_FLAG_NEUT  && rs.radar_blip_buf[4]  == 1.0f0
-    @test rs.radar_blip_buf[11] == RADAR_KIND_FLAG_ALLY  && rs.radar_blip_buf[10] == 2.0f0
-    @test rs.radar_blip_buf[17] == RADAR_KIND_FLAG_ENEMY && rs.radar_blip_buf[16] == 3.0f0
-    @test rs.radar_blip_buf[23] == RADAR_KIND_ALLY
-    @test rs.radar_blip_buf[29] == RADAR_KIND_REMOTE_EN
+    # Units emit first; Domination A/B/C flags emit LAST so objectives render cleanly on top
+    @test rs.radar_blip_buf[5]  == RADAR_KIND_ALLY
+    @test rs.radar_blip_buf[11] == RADAR_KIND_REMOTE_EN
+    @test rs.radar_blip_buf[17] == RADAR_KIND_FLAG_NEUT  && rs.radar_blip_buf[16] == 1.0f0
+    @test rs.radar_blip_buf[23] == RADAR_KIND_FLAG_ALLY  && rs.radar_blip_buf[22] == 2.0f0
+    @test rs.radar_blip_buf[29] == RADAR_KIND_FLAG_ENEMY && rs.radar_blip_buf[28] == 3.0f0
 
     # Turn UAV on -> expanding sonar radius = phase * 28.0f0 AND silent enemy remote appears!
     st.uav_timer = 15.0

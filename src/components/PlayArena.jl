@@ -174,7 +174,7 @@ const _SVG_BONEYARD_BLUEPRINT = """<svg class="map-blueprint-svg" viewBox="0 0 2
 </svg>"""
 
 # All UI copy & audio/asset tables live strictly in Julia (injected via data-snap-copy; ZERO game tables in JS!)
-const _SNAP_COPY_JSON = """{"screens":["TITLE","MAIN","LOBBY","CLASS","OPTIONS","CHOOSE_CLASS","PLAYING","VICTORY"],"maps":["OIL YARD","CONCOURSE","BONEYARD"],"mapFiles":["oilyard","concourse","boneyard"],"weapMeshes":["m4_carbine","interceptor_408","ump45_smg","deagle_sidearm"],"modes":["FREE-FOR-ALL","TEAM DEATHMATCH","DOMINATION","1V1 DUEL"],"optKeys":["sens","layout","invert","vib","vol","perf"],"privKeys":{"map":1,"mode":2,"limit":3,"bots":4},"simpleActs":{"enter-main":[1,1],"main-cac":[3,0],"lobby-cac":[3,0],"choose-cac":[3,0],"main-options":[4,0],"lobby-options":[4,0],"back-title":[1,0],"victory-main":[1,1],"cac-back":[2,0],"opt-back":[2,0],"choose-back":[2,0]},"streaks":[["uav",13,3,"UAV"],["strike",14,5,"STRIKE"],["harrier",15,7,"HARRIER"]],"wsfx":[[0.10,1200,0.8,0.34,155,48,0.08,0.28],[0.26,700,0.6,0.52,125,36,0.18,0.44],[0.08,1650,1.0,0.28,195,62,0.06,0.22],[0.16,950,0.7,0.44,140,42,0.12,0.36]],"sfx":{"hover":[["t",620,740,0.032,0.045,"sine",0]],"select":[["t",520,880,0.055,0.075,"triangle",0]],"kill":[["t",660,990,0.11,0.16,"triangle",0],["t",990,1320,0.14,0.12,"sine",0.055]],"reload":[["n",0.05,1900,2.2,0.12,0,"bandpass"],["t",460,620,0.045,0.08,"triangle",0.03]],"step":[["n",0.045,360,1.4,0.075,0,"lowpass"]],"hurt":[["t",150,72,0.11,0.20,"sawtooth",0]],"knife":[["n",0.10,2400,1.8,0.24,0,"bandpass"],["t",380,140,0.08,0.15,"sawtooth",0]],"streak":[["t",440,660,0.10,0.16,"triangle",0],["t",660,880,0.14,0.16,"triangle",0.09]],"uav":[["t",1180,1420,0.07,0.06,"sine",0]],"boom0":[["n",0.42,240,0.5,0.52,0,"lowpass"],["t",95,28,0.36,0.42,"sawtooth",0]],"boom1":[["t",2650,2400,0.34,0.18,"sine",0],["n",0.18,2200,1.4,0.25,0,"bandpass"]]},"keyBits":[["KeyW",1],["ArrowUp",1],["KeyS",2],["ArrowDown",2],["KeyA",4],["ArrowLeft",4],["KeyD",8],["ArrowRight",8],["Space",16],["ShiftLeft",32],["ShiftRight",32],["KeyC",64],["KeyZ",128],["ControlLeft",128],["KeyR",1024],["Digit1",2048],["Digit2",4096],["Digit3",8192],["Digit4",32768],["Digit5",65536],["Digit6",131072]],"stances":["STAND","CROUCH","PRONE"],"status":["LOSING","TIED","WINNING"],"kfWeap":["M4A1","INT.408","UMP-45","DEAGLE","KNIFE","FRAG","STRIKE","HARRIER","FALL"],"medals":["","FIRST BLOOD","HEADSHOT","DOUBLE KILL","MULTI KILL","QUICKSCOPE","","","","","","UAV READY","AIRSTRIKE READY","HARRIER READY"],"weapons":[{"short":"M4A1 CARBINE","full":"M4A1 CARBINE","cls":"ASSAULT RIFLE"},{"short":"INTERCEPTOR","full":"INTERCEPTOR .408","cls":"SNIPER RIFLE"},{"short":"UMP-45","full":"UMP-45 COMPACT","cls":"SUBMACHINE GUN"},{"short":"DESERT EAGLE","full":"DESERT EAGLE .50 AE","cls":"HANDGUN"}],"perks":[[["SLEIGHT OF HAND PRO","Faster reloading and quicker aim down sights."],["MARATHON","Unlimited sprint stamina across the arena."]],[["STOPPING POWER","Increased bullet damage across every weapon."],["LIGHTWEIGHT","Faster movement speed and agile traversal."]],[["STEADY AIM","Tighter hip-fire accuracy on the move."],["NINJA","Quiet footsteps for stealth flanks."]]],"roster":[{"tag":"TF141","name":"OPERATOR","rank":70,"title":"JOINED THE CLUB","motto":"SQUAD LEADER","self":true},{"tag":"TF141","name":"GHOST-01","rank":70,"title":"DEAD SILENCE","motto":"OVERWATCH"},{"tag":"RGR","name":"VIPER-02","rank":64,"title":"HEADHUNTER","motto":"FLANKER"},{"tag":"SOG","name":"APEX-03","rank":70,"title":"THE DESTROYER","motto":"POINTMAN"},{"tag":"TF141","name":"RECON-04","rank":52,"title":"SILENT STRIKE","motto":"MID-TOWER"},{"tag":"RGR","name":"TITAN-05","rank":70,"title":"UNSTOPPABLE","motto":"HEAVY ASSAULT"},{"tag":"SOG","name":"ECHO-06","rank":45,"title":"HIGH COMMAND","motto":"SUPPORT"}],"classes":[{"w":-1,"p1":-1,"p2":-1,"p3":-1},{"w":0,"p1":0,"p2":0,"p3":0},{"w":1,"p1":0,"p2":0,"p3":0},{"w":2,"p1":1,"p2":1,"p3":1}]}"""
+const _SNAP_COPY_JSON = """{"screens":["TITLE","MAIN","LOBBY","CLASS","OPTIONS","CHOOSE_CLASS","PLAYING","VICTORY"],"mapFiles":["oilyard","concourse","boneyard"],"weapMeshes":["m4_carbine","interceptor_408","ump45_smg","deagle_sidearm"],"optKeys":["sens","layout","invert","vib","vol","perf"],"privKeys":{"map":1,"mode":2,"limit":3,"bots":4},"simpleActs":{"enter-main":[1,1],"main-cac":[3,0],"lobby-cac":[3,0],"choose-cac":[3,0],"main-options":[4,0],"lobby-options":[4,0],"back-title":[1,0],"victory-main":[1,1],"cac-back":[2,0],"opt-back":[2,0],"choose-back":[2,0],"pause-resume":[15,0,1],"pause-class":[17,0,-1],"pause-menu":[18,0,-1],"pause-options":[19,0,-1],"victory-redeploy":[1,2,0]},"streaks":[["uav",13,3,"UAV"],["strike",14,5,"STRIKE"],["harrier",15,7,"HARRIER"]],"wsfx":[[0.1,1200,0.8,0.34,155,48,0.08,0.28],[0.26,700,0.6,0.52,125,36,0.18,0.44],[0.08,1650,1.0,0.28,195,62,0.06,0.22],[0.16,950,0.7,0.44,140,42,0.12,0.36]],"sfx":{"hover":[["t",620,740,0.032,0.045,"sine",0]],"select":[["t",520,880,0.055,0.075,"triangle",0]],"kill":[["t",660,990,0.11,0.16,"triangle",0],["t",990,1320,0.14,0.12,"sine",0.055]],"reload":[["n",0.05,1900,2.2,0.12,0,"bandpass"],["t",460,620,0.045,0.08,"triangle",0.03]],"dry":[["n",0.025,2800,3.2,0.11,0,"bandpass"],["t",980,520,0.022,0.07,"square",0]],"step":[["n",0.045,360,1.4,0.075,0,"lowpass"]],"hurt":[["t",150,72,0.11,0.2,"sawtooth",0]],"knife":[["n",0.1,2400,1.8,0.24,0,"bandpass"],["t",380,140,0.08,0.15,"sawtooth",0]],"streak":[["t",440,660,0.1,0.16,"triangle",0],["t",660,880,0.14,0.16,"triangle",0.09]],"uav":[["t",1180,1420,0.07,0.06,"sine",0]],"strike":[["n",0.5,420,0.7,0.3,0,"bandpass"],["t",240,95,0.42,0.24,"sawtooth",0.05]],"boom0":[["n",0.42,240,0.5,0.52,0,"lowpass"],["t",95,28,0.36,0.42,"sawtooth",0]],"boom1":[["t",2650,2400,0.34,0.18,"sine",0],["n",0.18,2200,1.4,0.25,0,"bandpass"]]},"keyBits":[["KeyW",1],["ArrowUp",1],["KeyS",2],["ArrowDown",2],["KeyA",4],["ArrowLeft",4],["KeyD",8],["ArrowRight",8],["Space",16],["ShiftLeft",32],["ShiftRight",32],["KeyC",64],["KeyZ",128],["ControlLeft",128],["KeyR",1024],["Digit1",2048],["Digit2",4096],["Digit3",8192],["Digit4",32768],["Digit5",65536],["Digit6",131072]],"stances":["STAND","CROUCH","PRONE"],"status":["LOSING","TIED","WINNING"],"kfWeap":["M4A1","INT.408","UMP-45","DEAGLE","KNIFE","FRAG","STRIKE","HARRIER","FALL"],"medals":["","FIRST BLOOD","HEADSHOT","DOUBLE KILL","MULTI KILL","QUICKSCOPE","","","","","","UAV READY","AIRSTRIKE READY","HARRIER READY"],"weapons":[{"short":"M4A1 CARBINE"},{"short":"INTERCEPTOR"},{"short":"UMP-45"},{"short":"DESERT EAGLE"}],"roster":[{"tag":"TF141","name":"OPERATOR","rank":70,"title":"JOINED THE CLUB","motto":"SQUAD LEADER","self":true},{"tag":"TF141","name":"GHOST-01","rank":70,"title":"DEAD SILENCE","motto":"OVERWATCH"},{"tag":"RGR","name":"VIPER-02","rank":64,"title":"HEADHUNTER","motto":"FLANKER"},{"tag":"SOG","name":"APEX-03","rank":70,"title":"THE DESTROYER","motto":"POINTMAN"},{"tag":"TF141","name":"RECON-04","rank":52,"title":"SILENT STRIKE","motto":"MID-TOWER"},{"tag":"RGR","name":"TITAN-05","rank":70,"title":"UNSTOPPABLE","motto":"HEAVY ASSAULT"},{"tag":"SOG","name":"ECHO-06","rank":45,"title":"HIGH COMMAND","motto":"SUPPORT"},{"tag":"LIVE","name":"PLAYER-8","rank":70,"title":"SQUADMATE","motto":"ONLINE PLAYER"}],"dom":{"canvas":"[data-snap-canvas]","radar":"[data-snap-radar]","pause":"[data-snap-pause]","perf":"[data-snap-perf]","piKd":"[data-pi-kd]","piScore":"[data-pi-score]","piStreak":"[data-pi-streak]","piK":"[data-pi-k]","victoryStats":"[data-snap-victory-stats]","lobbyCd":"[data-lobby-countdown]","roomCode":"[data-room-code]","rosterSub":"[data-roster-sub]","rosterCount":"[data-roster-count]","ccTag":"[data-cc-tag]","ccRank":"[data-cc-rank]","xh":"[data-snap-crosshair]","hitm":"[data-snap-hitmarker]","scope":"[data-snap-scope]","breath":"[data-scope-breath]","breathPre":"[data-breath-pre]","breathPost":"[data-breath-post]","popup":"[data-snap-popup]","medal":"[data-snap-medal]","respawn":"[data-snap-respawn]","kcBar":"[data-killcam-bar]","kcFooter":"[data-kc-footer]","domCapBar":"[data-dom-cap-bar]","domCapLbl":"[data-dom-cap-lbl]","domCapFill":"[data-dom-cap-fill]","relHint":"[data-reload-hint]","relBar":"[data-snap-reload-bar]","relFill":"[data-snap-reload-fill]","eqFrag":"[data-equip-frag]","eqStun":"[data-equip-stun]","sb":"[data-snap-scoreboard]","vig":"[data-snap-vignette]","myBar":"[data-hud-my-bar]","enBar":"[data-hud-en-bar]","hurtArc":"[data-snap-hurt-arc]","timer":"[data-hud-timer]","myK":"[data-hud-my-k]","enK":"[data-hud-en-k]","fragCnt":"[data-frag-cnt]","stunCnt":"[data-stun-cnt]","status":"[data-hud-status]","res":"[data-snap-res]","weapName":"[data-snap-weap-name]","stance":"[data-hud-stance]"},"hudSfx":[[18,"kill",110,0.72],[19,"hurt",130,0.85],[20,"streak",0,0],[21,"step",0,0],[22,"reload",0,0],[24,"strike",0,0],[25,"boom0",240,0.95],[26,"boom0",160,0.8],[27,"boom1",140,0.6],[28,"knife",65,0.5],[113,"dry",0,0]],"domAll":{"rosterRows":".roster-row","domPills":"[data-dom-flag]","kfRows":"[data-snap-killfeed] .kf-row","sbRows":"[data-snap-sb-body] tr","victorySbRows":"[data-victory-sb-body] tr","ammoTicks":"[data-ammo-ticks] .ammo-tick"},"dsActs":[["cacSlot",36],["cacWeapon",5],["cacP1",6],["cacP2",7],["cacP3",8],["rosterIdx",20]]}"""
 
 function _snap_brand_lockup(; large::Bool=false)
     Div(
@@ -256,8 +256,8 @@ function _pr_rule_row(lbl::String, key::String, val_attr::String, val_node)
     )
 end
 
-function _roster_row(idx::Int, tag::String, name::String, rk::String, on_click; is_self::Bool=false)
-    cls = is_self ? "roster-row is-self is-selected" : "roster-row"
+function _roster_row(idx::Int, tag::String, name::String, rk::String, on_click; is_self::Bool=false, hidden::Bool=false)
+    cls = is_self ? "roster-row is-self is-selected" : (hidden ? "roster-row is-hidden-row" : "roster-row")
     Div(
         :class => cls,
         Symbol("data-roster-idx") => string(idx),
@@ -268,8 +268,21 @@ function _roster_row(idx::Int, tag::String, name::String, rk::String, on_click; 
     )
 end
 
-function _pi_bind(desc::String, keycap)
-    Div(:class => "pi-bind-row", Span(:class => "pi-bind-desc", desc), Span(:class => "pi-bind-key", keycap))
+function _pi_bind(desc::String, keycap; key_attr::String="")
+    knode = isempty(key_attr) ? Span(:class => "pi-bind-key", keycap) : Span(:class => "pi-bind-key", Symbol(key_attr) => "1", keycap)
+    Div(:class => "pi-bind-row", Span(:class => "pi-bind-desc", desc), knode)
+end
+
+function _sb_static_rows()
+    [Tr(:class => "is-hidden-row", Td(""), Td(:class => "vb-num", "0"), Td(:class => "vb-num", "0"), Td(:class => "vb-num", "0")) for _ in 1:8]
+end
+
+function _kf_static_rows()
+    [Div(:class => "kf-row is-hidden-row", Span(:class => "kf-self", ""), Span(" "), Span(:class => "kf-weap", ""), Span(" "), Span(:class => "kf-hostile", "")) for _ in 1:4]
+end
+
+function _ammo_static_ticks()
+    [Span(:class => "ammo-tick is-off") for _ in 1:32]
 end
 
 @island function PlayArena()
@@ -310,6 +323,7 @@ end
     cls_hud      = create_memo(() -> (screen() == Int32(6) && paused() == Int32(0)) ? "snap-hud" : "snap-hud is-hidden")
     cls_pause    = create_memo(() -> (screen() == Int32(6) && paused() == Int32(1)) ? "mw2-screen snap-pause" : "mw2-screen snap-pause is-hidden")
     cls_victory  = create_memo(() -> screen() == Int32(7) ? "mw2-screen snap-victory" : "mw2-screen snap-victory is-hidden")
+    cls_dom_flags = create_memo(() -> mode_id() == Int32(2) ? "mw2-dom-flags" : "mw2-dom-flags is-hidden")
 
     cls_bp0 = create_memo(() -> map_id() == Int32(0) ? "" : "is-hidden")
     cls_bp1 = create_memo(() -> map_id() == Int32(1) ? "" : "is-hidden")
@@ -367,10 +381,15 @@ end
 
     txt_cc_title = create_memo(() -> begin
         r = selected_roster()
-        r == Int32(0) ? "JOINED THE CLUB" : (r == Int32(1) ? "DEAD SILENCE" : (r == Int32(2) ? "HEADHUNTER" : (r == Int32(3) ? "THE DESTROYER" : (r == Int32(4) ? "SILENT STRIKE" : (r == Int32(5) ? "UNSTOPPABLE" : "HIGH COMMAND")))))
+        r == Int32(0) ? "JOINED THE CLUB" : (r == Int32(1) ? "DEAD SILENCE" : (r == Int32(2) ? "HEADHUNTER" : (r == Int32(3) ? "THE DESTROYER" : (r == Int32(4) ? "SILENT STRIKE" : (r == Int32(5) ? "UNSTOPPABLE" : (r == Int32(6) ? "HIGH COMMAND" : "SQUADMATE"))))))
     end)
 
-    txt_cp_title = create_memo(() -> hover_class() == Int32(0) ? "CUSTOM CLASS 1" : (hover_class() == Int32(1) ? "FIRST RECON" : (hover_class() == Int32(2) ? "OVERWATCH" : "BREACHER")))
+    txt_custom_cls = create_memo(() -> cac_slot() == Int32(0) ? "CUSTOM CLASS 1" : (cac_slot() == Int32(1) ? "CUSTOM CLASS 2" : "CUSTOM CLASS 3"))
+    txt_cp_title = create_memo(() -> begin
+        h = hover_class()
+        h == Int32(0) ? (cac_slot() == Int32(0) ? "CUSTOM CLASS 1" : (cac_slot() == Int32(1) ? "CUSTOM CLASS 2" : "CUSTOM CLASS 3")) :
+        (h == Int32(1) ? "FIRST RECON" : (h == Int32(2) ? "OVERWATCH" : "BREACHER"))
+    end)
     txt_cp_role  = create_memo(() -> hover_class() == Int32(0) ? "CUSTOM LOADOUT" : (hover_class() == Int32(1) ? "ASSAULT" : (hover_class() == Int32(2) ? "RECON SNIPER" : "CLOSE QUARTERS")))
     txt_cp_primary = create_memo(() -> begin
         h = hover_class()
@@ -385,7 +404,7 @@ end
     txt_cp_p1 = create_memo(() -> begin
         h = hover_class()
         p = h == Int32(0) ? perk1() : (h == Int32(1) ? Int32(0) : (h == Int32(2) ? Int32(0) : Int32(1)))
-        p == Int32(0) ? "SLEIGHT OF HAND PRO" : "MARATHON PRO"
+        p == Int32(0) ? "SLEIGHT OF HAND PRO" : "MARATHON"
     end)
     txt_cp_p2 = create_memo(() -> begin
         h = hover_class()
@@ -395,14 +414,14 @@ end
     txt_cp_p3 = create_memo(() -> begin
         h = hover_class()
         p = h == Int32(0) ? perk3() : (h == Int32(1) ? Int32(0) : (h == Int32(2) ? Int32(0) : Int32(1)))
-        p == Int32(0) ? "STEADY AIM" : "NINJA PRO"
+        p == Int32(0) ? "STEADY AIM" : "NINJA"
     end)
     txt_map_mode = create_memo(() -> begin
         m = map_id()
         g = mode_id()
-        m == Int32(0) ? (g == Int32(0) ? "OIL YARD • FREE-FOR-ALL" : (g == Int32(1) ? "OIL YARD • TEAM DEATHMATCH" : "OIL YARD • DOMINATION")) :
-        (m == Int32(1) ? (g == Int32(0) ? "CONCOURSE • FREE-FOR-ALL" : (g == Int32(1) ? "CONCOURSE • TEAM DEATHMATCH" : "CONCOURSE • DOMINATION")) :
-        (g == Int32(0) ? "BONEYARD • FREE-FOR-ALL" : (g == Int32(1) ? "BONEYARD • TEAM DEATHMATCH" : "BONEYARD • DOMINATION")))
+        m == Int32(0) ? (g == Int32(0) ? "OIL YARD • FREE-FOR-ALL" : (g == Int32(1) ? "OIL YARD • TEAM DEATHMATCH" : (g == Int32(2) ? "OIL YARD • DOMINATION" : "OIL YARD • 1V1 DUEL"))) :
+        (m == Int32(1) ? (g == Int32(0) ? "CONCOURSE • FREE-FOR-ALL" : (g == Int32(1) ? "CONCOURSE • TEAM DEATHMATCH" : (g == Int32(2) ? "CONCOURSE • DOMINATION" : "CONCOURSE • 1V1 DUEL"))) :
+        (g == Int32(0) ? "BONEYARD • FREE-FOR-ALL" : (g == Int32(1) ? "BONEYARD • TEAM DEATHMATCH" : (g == Int32(2) ? "BONEYARD • DOMINATION" : "BONEYARD • 1V1 DUEL"))))
     end)
     cls_opt0 = create_memo(() -> focused_opt() == Int32(0) ? "opt-row is-active" : "opt-row")
     cls_opt1 = create_memo(() -> focused_opt() == Int32(1) ? "opt-row is-active" : "opt-row")
@@ -414,7 +433,7 @@ end
     Div(
         :class => cls_stage,
         Symbol("data-snap-arena") => "1",
-        Symbol("data-snap-build") => "r3-pure-julia-reactive",
+        Symbol("data-snap-build") => "r4-pure-julia-reactive",
         Symbol("data-snap-copy") => _SNAP_COPY_JSON,
 
         # Full-viewport WebGPU 4x MSAA HDR 3D Arena Canvas
@@ -555,6 +574,7 @@ end
                     _roster_row(4, "TF141", "RECON-04", "52", () -> set_selected_roster(Int32(4))),
                     _roster_row(5, "RGR",   "TITAN-05", "70", () -> set_selected_roster(Int32(5))),
                     _roster_row(6, "SOG",   "ECHO-06",  "45", () -> set_selected_roster(Int32(6))),
+                    _roster_row(7, "LIVE",  "PLAYER-8", "70", () -> set_selected_roster(Int32(7)); hidden=true),
                 ),
                 Div(
                     :class => BindBool(is_private, "mw2-private-rules is-hidden", "mw2-private-rules"),
@@ -634,7 +654,6 @@ end
                     :class => "mw2-back-row",
                     Button(
                         :type => "button", :class => "mw2-back-btn", Symbol("data-act") => "cac-back",
-                        :on_click => () -> set_screen(Int32(2)),
                         Span("BACK"), Span(:class => "xbox-b", "B"),
                     ),
                 ),
@@ -655,7 +674,7 @@ end
                     :class => "mw2-frosted-band",
                     Div(
                         :class => "band-left",
-                        Div(:class => "band-wname", Symbol("data-cac-weap-name") => "1", txt_weap_name),
+                        Div(:class => "band-wname", Symbol("data-cac-weap-name") => "1", Symbol("data-cac-title") => "1", txt_weap_name),
                         Div(:class => "band-wcls", Symbol("data-cac-weap-cls") => "1", txt_weap_cls),
                         P(:class => "band-wdesc", Symbol("data-cac-weap-desc") => "1", txt_weap_desc),
                     ),
@@ -768,7 +787,6 @@ end
                     :class => "mw2-back-row",
                     Button(
                         :type => "button", :class => "mw2-back-btn", Symbol("data-act") => "opt-back",
-                        :on_click => () -> set_screen(Int32(2)),
                         Span("BACK"), Span(:class => "xbox-b", "B"),
                     ),
                 ),
@@ -778,7 +796,7 @@ end
                 Div(
                     :class => "mw2-frosted-band is-compact opt-desc-card",
                     Div(:class => "opt-desc-eyebrow", "SETTING"),
-                    Div(:id => "opt-desc-title", :class => "opt-note-title", txt_opt_title),
+                    Div(:id => "opt-desc-title", :class => "opt-note-title", Symbol("data-opt-desc-title") => "1", txt_opt_title),
                     P(:id => "opt-desc-body", :class => "opt-note-body", txt_opt_body),
                 ),
             ),
@@ -798,7 +816,7 @@ end
                     :class => "mw2-menu-list",
                     Button(:type => "button", :class => "mw2-item is-active", Symbol("data-spawn-class") => "custom", Symbol("data-hover-cls") => "0",
                         :on_click => () -> begin set_hover_class(Int32(0)); set_screen(Int32(6)) end,
-                        Span(:class => "mi-txt", "CUSTOM CLASS 1"), Span(:class => "mi-chev", RawHtml(_SVG_CHEV_RIGHT)), Span(:class => "mi-badge", "A")),
+                        Span(:class => "mi-txt", txt_custom_cls), Span(:class => "mi-chev", RawHtml(_SVG_CHEV_RIGHT)), Span(:class => "mi-badge", "A")),
                     Button(:type => "button", :class => "mw2-item", Symbol("data-spawn-class") => "assault", Symbol("data-hover-cls") => "1",
                         :on_click => () -> begin set_hover_class(Int32(1)); set_weapon(Int32(0)); set_screen(Int32(6)) end,
                         Span(:class => "mi-txt", "FIRST RECON (M4A1)"), Span(:class => "mi-chev", RawHtml(_SVG_CHEV_RIGHT)), Span(:class => "mi-badge", "A")),
@@ -814,12 +832,20 @@ end
                 Div(
                     :class => "mw2-back-row",
                     Button(:type => "button", :class => "mw2-back-btn", Symbol("data-act") => "choose-back",
-                        :on_click => () -> set_screen(Int32(2)),
                         Span("BACK"), Span(:class => "xbox-b", "B")),
                 ),
             ),
             Div(
                 :class => "mw2-choose-right",
+                Div(
+                    :class => "cac-slot-tabs",
+                    Button(:type => "button", :class => cls_slot0, Symbol("data-cac-slot") => "0",
+                        :on_click => () -> set_cac_slot(Int32(0)), "CUSTOM 1"),
+                    Button(:type => "button", :class => cls_slot1, Symbol("data-cac-slot") => "1",
+                        :on_click => () -> set_cac_slot(Int32(1)), "CUSTOM 2"),
+                    Button(:type => "button", :class => cls_slot2, Symbol("data-cac-slot") => "2",
+                        :on_click => () -> set_cac_slot(Int32(2)), "CUSTOM 3"),
+                ),
                 Div(
                     :class => "mw2-class-preview",
                     Div(
@@ -894,9 +920,9 @@ end
                 Div(
                     :class => "scope-breath",
                     Symbol("data-scope-breath") => "1",
-                    Span("HOLD"),
+                    Span(Symbol("data-breath-pre") => "1", "HOLD"),
                     Span(:class => "breath-key", "SHIFT"),
-                    Span("TO STEADY"),
+                    Span(Symbol("data-breath-post") => "1", "TO STEADY"),
                 ),
             ),
 
@@ -921,11 +947,19 @@ end
 
             # Domination A/B/C Flag Status Pills (visible in Domination mode)
             Div(
-                :class => "mw2-dom-flags is-hidden",
+                :class => cls_dom_flags,
                 Symbol("data-dom-flags") => "1",
                 Div(:class => "dom-flag is-neutral", Symbol("data-dom-flag") => "0", "A"),
                 Div(:class => "dom-flag is-neutral", Symbol("data-dom-flag") => "1", "B"),
                 Div(:class => "dom-flag is-neutral", Symbol("data-dom-flag") => "2", "C"),
+            ),
+
+            # Domination Capture Progress Bar (active while capturing/neutralizing A, B, or C)
+            Div(
+                :class => "dom-cap-bar",
+                Symbol("data-dom-cap-bar") => "1",
+                Div(:class => "dom-cap-label", Symbol("data-dom-cap-lbl") => "1", "CAPTURING B"),
+                Div(:class => "dom-cap-track", Div(:class => "dom-cap-fill", Symbol("data-dom-cap-fill") => "1")),
             ),
 
             # Final Killcam Cinematic Letterbox Bar
@@ -947,7 +981,7 @@ end
             # BOTTOM-LEFT: Killfeed + Crest/Timer + Slanted Score Bars
             Div(
                 :class => "mw2-bl-hud",
-                Div(:class => "hud-killfeed", Symbol("data-snap-killfeed") => "1"),
+                Div(:class => "hud-killfeed", Symbol("data-snap-killfeed") => "1", _kf_static_rows()...),
                 Div(:class => "mw2-status is-tie", Symbol("data-hud-status") => "1", "TIED"),
                 Div(
                     :class => "mw2-score-cluster",
@@ -1028,7 +1062,7 @@ end
                     Div(
                         :class => "mw2-ammo-left",
                         Div(:class => "mw2-ammo-top",
-                            Div(:class => "ammo-ticks", Symbol("data-ammo-ticks") => "1"),
+                            Div(:class => "ammo-ticks", Symbol("data-ammo-ticks") => "1", _ammo_static_ticks()...),
                             Span(:class => "mw2-res-num", Symbol("data-snap-res") => "1", "60"),
                         ),
                         Div(:class => "mw2-ammo-sub",
@@ -1044,11 +1078,11 @@ end
             Div(
                 :class => "hud-scoreboard",
                 Symbol("data-snap-scoreboard") => "1",
-                Div(:class => "sb-title", Symbol("data-sb-title") => "1", "FREE-FOR-ALL  //  OIL YARD  (LIMIT 30)"),
+                Div(:class => "sb-title", Symbol("data-sb-title") => "1", Span(txt_map_mode), Span("  •  LIMIT "), Span(score_limit)),
                 Table(
                     :class => "sb-table",
                     Thead(Tr(Th("PLAYER"), Th("SCORE"), Th("KILLS"), Th("DEATHS"))),
-                    Tbody(Symbol("data-snap-sb-body") => "1"),
+                    Tbody(Symbol("data-snap-sb-body") => "1", _sb_static_rows()...),
                 ),
             ),
         ),
@@ -1064,17 +1098,17 @@ end
                 Div(:class => "mw2-col-header", "PAUSED"),
                 Div(
                     :class => "mw2-menu-list",
-                    Button(:type => "button", :class => "mw2-item is-active", Symbol("data-snap-resume") => "1",
+                    Button(:type => "button", :class => "mw2-item is-active", Symbol("data-snap-resume") => "1", Symbol("data-act") => "pause-resume",
                         :on_click => () -> set_paused(Int32(0)),
                         Span(:class => "mi-txt", "RESUME GAME"), Span(:class => "mi-chev", RawHtml(_SVG_CHEV_RIGHT)), Span(:class => "mi-badge", "A")),
-                    Button(:type => "button", :class => "mw2-item", Symbol("data-snap-change-class") => "1",
+                    Button(:type => "button", :class => "mw2-item", Symbol("data-snap-change-class") => "1", Symbol("data-act") => "pause-class",
                         :on_click => () -> begin set_paused(Int32(0)); set_screen(Int32(5)) end,
                         Span(:class => "mi-txt", "CHOOSE CLASS"), Span(:class => "mi-chev", RawHtml(_SVG_CHEV_RIGHT)), Span(:class => "mi-badge", "A")),
                     Button(:type => "button", :class => "mw2-item", Symbol("data-action") => "pause-options", Symbol("data-act") => "pause-options",
                         :on_click => () -> set_screen(Int32(4)),
                         Span(:class => "mi-txt", "OPTIONS"), Span(:class => "mi-chev", RawHtml(_SVG_CHEV_RIGHT)), Span(:class => "mi-badge", "A")),
                     Div(:class => "mw2-hr"),
-                    Button(:type => "button", :class => "mw2-item", Symbol("data-snap-menu") => "1",
+                    Button(:type => "button", :class => "mw2-item", Symbol("data-snap-menu") => "1", Symbol("data-act") => "pause-menu",
                         :on_click => () -> begin set_paused(Int32(0)); set_screen(Int32(2)) end,
                         Span(:class => "mi-txt", "END GAME"), Span(:class => "mi-chev", RawHtml(_SVG_CHEV_RIGHT)), Span(:class => "mi-badge", "A")),
                 ),
@@ -1102,10 +1136,10 @@ end
                             _pi_bind("Move / Jump", "WASD / SPACE"),
                             _pi_bind("Fire / Aim", "LMB / RMB"),
                             _pi_bind("Sprint / Steady", "SHIFT"),
-                            _pi_bind("Crouch / Prone", txt_bind_crouch),
+                            _pi_bind("Crouch / Prone", txt_bind_crouch; key_attr="data-kb-crouch"),
                             _pi_bind("Primary / Sidearm", "1 / 2 / Q"),
                             _pi_bind("Frag / Stun", "G / E"),
-                            _pi_bind("Melee / Reload", txt_bind_melee),
+                            _pi_bind("Melee / Reload", txt_bind_melee; key_attr="data-kb-melee"),
                             _pi_bind("Killstreaks", "4 / 5 / 6"),
                         ),
                     ),
@@ -1126,7 +1160,7 @@ end
                 P(:class => "victory-stats", Symbol("data-snap-victory-stats") => "1", "30 KILLS"),
                 Div(
                     :class => "mw2-menu-list",
-                    Button(:type => "button", :class => "mw2-item is-active", Symbol("data-snap-redeploy") => "1",
+                    Button(:type => "button", :class => "mw2-item is-active", Symbol("data-snap-redeploy") => "1", Symbol("data-act") => "victory-redeploy",
                         :on_click => () -> set_screen(Int32(2)),
                         Span(:class => "mi-txt", "RETURN TO LOBBY"), Span(:class => "mi-chev", RawHtml(_SVG_CHEV_RIGHT)), Span(:class => "mi-badge", "A")),
                     _mw2_item("victory-main", "MAIN MENU"; on_click = () -> set_screen(Int32(1))),
@@ -1147,7 +1181,7 @@ end
                     Table(
                         :class => "vb-table",
                         Thead(Tr(Th("OPERATOR"), Th(:class => "vb-num", "SCORE"), Th(:class => "vb-num", "KILLS"), Th(:class => "vb-num", "DEATHS"))),
-                        Tbody(Symbol("data-victory-sb-body") => "1"),
+                        Tbody(Symbol("data-victory-sb-body") => "1", _sb_static_rows()...),
                     ),
                 ),
             ),
