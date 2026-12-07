@@ -905,7 +905,7 @@ function _build_yard09_map!(st::SnapSimState)::Nothing
     _add_brush!(st,  -3.8, 0.46, -15.4, 0.62, 0.46, 0.62, MAT_PROP)
 
     # Oil Yard Domination Flags (A: SW Yard, B: Central Tower South, C: NE Gate)
-    _set_flag!(st, Int32(1), -7.4, 0.0, 11.2)
+    _set_flag!(st, Int32(1), -9.4, 0.0, 11.2)
     _set_flag!(st, Int32(2),  0.0, 0.0, -6.8)
     _set_flag!(st, Int32(3), 13.0, 0.0, -7.8)
     return nothing
@@ -1733,7 +1733,7 @@ function _pick_safe_spawn_wp(st::SnapSimState, ignore_bot::Int32, check_player::
 
         r = Int32(1)
         while r <= MAX_REMOTES
-            @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && _is_hostile_teams(st.mode_id, spawn_team, st.rem_team[r])
+            @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && (st.rem_flags[r] & Int32(16)) == Int32(0) && _is_hostile_teams(st.mode_id, spawn_team, st.rem_team[r])
                 rx = st.rem_x[r]; ry = st.rem_y[r]; rz = st.rem_z[r]
                 dx = rx - wx; dy = ry - wy; dz = rz - wz
                 d2 = dx * dx + dy * dy + dz * dz
@@ -2473,29 +2473,80 @@ end
 
 function _set_initial_map_spawn!(st::SnapSimState)::Nothing
     slot_idx = st.player_slot >= Int32(1) ? st.player_slot : Int32(1)
-    alt_side = (slot_idx >= Int32(2)) || (st.player_team == Int32(2))
-    jitter = Float64((slot_idx - Int32(1)) % Int32(4)) * 1.15
+    alt_side = (st.mode_id == MODE_TDM || st.mode_id == MODE_DOM) ? (st.player_team == Int32(2)) : ((slot_idx & Int32(1)) == Int32(0))
+    s = ((slot_idx - Int32(1)) & Int32(7)) + Int32(1)
+    st.py = 0.0
     if st.map_id == MAP_CONCOURSE
         if alt_side
-            st.px = 11.2 - jitter * 0.4; st.py = 0.0; st.pz = -13.5 + jitter * 0.5
+            if s == Int32(1);     st.px = 10.5; st.pz = -14.0
+            elseif s == Int32(2); st.px =  6.0; st.pz = -15.5
+            elseif s == Int32(3); st.px =  9.0; st.pz = -12.5
+            elseif s == Int32(4); st.px =  6.0; st.pz = -14.0
+            elseif s == Int32(5); st.px =  7.5; st.pz = -18.5
+            elseif s == Int32(6); st.px = 10.5; st.pz = -18.5
+            elseif s == Int32(7); st.px =  6.0; st.pz = -17.0
+            else;                 st.px =  9.0; st.pz = -17.0
+            end
         else
-            st.px = -10.5 + jitter * 0.4; st.py = 0.0; st.pz = 17.5 - jitter * 0.3
+            if s == Int32(1);     st.px = -10.5; st.pz = 17.5
+            elseif s == Int32(2); st.px = -13.5; st.pz = 16.5
+            elseif s == Int32(3); st.px = -16.5; st.pz = 16.5
+            elseif s == Int32(4); st.px = -13.5; st.pz = 12.0
+            elseif s == Int32(5); st.px = -16.5; st.pz = 12.0
+            elseif s == Int32(6); st.px = -15.0; st.pz = 18.0
+            elseif s == Int32(7); st.px = -18.0; st.pz = 16.5
+            else;                 st.px = -18.0; st.pz = 12.0
+            end
         end
         st.yaw = atan(-3.5 - st.px, -(0.0 - st.pz))
         st.pitch = 0.02
     elseif st.map_id == MAP_BONEYARD
         if alt_side
-            st.px = 15.8 - jitter * 0.5; st.py = 0.0; st.pz = -14.8 + jitter * 0.4
+            if s == Int32(1);     st.px = 15.8; st.pz = -14.8
+            elseif s == Int32(2); st.px = 14.0; st.pz = -16.5
+            elseif s == Int32(3); st.px = 14.0; st.pz = -13.5
+            elseif s == Int32(4); st.px = 12.5; st.pz = -15.0
+            elseif s == Int32(5); st.px = 12.5; st.pz = -12.5
+            elseif s == Int32(6); st.px = 11.0; st.pz = -17.0
+            elseif s == Int32(7); st.px = 11.0; st.pz = -14.0
+            else;                 st.px = 14.0; st.pz = -18.5
+            end
         else
-            st.px = -17.2 + jitter * 0.4; st.py = 0.0; st.pz = 16.8 - jitter * 0.4
+            if s == Int32(1);     st.px = -17.2; st.pz = 16.8
+            elseif s == Int32(2); st.px = -15.5; st.pz = 15.0
+            elseif s == Int32(3); st.px = -17.5; st.pz = 14.0
+            elseif s == Int32(4); st.px = -14.0; st.pz = 17.0
+            elseif s == Int32(5); st.px = -15.5; st.pz = 12.5
+            elseif s == Int32(6); st.px = -17.5; st.pz = 11.5
+            elseif s == Int32(7); st.px = -12.5; st.pz = 15.5
+            else;                 st.px = -14.0; st.pz = 14.0
+            end
         end
         st.yaw = atan(0.0 - st.px, -(0.0 - st.pz))
         st.pitch = 0.02
     else
         if alt_side
-            st.px = 12.8 - jitter * 0.4; st.py = 0.0; st.pz = -12.4 + jitter * 0.5
+            # NE Oil Yard spawns verified clear of North Pipeline A-frame pier #47 (x=[12.34,12.86], z=[-13.4,-12.2])
+            if s == Int32(1);     st.px = 10.5; st.pz = -13.0
+            elseif s == Int32(2); st.px = 11.5; st.pz = -15.5
+            elseif s == Int32(3); st.px = 14.5; st.pz = -11.5
+            elseif s == Int32(4); st.px = 10.0; st.pz = -10.5
+            elseif s == Int32(5); st.px = 11.5; st.pz = -17.5
+            elseif s == Int32(6); st.px = 14.5; st.pz = -17.5
+            elseif s == Int32(7); st.px = 16.0; st.pz = -11.5
+            else;                 st.px = 16.5; st.pz =  -9.5
+            end
         else
-            st.px = -13.8 + jitter * 0.4; st.py = 0.0; st.pz = 12.2 - jitter * 0.4
+            # SW Oil Yard spawns preserving iconic single-player slot 1 at (-13.8, 0.0, 12.2)
+            if s == Int32(1);     st.px = -13.8; st.pz = 12.2
+            elseif s == Int32(2); st.px = -11.5; st.pz = 11.0
+            elseif s == Int32(3); st.px = -14.5; st.pz = 10.0
+            elseif s == Int32(4); st.px = -10.0; st.pz = 12.5
+            elseif s == Int32(5); st.px = -12.5; st.pz = 17.0
+            elseif s == Int32(6); st.px = -15.5; st.pz = 17.0
+            elseif s == Int32(7); st.px =  -8.5; st.pz = 14.5
+            else;                 st.px = -10.0; st.pz = 17.0
+            end
         end
         dx = 0.0 - st.px
         dz = 0.0 - st.pz
@@ -3303,7 +3354,7 @@ function _do_player_melee!(st::SnapSimState)::Nothing
 
     r = Int32(1)
     while r <= MAX_REMOTES
-        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
+        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && (st.rem_flags[r] & Int32(16)) == Int32(0) && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
             tx = st.rem_x[r] - ox; ty = (st.rem_y[r] + 1.15) - oy; tz = st.rem_z[r] - oz
             d = sqrt(tx * tx + ty * ty + tz * tz)
             if d > 0.05 && d <= 2.3 && d < best_d
@@ -3453,7 +3504,7 @@ function _detonate_frag!(st::SnapSimState)::Nothing
 
     r = Int32(1)
     while r <= MAX_REMOTES
-        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
+        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && (st.rem_flags[r] & Int32(16)) == Int32(0) && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
             rx = st.rem_x[r]; ry = st.rem_y[r]; rz = st.rem_z[r]
             d = sqrt((rx - fx) * (rx - fx) + (ry + 0.9 - fy) * (ry + 0.9 - fy) + (rz - fz) * (rz - fz))
             if d < 6.5 && _has_los(st, fx, fy + 0.25, fz, rx, ry + 0.95, rz)
@@ -3502,7 +3553,7 @@ function _detonate_stun!(st::SnapSimState)::Nothing
 
     r = Int32(1)
     while r <= MAX_REMOTES
-        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
+        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && (st.rem_flags[r] & Int32(16)) == Int32(0) && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
             rx = st.rem_x[r]; ry = st.rem_y[r]; rz = st.rem_z[r]
             d = sqrt((rx - sx) * (rx - sx) + (ry + 0.9 - sy) * (ry + 0.9 - sy) + (rz - sz) * (rz - sz))
             if d < 8.5 && _has_los(st, sx, sy + 0.25, sz, rx, ry + 0.95, rz)
@@ -3625,7 +3676,7 @@ function _detonate_strike_blast!(st::SnapSimState, blast_idx::Int32)::Nothing
 
     r = Int32(1)
     while r <= MAX_REMOTES
-        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
+        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && (st.rem_flags[r] & Int32(16)) == Int32(0) && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
             ex = st.rem_x[r]; ey = st.rem_y[r]; ez = st.rem_z[r]
             dx = ex - bx; dz = ez - bz
             hd = sqrt(dx * dx + dz * dz)
@@ -3706,7 +3757,7 @@ function _tick_harrier!(st::SnapSimState, dt::Float64)::Nothing
     best_r = Int32(-1)
     r_h = Int32(1)
     while r_h <= MAX_REMOTES
-        @inbounds if st.rem_active[r_h] == Int32(1) && st.rem_hp[r_h] > 0.0 && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r_h])
+        @inbounds if st.rem_active[r_h] == Int32(1) && st.rem_hp[r_h] > 0.0 && (st.rem_flags[r_h] & Int32(16)) == Int32(0) && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r_h])
             rx = st.rem_x[r_h]; ry = st.rem_y[r_h]; rz = st.rem_z[r_h]
             d2 = (rx - hx) * (rx - hx) + (rz - hz) * (rz - hz)
             if d2 < best_d2 && _has_los(st, hx, hy - 0.6, hz, rx, ry + 1.35, rz)
@@ -3834,7 +3885,7 @@ function _tick_domination!(st::SnapSimState, dt::Float64)::Nothing
 
         r = Int32(1)
         while r <= MAX_REMOTES
-            @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0
+            @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && (st.rem_flags[r] & Int32(16)) == Int32(0)
                 d2 = (st.rem_x[r] - fx) * (st.rem_x[r] - fx) + (st.rem_z[r] - fz) * (st.rem_z[r] - fz)
                 if d2 <= 10.24 && snap_abs(st.rem_y[r] - fy) < 2.2
                     if st.rem_team[r] == Int32(1); cnt_a += Int32(1); else; cnt_b += Int32(1); end
@@ -4855,7 +4906,7 @@ function snap_tick!(
 
         cr = Int32(1)
         while cr <= MAX_REMOTES
-            @inbounds if st.rem_active[cr] == Int32(1) && st.rem_hp[cr] > 0.0 && snap_abs(st.rem_y[cr] - ny) < 1.65
+            @inbounds if st.rem_active[cr] == Int32(1) && st.rem_hp[cr] > 0.0 && (st.rem_flags[cr] & Int32(16)) == Int32(0) && snap_abs(st.rem_y[cr] - ny) < 1.65
                 cdx = nx - st.rem_x[cr]; cdz = nz - st.rem_z[cr]
                 cd2 = cdx * cdx + cdz * cdz
                 if cd2 < min_r2

@@ -160,7 +160,7 @@ def build_operator_torso():
         b.add_box((px, 0.228, 0.196), (0.038, 0.070, 0.028), c_pouch, MAT_CLOTH, bevel=0.009, segments=1)
         b.add_box((px, 0.298, 0.194), (0.026, 0.024, 0.015), c_dark, MAT_GUNMET, bevel=0.003, segments=1)
     # Sculpted Chest Admin Velcro Team Accent Strip (MAT_PATCH=19, contoured flush on upper chest!)
-    b.add_box((0.0, 0.402, 0.192), (0.088, 0.038, 0.012), c_patch, MAT_PATCH, bevel=0.004, segments=1)
+    b.add_box((0.0, 0.402, 0.1915), (0.086, 0.036, 0.003), c_patch, MAT_PATCH, bevel=0.0012, segments=1)
     b.add_box((-0.114, 0.422, 0.178), (0.022, 0.034, 0.018), c_dark, MAT_POLYMER, bevel=0.004, segments=1)
     # Sculpted tactical assault hydration pack on back + low-profile folded blade radio (ZERO vertical whip antenna!)
     b.add_subsurf_box((0.0, 0.315, -0.196), (0.132, 0.178, 0.056), c_pouch, MAT_CLOTH, levels=1, crease_amp=0.005, crease_freq=14.0)
@@ -191,10 +191,10 @@ def build_operator_torso():
     for sx in (-0.128, 0.128):
         b.add_box((sx, 0.802, 0.024), (0.010, 0.016, 0.074), c_dark, MAT_POLYMER, bevel=0.003, segments=1)
         # Sculpted Side Helmet Velcro Team Accent Strips flush on FAST shell (MAT_PATCH=19)
-        b.add_box((sx * 0.98, 0.844, 0.004), (0.009, 0.022, 0.048), c_patch, MAT_PATCH, bevel=0.003, segments=1, rot_xyz=(0.0, 0.0, -0.18 if sx > 0 else 0.18))
+        b.add_box((sx * 0.945, 0.844, 0.004), (0.003, 0.021, 0.046), c_patch, MAT_PATCH, bevel=0.0012, segments=1, rot_xyz=(0.0, 0.0, -0.18 if sx > 0 else 0.18))
     # Rear helmet counterweight + rear Velcro callsign accent strip
     b.add_box((0.0, 0.782, -0.134), (0.056, 0.032, 0.024), c_pouch, MAT_POLYMER, bevel=0.008, segments=1)
-    b.add_box((0.0, 0.832, -0.132), (0.058, 0.022, 0.010), c_patch, MAT_PATCH, bevel=0.003, segments=1)
+    b.add_box((0.0, 0.832, -0.1290), (0.046, 0.020, 0.003), c_patch, MAT_PATCH, bevel=0.0012, segments=1)
     b.add_box((0.0, 0.912, -0.040), (0.022, 0.012, 0.030), c_dark, MAT_POLYMER, bevel=0.003, segments=1)
 
     # Peltor ComTac Tactical Ear-Pro Headset + Curved Boom Mic
@@ -240,7 +240,7 @@ def build_operator_torso():
     ], c_sleeve, MAT_CLOTH, segs=8, subsurf=1, cloth_amp=0.0040)
     # Sculpted contoured Velcro shoulder pocket + team accent strip flush on right deltoid (MAT_PATCH=19)
     b.add_subsurf_box((0.278, 0.408, 0.028), (0.028, 0.056, 0.046), c_pouch, MAT_CLOTH, levels=1, rot_xyz=(0.0, 0.0, -0.22))
-    b.add_box((0.304, 0.415, 0.030), (0.009, 0.036, 0.034), c_patch, MAT_PATCH, bevel=0.003, segments=1, rot_xyz=(0.0, 0.0, -0.22))
+    b.add_box((0.310, 0.415, 0.030), (0.003, 0.035, 0.033), c_patch, MAT_PATCH, bevel=0.0012, segments=1, rot_xyz=(0.0, 0.0, -0.22))
     b.add_box((0.178, 0.296, 0.310), (0.038, 0.038, 0.046), c_dark, MAT_CLOTH, bevel=0.012, segments=1)
 
     # Left arm (support hand cradling carbine forend)
@@ -252,7 +252,7 @@ def build_operator_torso():
     ], c_sleeve, MAT_CLOTH, segs=8, subsurf=1, cloth_amp=0.0040)
     # Sculpted contoured Velcro shoulder pocket + team accent strip flush on left deltoid (MAT_PATCH=19)
     b.add_subsurf_box((-0.272, 0.408, 0.046), (0.028, 0.056, 0.046), c_pouch, MAT_CLOTH, levels=1, rot_xyz=(0.0, 0.0, 0.22))
-    b.add_box((-0.298, 0.415, 0.048), (0.009, 0.036, 0.034), c_patch, MAT_PATCH, bevel=0.003, segments=1, rot_xyz=(0.0, 0.0, 0.22))
+    b.add_box((-0.304, 0.415, 0.048), (0.003, 0.035, 0.033), c_patch, MAT_PATCH, bevel=0.0012, segments=1, rot_xyz=(0.0, 0.0, 0.22))
     b.add_box((0.148, 0.320, 0.505), (0.038, 0.038, 0.046), c_dark, MAT_CLOTH, bevel=0.012, segments=1)
 
     # 6. HIGH-DETAIL 3RD-PERSON M4A1 SOPMOD CARBINE

@@ -533,9 +533,15 @@ def build_deagle_sidearm():
             b.add_box((sx * 0.0179, 0.0365, zs + 0.0028), (0.0007, 0.0130, 0.0016), COL_CHROME, MAT_STEEL, rot_xyz=(0.18, 0.0, 0.0))
             # Dark recessed groove strip cleanly inset at x = +/-0.0176 (full width 0.0009 <= 0.0010)
             b.add_box((sx * 0.0176, 0.0365, zs), (0.00045, 0.0128, 0.0011), COL_DARKMET, MAT_METAL, rot_xyz=(0.18, 0.0, 0.0))
-    # Ambidextrous wing thumb safety levers at rear of slide
+    # Slim beveled ambidextrous wing thumb safety levers flush against rear slide flanks
     for side in (-1.0, 1.0):
-        b.add_box((side * 0.0218, 0.035, -0.068), (0.0042, 0.0055, 0.014), COL_DARKMET, MAT_METAL, bevel=0.0012, segments=1)
+        b.add_box(
+            (side * 0.0196, 0.0355, -0.0685),
+            (0.0020, 0.0046, 0.0135),
+            COL_DARKMET, MAT_METAL,
+            bevel=0.0009, segments=1,
+            rot_xyz=(0.10, -side * 0.08, 0.0),
+        )
 
     # 2. ICONIC FIXED TRIANGULAR BARREL SHROUD WITH FLUTING & WEAVER TOP RIB (z in [0.042, 0.218])
     # Wide lower barrel core + angled triangular sloped side flats + crisp narrow flat top rib
@@ -560,9 +566,14 @@ def build_deagle_sidearm():
         [(0.022, -0.072), (0.022, -0.104), (0.011, -0.098), (0.008, -0.068)],
         0.013, COL_GUNMETAL, MAT_METAL, bevel=0.0022,
     )
+    # Contoured chamfered hammer spur + sleek rounded skeletonized commander ring profile
     b.add_prism_strip(
-        [(0.025, -0.084), (0.044, -0.098), (0.036, -0.106), (0.018, -0.092)],
-        0.0042, COL_DARKMET, MAT_METAL, bevel=0.0012,
+        [(0.022, -0.083), (0.035, -0.088), (0.040, -0.095), (0.035, -0.101), (0.023, -0.097), (0.017, -0.090)],
+        0.0034, COL_DARKMET, MAT_METAL, bevel=0.0011, smooth_deg=55.0,
+    )
+    b.add_tube(
+        (-0.0034, 0.0365, -0.0975), (0.0034, 0.0365, -0.0975),
+        0.0066, 0.0035, segs=8, color=COL_DARKMET, mat_id=MAT_METAL, smooth_deg=65.0,
     )
     b.add_box((0.0, -0.025, 0.016), (0.0065, 0.0032, 0.032), COL_GUNMETAL, MAT_METAL, bevel=0.0012, segments=1)
     b.add_box((0.0, -0.006, 0.046), (0.0065, 0.021, 0.0038), COL_GUNMETAL, MAT_METAL, bevel=0.0012, segments=1, rot_xyz=(-0.16, 0.0, 0.0))

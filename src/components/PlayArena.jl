@@ -339,6 +339,7 @@ end
     cls_cp_slot0 = create_memo(() -> (hover_class() == Int32(0) && cac_slot() == Int32(0)) ? "cac-slot-tab is-active" : "cac-slot-tab")
     cls_cp_slot1 = create_memo(() -> (hover_class() == Int32(0) && cac_slot() == Int32(1)) ? "cac-slot-tab is-active" : "cac-slot-tab")
     cls_cp_slot2 = create_memo(() -> (hover_class() == Int32(0) && cac_slot() == Int32(2)) ? "cac-slot-tab is-active" : "cac-slot-tab")
+    cls_cp_tabs  = create_memo(() -> hover_class() == Int32(0) ? "cac-slot-tabs" : "cac-slot-tabs is-muted")
     cls_w0 = create_memo(() -> weapon() == Int32(0) ? "cac-choice is-active" : "cac-choice")
     cls_w1 = create_memo(() -> weapon() == Int32(1) ? "cac-choice is-active" : "cac-choice")
     cls_w2 = create_memo(() -> weapon() == Int32(2) ? "cac-choice is-active" : "cac-choice")
@@ -436,7 +437,7 @@ end
     Div(
         :class => cls_stage,
         Symbol("data-snap-arena") => "1",
-        Symbol("data-snap-build") => "r4-pure-julia-reactive",
+        Symbol("data-snap-build") => "r6-pure-julia-reactive",
         Symbol("data-snap-copy") => _SNAP_COPY_JSON,
 
         # Full-viewport WebGPU 4x MSAA HDR 3D Arena Canvas
@@ -840,7 +841,7 @@ end
             Div(
                 :class => "mw2-choose-right",
                 Div(
-                    :class => "cac-slot-tabs",
+                    :class => cls_cp_tabs,
                     Button(:type => "button", :class => cls_cp_slot0, Symbol("data-cac-slot") => "0",
                         :on_click => () -> begin set_hover_class(Int32(0)); set_cac_slot(Int32(0)) end, "CUSTOM 1"),
                     Button(:type => "button", :class => cls_cp_slot1, Symbol("data-cac-slot") => "1",

@@ -1125,3 +1125,119 @@ end
     @test (@allocated _enqueue_remote_hit!(st2, Int32(2), 45.0, Int32(0), WEAP_FRAG)) == 0
     @test (@allocated snap_tick!(st2, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))) == 0
 end
+
+
+@testset "18. Round 6: 3-Map Domination Flag Clearance, 8-Slot Unobstructed Spawns & Melee Dead Bitmask" begin
+    # 1. All 3 maps x all 3 Domination flags must be completely clear of world colliders
+    for map_id in (MAP_OILYARD, MAP_CONCOURSE, MAP_BONEYARD)
+        st_f = create_empty_snap_state()
+        snap_init_map!(st_f, map_id, MODE_DOM)
+        for f in 1:3
+            @test !_collides_world(st_f, st_f.flag_x[f], st_f.flag_y[f], st_f.flag_z[f], 0.50, 2.0)
+        end
+        if map_id == MAP_OILYARD
+            @test isapprox(st_f.flag_x[1], -9.4; atol=0.01) && isapprox(st_f.flag_z[1], 11.2; atol=0.01)
+            @test !_collides_world(st_f, st_f.flag_x[1], 0.0, st_f.flag_z[1], 0.65, 2.2)
+        end
+    end
+
+    # 2. All 3 maps x all 8 MP slots in BOTH FFA and TDM: unobstructed, distinct, team-separated, freely walkable
+    for map_id in (MAP_OILYARD, MAP_CONCOURSE, MAP_BONEYARD)
+        # 2a. FFA: all 8 slots distinct (>= 1.0m apart), unobstructed, and > 1.5m free forward + right-strafe walk
+        ffa_pts = Tuple{Float64, Float64}[]
+        st_m = create_empty_snap_state()
+        snap_init_map!(st_m, map_id, MODE_FFA)
+        for slot in Int32(1):Int32(8)
+            st_m.player_slot = slot
+            st_m.player_team = Int32(1)
+            _set_initial_map_spawn!(st_m)
+            px0, py0, pz0, yaw0 = st_m.px, st_m.py, st_m.pz, st_m.yaw
+            push!(ffa_pts, (px0, pz0))
+            if map_id == MAP_OILYARD && slot == Int32(1)
+                @test isapprox(px0, -13.8; atol=0.01) && isapprox(pz0, 12.2; atol=0.01)
+            end
+            @test !_collides_world(st_m, px0, py0, pz0, PLR_RADIUS, PLR_STAND_H)
+            @test !_collides_world(st_m, px0, py0, pz0, 0.80, PLR_STAND_H)
+
+            for (mf, mr) in ((1.0, 0.0), (0.0, 1.0))
+                st_w = create_empty_snap_state()
+                snap_init_map!(st_w, map_id, MODE_FFA)
+                snap_start_match!(st_w, WEAP_CARBINE)
+                for b in 1:Int(SNAP_NUM_BOTS); st_w.bot_alive[b] = Int32(0); st_w.bot_respawn[b] = 99.0; end
+                st_w.player_slot = slot
+                st_w.player_team = Int32(1)
+                _set_initial_map_spawn!(st_w)
+                st_w.vx = 0.0; st_w.vy = 0.0; st_w.vz = 0.0
+                sx, sz = st_w.px, st_w.pz
+                for _ in 1:38
+                    snap_tick!(st_w, 0.016, mf, mr, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+                end
+                @test hypot(st_w.px - sx, st_w.pz - sz) > 1.5
+            end
+        end
+        for i in 1:8, j in (i + 1):8
+            @test hypot(ffa_pts[i][1] - ffa_pts[j][1], ffa_pts[i][2] - ffa_pts[j][2]) >= 1.0
+        end
+
+        # 2b. TDM: Team 1 (slots 1,3,5,7) and Team 2 (slots 2,4,6,8) cleanly separated on opposite sides and distinct
+        t1_pts = Tuple{Float64, Float64}[]
+        t2_pts = Tuple{Float64, Float64}[]
+        st_t = create_empty_snap_state()
+        snap_init_map!(st_t, map_id, MODE_TDM)
+        for slot in Int32(1):Int32(8)
+            team = (slot & Int32(1)) == Int32(1) ? Int32(1) : Int32(2)
+            st_t.player_slot = slot
+            st_t.player_team = team
+            _set_initial_map_spawn!(st_t)
+            @test !_collides_world(st_t, st_t.px, st_t.py, st_t.pz, PLR_RADIUS, PLR_STAND_H)
+            if team == Int32(1)
+                @test st_t.px < 0.0 && st_t.pz > 0.0
+                push!(t1_pts, (st_t.px, st_t.pz))
+            else
+                @test st_t.px > 0.0 && st_t.pz < 0.0
+                push!(t2_pts, (st_t.px, st_t.pz))
+            end
+        end
+        for pts in (t1_pts, t2_pts)
+            for i in 1:length(pts), j in (i + 1):length(pts)
+                @test hypot(pts[i][1] - pts[j][1], pts[i][2] - pts[j][2]) >= 1.0
+            end
+        end
+        # Even consecutive slots on Team 1 (slots 1..4) never spill onto Team 2 side and stay distinct
+        t1_seq = Tuple{Float64, Float64}[]
+        for slot in Int32(1):Int32(4)
+            st_t.player_slot = slot
+            st_t.player_team = Int32(1)
+            _set_initial_map_spawn!(st_t)
+            @test st_t.px < 0.0 && st_t.pz > 0.0
+            push!(t1_seq, (st_t.px, st_t.pz))
+        end
+        for i in 1:4, j in (i + 1):4
+            @test hypot(t1_seq[i][1] - t1_seq[j][1], t1_seq[i][2] - t1_seq[j][2]) >= 1.0
+        end
+    end
+
+    # 3. Melee remote alive bitmask guard: dead-flagged remote (rem_flags & 16 != 0) cannot be lunged/hit
+    st_melee = create_empty_snap_state()
+    snap_init_map!(st_melee, MAP_OILYARD, MODE_FFA)
+    snap_start_match!(st_melee, WEAP_CARBINE)
+    for b in 1:Int(SNAP_NUM_BOTS); st_melee.bot_alive[b] = Int32(0); st_melee.bot_respawn[b] = 99.0; end
+    st_melee.px = -13.8; st_melee.py = 0.0; st_melee.pz = 12.2; st_melee.yaw = 0.0; st_melee.pitch = 0.0
+    # Dead-flagged remote directly in front at 1.2m
+    snap_set_remote_player!(st_melee, Int32(2), Int32(1), -13.8, 0.0, 11.0, 0.0, 0.0, 100.0, Int32(2), WEAP_CARBINE, Int32(16), Int32(0), Int32(0))
+    st_melee.ev_hit_remote_idx = Int32(-1)
+    _do_player_melee!(st_melee)
+    @test st_melee.ev_hit_remote_idx == Int32(-1)
+    # Alive remote (flags == 0) at same spot IS hit by melee
+    st_melee.melee_timer = 0.0f0
+    snap_set_remote_player!(st_melee, Int32(2), Int32(1), -13.8, 0.0, 11.0, 0.0, 0.0, 100.0, Int32(2), WEAP_CARBINE, Int32(0), Int32(0), Int32(0))
+    _do_player_melee!(st_melee)
+    @test st_melee.ev_hit_remote_idx == Int32(2)
+    @test st_melee.ev_hit_remote_weap == WEAP_MELEE
+
+    # 4. WasmTarget type stability & zero allocations
+    ct_sp = code_typed(_set_initial_map_spawn!, (SnapSimState,))
+    @test length(ct_sp) == 1 && ct_sp[1][2] === Nothing
+    @test (@allocated _set_initial_map_spawn!(st_melee)) == 0
+    @test (@allocated _do_player_melee!(st_melee)) == 0
+end

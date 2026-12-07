@@ -402,15 +402,34 @@ fn sampleSandStochasticPBR(
     let rmY = nY1.zw;
     var tY  = (nY1.xy * 2.0 - 1.0) * normStrength;
 
-    // Crisp foreground micro-grit normal perturbation (auto-skipped on distant dunes via screen-space derivatives)
-    let gritFade = 1.0 - smoothstep(0.014, 0.092, length(dp_dx.xz) + length(dp_dy.xz));
+    // Crisp foreground micro-grit & pebble normal/albedo perturbation (auto-skipped on distant dunes via derivatives)
+    let pxFoot = max(length(dp_dx.xz), length(dp_dy.xz));
+    let gritFade = 1.0 - smoothstep(0.005, 0.06, pxFoot);
     if (gritFade > 0.01) {
+      let fineFade = 1.0 - smoothstep(0.004, 0.024, pxFoot);
       let gP  = p.xz * 1.9;
       let g0  = vnoise2(gP) * 0.58 + vnoise2(gP * 2.45 + vec2<f32>(5.3, 2.1)) * 0.42;
       let gx  = vnoise2(gP + vec2<f32>(0.16, 0.0)) * 0.58 + vnoise2((gP + vec2<f32>(0.16, 0.0)) * 2.45 + vec2<f32>(5.3, 2.1)) * 0.42;
       let gz  = vnoise2(gP + vec2<f32>(0.0, 0.16)) * 0.58 + vnoise2((gP + vec2<f32>(0.0, 0.16)) * 2.45 + vec2<f32>(5.3, 2.1)) * 0.42;
-      tY += vec2<f32>(g0 - gx, g0 - gz) * (0.44 * gritFade);
-      aY = vec4<f32>(aY.rgb * (1.0 + (g0 - 0.5) * 0.14 * gritFade), aY.a);
+
+      // High-frequency desert sand grain & pebble micro-octaves (ZERO extra texture taps)
+      let mP1 = p.xz * 11.0 + vec2<f32>(13.7, 8.9);
+      let m10 = vnoise2(mP1);
+      let m1x = vnoise2(mP1 + vec2<f32>(0.18, 0.0));
+      let m1z = vnoise2(mP1 + vec2<f32>(0.0, 0.18));
+
+      let mP2 = p.xz * 27.0 + vec2<f32>(4.1, 19.3);
+      let m20 = vnoise2(mP2);
+      let m2x = vnoise2(mP2 + vec2<f32>(0.22, 0.0));
+      let m2z = vnoise2(mP2 + vec2<f32>(0.0, 0.22));
+
+      let microNrm = vec2<f32>(m10 - m1x, m10 - m1z) * (0.48 * gritFade)
+                   + vec2<f32>(m20 - m2x, m20 - m2z) * (0.34 * fineFade);
+      tY += vec2<f32>(g0 - gx, g0 - gz) * (0.38 * gritFade) + microNrm;
+
+      // Subtle 4-6% tactile grain/pebble albedo speckle in close foreground
+      let grainSpeckle = ((m10 - 0.5) * 0.065 + (m20 - 0.5) * 0.055 * fineFade) * gritFade;
+      aY = vec4<f32>(aY.rgb * (1.0 + (g0 - 0.5) * 0.11 * gritFade + grainSpeckle), aY.a);
     }
 
     alb += aY * bw.y;
@@ -566,17 +585,21 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     metallic = 0.02;
     roughness = clamp(0.76 + (roughness - 0.5) * 0.3, 0.65, 0.94);
   } else if (m == 12) {
-    // MAT_STEEL / Brushed satin stainless steel: fine longitudinal micro-grain, realistic dark-to-bright metallic contrast
+    // MAT_STEEL / Brushed satin stainless steel: fine longitudinal grain on flanks, smooth CNC end-caps
+    let lpCross = cross(dlp_dx, dlp_dy);
+    let lpNormZ = abs(lpCross.z) / max(length(lpCross), 1e-8);
+    let endCapZ = select(abs(Ngeom.z), lpNormZ, !useShadow);
+    let sideMask = smoothstep(0.15, 0.75, 1.0 - endCapZ);
     let brushU = select(wp.z * 26.0, lp.z * 115.0, !useShadow);
     let brushV = select((wp.x + wp.y) * 165.0, (lp.x + lp.y) * 640.0, !useShadow);
     let bCoarse = vnoise2(vec2<f32>(brushU, brushV));
     let bFine   = vnoise2(vec2<f32>(brushU * 0.42, brushV * 2.15) + vec2<f32>(7.3, 2.9));
-    let brushVal = (bCoarse * 0.62 + bFine * 0.38) - 0.5;
+    let brushVal = ((bCoarse * 0.62 + bFine * 0.38) - 0.5) * sideMask;
     base = clamp(vLin * (0.56 + 0.48 * texLin) * (1.0 + brushVal * 0.16), vec3<f32>(0.04), vec3<f32>(0.58));
     metallic = 0.92;
     roughness = clamp(0.24 + (roughness - 0.5) * 0.20 + brushVal * 0.12, 0.16, 0.40);
     if (!useShadow) {
-      N = normalize(N + vec3<f32>(0.0, brushVal * 0.09, brushVal * 0.025));
+      N = normalize(mix(Ngeom, N, 0.45 + 0.55 * sideMask) + vec3<f32>(0.0, brushVal * 0.028, brushVal * 0.012));
     }
   } else if (m == 13) {
     base = mix(vec3<f32>(0.015, 0.026, 0.038), vLin * 0.36, 0.32);
@@ -890,8 +913,12 @@ fn vs_wisp(@builtin(vertex_index) vid : u32, inp : WispIn) -> WispOut {
   let right = normalize(cross(refUp, toCam));
   let up = cross(toCam, right);
 
-  // Horizontal elongated desert haze ribbon
-  let wp = center + right * (q.x * sc * 1.45) + up * (q.y * sc * 0.62);
+  // Mode 1 (alpha > 1.5, starburst muzzle flash) & Mode 2 (alpha < 0.0, blood/dust puff): isotropic square billboard
+  // Mode 0 (0.0 < alpha <= 1.0, ambient desert haze / flare smoke): horizontal elongated ribbon (1.45 x 0.62)
+  let isSquare = (inp.wAlphaCol.x > 1.5) || (inp.wAlphaCol.x < 0.0);
+  let sx = select(sc * 1.45, sc, isSquare);
+  let sy = select(sc * 0.62, sc, isSquare);
+  let wp = center + right * (q.x * sx) + up * (q.y * sy);
 
   var out : WispOut;
   out.clipPos = u.viewProj * vec4<f32>(wp, 1.0);
@@ -908,6 +935,43 @@ fn fs_wisp(inp : WispOut) -> @location(0) vec4<f32> {
   if (r2 >= 1.0) {
     discard;
   }
+
+  // Mode 1: Volumetric HDR Starburst Muzzle Flash (alpha > 1.5, skips nearFade)
+  if (inp.alpha > 1.5) {
+    let fxInt = clamp(inp.alpha - 2.0, 0.0, 1.0);
+    let r = sqrt(r2);
+    let ang = atan2(inp.uv.y, inp.uv.x) + fract(u.camPos.w * 19.3) * 6.28318;
+    let ray6 = pow(abs(cos(ang * 3.0)), 5.0);
+    let ray4 = pow(abs(cos(ang * 2.0 + 0.85)), 4.0);
+    let petals = mix(0.24, 1.0, max(ray6, ray4 * 0.72));
+    let core = exp(-r2 * 16.0);
+    let flame = pow(max(1.0 - r / (0.36 + 0.62 * petals), 0.0), 1.9);
+    let halo = pow(1.0 - r2, 3.2) * 0.42;
+    let baseCol = pow(max(inp.color, vec3<f32>(0.02)), vec3<f32>(2.0));
+    let colLin = mix(baseCol * 2.4, vec3<f32>(4.0, 3.5, 2.4), clamp(core * 1.2, 0.0, 1.0));
+    let finalAlpha = clamp((core * 0.95 + flame * 0.82 + halo) * fxInt, 0.0, 0.94);
+    if (finalAlpha < 0.005) {
+      discard;
+    }
+    return vec4<f32>(colLin, finalAlpha);
+  }
+
+  // Mode 2: Soft Volumetric Blood Mist / Gunsmoke / Concrete Dust Impact Puff (alpha < 0.0, skips nearFade)
+  if (inp.alpha < 0.0) {
+    let op = clamp(-inp.alpha, 0.0, 1.0);
+    let dist = length(u.camPos.xyz - inp.worldPos);
+    let farFade = 1.0 - smoothstep(32.0, 58.0, dist);
+    let n = fbm2_fast(inp.uv * 2.4 + vec2<f32>(inp.worldPos.x * 1.7 + inp.worldPos.z * 1.1, inp.worldPos.y * 1.9));
+    let cloud = pow(1.0 - r2, 1.75) * smoothstep(0.18, 0.88, n + (1.0 - r2) * 0.45);
+    let colLin = pow(max(inp.color, vec3<f32>(0.01)), vec3<f32>(2.2)) * (0.85 + 0.25 * n);
+    let finalAlpha = clamp(op * cloud * 1.45 * farFade, 0.0, 0.82);
+    if (finalAlpha < 0.004) {
+      discard;
+    }
+    return vec4<f32>(colLin, finalAlpha);
+  }
+
+  // Mode 0: Ambient Desert Haze / Oil Yard Flare Smoke Wisps (unchanged)
   let radial = pow(1.0 - r2, 2.2);
   let tSec = u.camPos.w;
   let wispNoise = 0.62 + 0.38 * fbm2_fast(inp.uv * 1.85 + vec2<f32>(tSec * 0.16, inp.worldPos.x * 0.12));

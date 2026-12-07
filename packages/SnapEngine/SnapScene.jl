@@ -133,6 +133,12 @@ mutable struct SnapRenderState
     radar_scale::Float32
     arena_half::Float32
     uav_sonar_r::Float32
+
+    # Remote player velocity-driven leg animation phase (capacity MAX_REMOTES = 8)
+    rem_prev_x::Vector{Float32}
+    rem_prev_z::Vector{Float32}
+    rem_anim_phase::Vector{Float32}
+    rem_prev_init::Vector{Int32}
 end
 
 const SnapSceneState = SnapRenderState
@@ -286,6 +292,10 @@ function create_snap_render_state()::SnapRenderState
         1.0f0 / 36.0f0,
         20.2f0,
         0.0f0,
+        zeros(Float32, Int(MAX_REMOTES)),
+        zeros(Float32, Int(MAX_REMOTES)),
+        zeros(Float32, Int(MAX_REMOTES)),
+        zeros(Int32, Int(MAX_REMOTES)),
     )
 end
 
@@ -334,8 +344,8 @@ function snap_spawn_casing!(
     r3 = _rs_rand01!(rs)
     r4 = _rs_rand01!(rs)
 
-    sz = weapon == WEAP_SNIPER ? 0.034f0 : (weapon == WEAP_DEAGLE ? 0.022f0 : (weapon == WEAP_SMG ? 0.018f0 : 0.024f0))
-    rad_xy = weapon == WEAP_DEAGLE ? 0.0095f0 : 0.008f0
+    sz = weapon == WEAP_SNIPER ? 0.032f0 : (weapon == WEAP_DEAGLE ? 0.022f0 : (weapon == WEAP_SMG ? 0.018f0 : 0.024f0))
+    rad_xy = weapon == WEAP_DEAGLE ? 0.0065f0 : 0.006f0
     idx = _alloc_particle_slot!(rs)
     @inbounds begin
         rs.p_active[idx]  = Int32(1)
@@ -353,9 +363,9 @@ function snap_spawn_casing!(
         rs.p_sx[idx]      = rad_xy
         rs.p_sy[idx]      = rad_xy
         rs.p_sz[idx]      = sz
-        rs.p_r[idx]       = 0.92f0
-        rs.p_g[idx]       = 0.74f0
-        rs.p_b[idx]       = 0.30f0
+        rs.p_r[idx]       = 0.76f0
+        rs.p_g[idx]       = 0.62f0
+        rs.p_b[idx]       = 0.28f0
         rs.p_mat[idx]     = 12.0f0
         rs.p_ttl[idx]     = 1.15f0
         rs.p_max_ttl[idx] = 1.15f0
@@ -369,15 +379,15 @@ function snap_spawn_impact!(
     is_bot::Int32,
 )::Nothing
     hit_bot = is_bot != Int32(0)
-    count = hit_bot ? Int32(6) : Int32(8)
+    count = hit_bot ? Int32(6) : Int32(5)
     k = Int32(0)
     while k < count
         ang = _rs_rand01!(rs) * 6.2831855f0
-        spd = (hit_bot ? 1.8f0 : 2.8f0) * (0.4f0 + _rs_rand01!(rs) * 0.8f0)
+        is_spark = hit_bot ? (k >= Int32(4)) : (k >= Int32(3))
+        spd = (hit_bot ? (is_spark ? 2.4f0 : 1.1f0) : (is_spark ? 3.0f0 : 1.6f0)) * (0.4f0 + _rs_rand01!(rs) * 0.8f0)
         r_vy = _rs_rand01!(rs)
         r_pit = _rs_rand01!(rs)
         r_sz = _rs_rand01!(rs)
-        is_spark = (!hit_bot) && (k < Int32(4))
 
         idx = _alloc_particle_slot!(rs)
         @inbounds begin
@@ -387,43 +397,59 @@ function snap_spawn_impact!(
             rs.p_y[idx]       = iy
             rs.p_z[idx]       = iz
             rs.p_vx[idx]      = cos(ang) * spd
-            rs.p_vy[idx]      = is_spark ? (1.2f0 + r_vy * 2.4f0) : (0.5f0 + r_vy * 1.4f0)
+            rs.p_vy[idx]      = is_spark ? (1.1f0 + r_vy * 2.2f0) : (0.35f0 + r_vy * 0.95f0)
             rs.p_vz[idx]      = sin(ang) * spd
             rs.p_yaw[idx]     = ang
             rs.p_pitch[idx]   = r_pit * 3.1415927f0
             rs.p_vyaw[idx]    = 0.0f0
             rs.p_vpitch[idx]  = 0.0f0
             if is_spark
-                rs.p_sx[idx] = 0.010f0
-                rs.p_sy[idx] = 0.010f0
-                rs.p_sz[idx] = 0.055f0
-                rs.p_ttl[idx] = 0.20f0
-                rs.p_max_ttl[idx] = 0.20f0
-                rs.p_r[idx] = 1.0f0
-                rs.p_g[idx] = 0.88f0
-                rs.p_b[idx] = 0.52f0
-                rs.p_mat[idx] = 20.0f0
+                if hit_bot
+                    # Fine dark-crimson droplet sparks (non-emissive)
+                    rs.p_sx[idx] = 0.012f0
+                    rs.p_sy[idx] = 0.012f0
+                    rs.p_sz[idx] = 0.020f0
+                    rs.p_ttl[idx] = 0.22f0
+                    rs.p_max_ttl[idx] = 0.22f0
+                    rs.p_r[idx] = 0.45f0
+                    rs.p_g[idx] = 0.02f0
+                    rs.p_b[idx] = 0.02f0
+                    rs.p_mat[idx] = 11.0f0
+                else
+                    # Crisp metallic ricochet sparks
+                    rs.p_sx[idx] = 0.008f0
+                    rs.p_sy[idx] = 0.008f0
+                    rs.p_sz[idx] = 0.048f0
+                    rs.p_ttl[idx] = 0.20f0
+                    rs.p_max_ttl[idx] = 0.20f0
+                    rs.p_r[idx] = 1.0f0
+                    rs.p_g[idx] = 0.88f0
+                    rs.p_b[idx] = 0.52f0
+                    rs.p_mat[idx] = 20.0f0
+                end
             else
                 if hit_bot
-                    ds = 0.035f0 + r_sz * 0.030f0
+                    # Soft crimson arterial mist puffs (packed as Mode 2 volumetric wisps)
+                    ds = 0.14f0 + r_sz * 0.08f0
                     rs.p_sx[idx] = ds
                     rs.p_sy[idx] = ds
                     rs.p_sz[idx] = ds
-                    rs.p_ttl[idx] = 0.24f0
-                    rs.p_max_ttl[idx] = 0.24f0
-                    rs.p_r[idx] = 0.48f0
-                    rs.p_g[idx] = 0.18f0
-                    rs.p_b[idx] = 0.15f0
+                    rs.p_ttl[idx] = 0.28f0
+                    rs.p_max_ttl[idx] = 0.28f0
+                    rs.p_r[idx] = 0.52f0
+                    rs.p_g[idx] = 0.04f0
+                    rs.p_b[idx] = 0.03f0
                 else
-                    ds = 0.065f0 + r_sz * 0.065f0
+                    # Soft khaki concrete/sand dust mist puffs (packed as Mode 2 volumetric wisps)
+                    ds = 0.12f0 + r_sz * 0.06f0
                     rs.p_sx[idx] = ds
                     rs.p_sy[idx] = ds
                     rs.p_sz[idx] = ds
-                    rs.p_ttl[idx] = 0.48f0
-                    rs.p_max_ttl[idx] = 0.48f0
-                    rs.p_r[idx] = 0.76f0
-                    rs.p_g[idx] = 0.67f0
-                    rs.p_b[idx] = 0.52f0
+                    rs.p_ttl[idx] = 0.46f0
+                    rs.p_max_ttl[idx] = 0.46f0
+                    rs.p_r[idx] = 0.68f0
+                    rs.p_g[idx] = 0.60f0
+                    rs.p_b[idx] = 0.48f0
                 end
                 rs.p_mat[idx] = 1.0f0
             end
@@ -781,9 +807,9 @@ function _emit_fallback_bot!(
     dark_g = 0.21f0 * (1.0f0 - hf) + 0.08f0 * hf
     dark_b = 0.20f0 * (1.0f0 - hf) + 0.06f0 * hf
 
-    vis_r = (team_mode == Int32(1) && is_ally == Int32(1)) ? 0.18f0 : 0.88f0
-    vis_g = (team_mode == Int32(1) && is_ally == Int32(1)) ? 0.72f0 : 0.28f0
-    vis_b = (team_mode == Int32(1) && is_ally == Int32(1)) ? 1.00f0 : 0.14f0
+    vis_r = (team_mode == Int32(1) && is_ally == Int32(1)) ? 0.26f0 : 0.78f0
+    vis_g = (team_mode == Int32(1) && is_ally == Int32(1)) ? 0.56f0 : 0.24f0
+    vis_b = (team_mode == Int32(1) && is_ally == Int32(1)) ? 0.78f0 : 0.20f0
 
     # Boots + tactical legs
     _push_inst!(rs, bx - rx * 0.14f0 + fx * swing, by + 0.36f0, bz - rz * 0.14f0 + fz * swing, -byaw, 0.11f0, 0.36f0, 0.12f0, 0.0f0, tan_r, tan_g, tan_b, mat_cloth)
@@ -833,9 +859,9 @@ function _emit_operator!(
         tr = 0.0f0; tg = 0.0f0; tb = 0.0f0
         if team_mode == Int32(1)
             if is_ally == Int32(1)
-                tr = 0.16f0; tg = 0.56f0; tb = 0.94f0
+                tr = 0.26f0; tg = 0.56f0; tb = 0.78f0
             else
-                tr = 0.90f0; tg = 0.22f0; tb = 0.16f0
+                tr = 0.78f0; tg = 0.24f0; tb = 0.20f0
             end
         end
 
@@ -1415,7 +1441,21 @@ function snap_build_render_frame!(
                 ryaw   = Float32(st.rem_yaw[r])
                 rhit_f = st.rem_hit_t[r] > 0.0 ? 1.0f0 : 0.0f0
                 r_ally = (team_mode == Int32(1) && st.rem_team[r] == st.player_team) ? Int32(1) : Int32(0)
-                r_anim = t32 * 5.0f0 + Float32(r) * 1.1f0
+                if rs.rem_prev_init[r] == Int32(0)
+                    rs.rem_prev_x[r] = rx_p
+                    rs.rem_prev_z[r] = rz_p
+                    rs.rem_prev_init[r] = Int32(1)
+                else
+                    rdx = rx_p - rs.rem_prev_x[r]
+                    rdz = rz_p - rs.rem_prev_z[r]
+                    ds  = sqrt(rdx * rdx + rdz * rdz)
+                    if ds > 0.001f0 && ds < 4.0f0
+                        rs.rem_anim_phase[r] += ds * 2.6f0
+                    end
+                    rs.rem_prev_x[r] = rx_p
+                    rs.rem_prev_z[r] = rz_p
+                end
+                r_anim = rs.rem_anim_phase[r]
                 r_fire = st.rem_fire_t[r]
             end
             r_stance = (r_flags & Int32(8)) != Int32(0) ? Int32(2) : ((r_flags & Int32(4)) != Int32(0) ? Int32(1) : Int32(0))
@@ -1425,6 +1465,11 @@ function snap_build_render_frame!(
                 f_x = sin(ryaw); f_z = -cos(ryaw); rt_x = cos(ryaw); rt_z = sin(ryaw)
                 mz_y = r_stance == Int32(2) ? 0.36f0 : (r_stance == Int32(1) ? 0.84f0 : 1.12f0)
                 _push_inst!(rs, rx_p + rt_x * 0.24f0 + f_x * 0.78f0, ry_p + mz_y, rz_p + rt_z * 0.24f0 + f_z * 0.78f0, -ryaw, 0.055f0, 0.055f0, 0.095f0, 0.0f0, 1.0f0, 0.84f0, 0.36f0, 20.0f0)
+            end
+        else
+            @inbounds begin
+                rs.rem_prev_init[r] = Int32(0)
+                rs.rem_anim_phase[r] = 0.0f0
             end
         end
         r += Int32(1)
@@ -1643,24 +1688,39 @@ function snap_build_render_frame!(
         ti += Int32(1)
     end
 
-    # Combat Particles (brass casings, dust puffs, sparks, explosion debris)
+    # Soft ground-hugging airborne wisps + Oil Yard flare volumetric smoke puffs (resets rs.wisp_count = 0)
+    _emit_dust_wisps!(rs, st, t32)
+
+    # Combat Particles: PARTICLE_DUST -> Mode 2 volumetric mist wisps (wisp_buf); casings & sparks -> inst_buf
     pi_idx = Int32(1)
     while pi_idx <= SNAP_MAX_PARTICLES
         @inbounds if rs.p_active[pi_idx] == Int32(1)
-            fade = snap_max32(0.1f0, rs.p_ttl[pi_idx] / snap_max32(0.001f0, rs.p_max_ttl[pi_idx]))
-            s_fac = rs.p_kind[pi_idx] == PARTICLE_DUST ? 1.0f0 : fade
-            _push_inst!(
-                rs,
-                rs.p_x[pi_idx], rs.p_y[pi_idx], rs.p_z[pi_idx], rs.p_yaw[pi_idx],
-                rs.p_sx[pi_idx] * s_fac, rs.p_sy[pi_idx] * s_fac, rs.p_sz[pi_idx], rs.p_pitch[pi_idx],
-                rs.p_r[pi_idx], rs.p_g[pi_idx], rs.p_b[pi_idx], rs.p_mat[pi_idx],
-            )
+            pkind = rs.p_kind[pi_idx]
+            frac  = snap_clamp32(rs.p_ttl[pi_idx] / snap_max32(0.001f0, rs.p_max_ttl[pi_idx]), 0.0f0, 1.0f0)
+            if pkind == PARTICLE_DUST
+                # Reserve 2 wisp slots (63..64) for first-person HDR muzzle flash + gunsmoke
+                if rs.wisp_count < Int32(62)
+                    w_sc = rs.p_sx[pi_idx] * (1.4f0 + (1.0f0 - frac) * 1.8f0)
+                    _push_wisp!(
+                        rs,
+                        rs.p_x[pi_idx], rs.p_y[pi_idx], rs.p_z[pi_idx],
+                        w_sc, -(frac * 0.72f0),
+                        rs.p_r[pi_idx], rs.p_g[pi_idx], rs.p_b[pi_idx],
+                    )
+                end
+            else
+                fade  = snap_max32(0.1f0, frac)
+                s_fac = pkind == PARTICLE_CASING ? 1.0f0 : fade
+                _push_inst!(
+                    rs,
+                    rs.p_x[pi_idx], rs.p_y[pi_idx], rs.p_z[pi_idx], rs.p_yaw[pi_idx],
+                    rs.p_sx[pi_idx] * s_fac, rs.p_sy[pi_idx] * s_fac, rs.p_sz[pi_idx], rs.p_pitch[pi_idx],
+                    rs.p_r[pi_idx], rs.p_g[pi_idx], rs.p_b[pi_idx], rs.p_mat[pi_idx],
+                )
+            end
         end
         pi_idx += Int32(1)
     end
-
-    # Soft ground-hugging airborne wisps + Oil Yard flare volumetric smoke puffs
-    _emit_dust_wisps!(rs, st, t32)
 
     # 5. First-Person Viewmodel (slot 63) + Swap Dip + Melee Knife Slash + Muzzle Flash Point Light
     rs.vm_draw_weapon = w_id
@@ -1742,19 +1802,29 @@ function snap_build_render_frame!(
         _emit_melee_knife!(rs, cam_x, cam_y, cam_z, eff_yaw, eff_pitch, melee_prog)
     end
 
-    # Muzzle flash quads & dynamic world point light
+    # Volumetric HDR muzzle flash starburst + warm gunsmoke wisps & dynamic world point light
     if vm_visible && st.muzzle_flash > 0.0
         ox_m = (w_id == WEAP_DEAGLE ? 0.145f0 : 0.175f0) * (1.0f0 - ads)
         oy_m = (w_id == WEAP_DEAGLE ? -0.115f0 : -0.155f0) * (1.0f0 - ads) - (w_id == WEAP_DEAGLE ? 0.068f0 : 0.080f0) * ads
         oz_m = (w_id == WEAP_DEAGLE ? 0.28f0 : 0.34f0) * (1.0f0 - ads) + (w_id == WEAP_DEAGLE ? 0.21f0 : 0.25f0) * ads
         mz = w_id == WEAP_SNIPER ? 0.74f0 : (w_id == WEAP_DEAGLE ? 0.24f0 : (w_id == WEAP_SMG ? 0.27f0 : 0.58f0))
-        m_scale = 0.024f0 + _rs_rand01!(rs) * 0.014f0
-        _push_weapon_part!(rs, cam_x, cam_y, cam_z, eff_yaw, eff_pitch, ox_m, oy_m + 0.012f0, oz_m + mz, m_scale * 1.45f0, m_scale * 0.22f0, m_scale * 1.35f0, 1.0f0, 0.90f0, 0.55f0, 20.0f0, 0.0f0)
-        _push_weapon_part!(rs, cam_x, cam_y, cam_z, eff_yaw, eff_pitch, ox_m, oy_m + 0.012f0, oz_m + mz, m_scale * 0.22f0, m_scale * 1.35f0, m_scale * 1.10f0, 1.0f0, 0.74f0, 0.28f0, 20.0f0, 0.0f0)
         cy = cos(eff_yaw); syw = sin(eff_yaw)
-        ml_x = cam_x + syw * cp * (oz_m + mz) + cy * ox_m
-        ml_y = cam_y + sp * (oz_m + mz) + oy_m
-        ml_z = cam_z - cy * cp * (oz_m + mz) + syw * ox_m
+        cf_x = syw * cp
+        cf_y = sp
+        cf_z = -cy * cp
+        ml_x = cam_x + cf_x * (oz_m + mz) + cy * ox_m
+        ml_y = cam_y + cf_y * (oz_m + mz) + oy_m
+        ml_z = cam_z + cf_z * (oz_m + mz) + syw * ox_m
+        mf_x = ml_x + cf_x * 0.07f0
+        mf_y = ml_y + cf_y * 0.07f0 + 0.012f0
+        mf_z = ml_z + cf_z * 0.07f0
+        mf_base = w_id == WEAP_SNIPER ? 0.28f0 : (w_id == WEAP_DEAGLE ? 0.22f0 : 0.19f0)
+        mf_sc   = mf_base * (0.85f0 + 0.30f0 * _rs_rand01!(rs))
+        mf_int  = snap_clamp32(Float32(st.muzzle_flash) * 18.0f0, 0.35f0, 1.0f0)
+        # Mode 1 (alpha = 2.0 + intensity): 6-prong HDR starburst muzzle flash
+        _push_wisp!(rs, mf_x, mf_y, mf_z, mf_sc, 2.0f0 + mf_int, 1.0f0, 0.78f0, 0.32f0)
+        # Mode 2 (alpha < 0.0): faint warm gunsmoke puff just behind/above flash hider
+        _push_wisp!(rs, mf_x - cf_x * 0.05f0, mf_y + 0.03f0, mf_z - cf_z * 0.05f0, 0.22f0, -0.22f0, 0.62f0, 0.58f0, 0.52f0)
         ml_i = snap_min32(4.5f0, 3.2f0 * Float32(st.muzzle_flash) * 16.0f0)
         @inbounds begin
             rs.muzzle_light[1] = ml_x; rs.muzzle_light[2] = ml_y; rs.muzzle_light[3] = ml_z; rs.muzzle_light[4] = ml_i

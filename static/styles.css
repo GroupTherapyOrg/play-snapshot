@@ -563,6 +563,8 @@ body:not(.has-gamepad) .xbox-b { display: none; }
   backdrop-filter: blur(8px);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
 }
+.cac-slot-tabs.is-muted { opacity: 0.62; transition: opacity 0.14s; }
+.cac-slot-tabs.is-muted:hover { opacity: 1; }
 .mw2-left-col .cac-slot-tabs {
   justify-content: flex-end;
   width: 100%;
@@ -1258,7 +1260,8 @@ body.is-paused .snap-hud,
 .hud-medal {
   position: fixed; left: 50%; top: 18%; transform: translate(-50%, -50%);
   padding: 6px 24px;
-  background: linear-gradient(90deg, transparent, rgba(20, 17, 14, 0.82) 20%, rgba(20, 17, 14, 0.82) 80%, transparent);
+  background: linear-gradient(90deg, transparent, rgba(14, 12, 10, 0.90) 18%, rgba(14, 12, 10, 0.90) 82%, transparent);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.38);
   border-top: 1px solid rgba(207, 159, 86, 0.58);
   border-bottom: 1px solid rgba(207, 159, 86, 0.58);
   font-family: var(--font-wide); font-size: 16px; font-weight: 700; letter-spacing: 0.16em;

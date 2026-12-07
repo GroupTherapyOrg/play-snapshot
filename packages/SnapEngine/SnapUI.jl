@@ -287,10 +287,10 @@ function snap_ui_recompute_stats!(ui::SnapUIState)::Nothing
 end
 
 function create_snap_ui_state()::SnapUIState
-    sb_ord = Int32[Int32(0), Int32(1), Int32(2), Int32(3), Int32(4), Int32(5), Int32(6)]
-    sb_sc  = zeros(Int32, 7)
-    sb_k   = zeros(Int32, 7)
-    sb_d   = zeros(Int32, 7)
+    sb_ord = Int32[Int32(0), Int32(1), Int32(2), Int32(3), Int32(4), Int32(5), Int32(6), Int32(-1)]
+    sb_sc  = zeros(Int32, 8)
+    sb_k   = zeros(Int32, 8)
+    sb_d   = zeros(Int32, 8)
     # 3 real Create-a-Class custom/preset loadouts:
     # Slot 0 = Assault (M4A1 + Sleight/Stopping/Steady)
     # Slot 1 = Sniper  (Interceptor .408 + Sleight/Stopping/Steady)
@@ -394,7 +394,7 @@ function snap_ui_sort_scoreboard!(ui::SnapUIState, st::SnapSimState)::Nothing
 
         # Include active remote human players first (ID = 100 + server_slot)
         r = Int32(1)
-        while r <= MAX_REMOTES && n < Int32(7)
+        while r <= MAX_REMOTES && n < Int32(8)
             if st.rem_active[r] == Int32(1)
                 n += Int32(1)
                 rslot = st.rem_slot[r] > Int32(0) ? st.rem_slot[r] : r
@@ -407,9 +407,13 @@ function snap_ui_sort_scoreboard!(ui::SnapUIState, st::SnapSimState)::Nothing
             r += Int32(1)
         end
 
-        # Fill remaining scoreboard slots with AI bots
+        # Fill remaining scoreboard slots with active AI bots (up to 8 total players)
+        bot_cap = st.active_bot_count
+        if bot_cap > SNAP_NUM_BOTS
+            bot_cap = SNAP_NUM_BOTS
+        end
         b = Int32(1)
-        while b <= SNAP_NUM_BOTS && n < Int32(7)
+        while b <= bot_cap && n < Int32(8)
             n += Int32(1)
             bk = st.bot_kills[b]
             ui.sb_order[n]  = b
@@ -417,6 +421,14 @@ function snap_ui_sort_scoreboard!(ui::SnapUIState, st::SnapSimState)::Nothing
             ui.sb_kills[n]  = bk
             ui.sb_deaths[n] = st.bot_deaths[b]
             b += Int32(1)
+        end
+        k = n + Int32(1)
+        while k <= Int32(8)
+            ui.sb_order[k]  = Int32(-1)
+            ui.sb_scores[k] = Int32(0)
+            ui.sb_kills[k]  = Int32(0)
+            ui.sb_deaths[k] = Int32(0)
+            k += Int32(1)
         end
 
         # In-place insertion sort descending by score (player / lower index wins ties)

@@ -305,7 +305,7 @@ end
     st.bot_kills[5] = Int32(0)  # 0
     st.bot_kills[6] = Int32(10) # 500
     snap_ui_sort_scoreboard!(ui, st)
-    @test ui.sb_order == Int32[6, 1, 3, 0, 4, 2, 5]
+    @test ui.sb_order[1:7] == Int32[6, 1, 3, 0, 4, 2, 5] && ui.sb_order[8] == Int32(-1)
 
     ui_allocs = @allocated snap_ui_sort_scoreboard!(ui, st)
     @test ui_allocs == 0
@@ -989,6 +989,95 @@ end
     @test found_neutral_pennant
     @test found_gold_trim
     @test found_matte_ring
+end
+
+@testset "SnapEngine Round 6: Volumetric HDR Muzzle Flash, Blood/Dust Mist Wisps, Slim Casings, Grounded IFF & Velocity Remote Anim" begin
+    st = create_empty_snap_state()
+    snap_init_map!(st, MAP_OILYARD, MODE_TDM)
+    snap_start_match!(st, WEAP_CARBINE)
+    rs = create_snap_render_state()
+
+    # 1. Volumetric HDR Muzzle Flash: emits Mode 1 starburst (alpha > 1.5) + Mode 2 warm gunsmoke (alpha < 0) and ZERO opaque vm cubes
+    st.muzzle_flash = 0.05
+    snap_build_render_frame!(rs, st, 0.016, 1.0, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    @test rs.vm_inst_count == Int32(0)
+    @test rs.uni_buf[64] > 0.0f0
+    @test rs.wisp_count == SNAP_MAX_WISPS + Int32(5) # 28 ambient/smoke + 3 flare + 2 muzzle wisps
+    # Check starburst wisp (slot wisp_count - 1) and warm gunsmoke wisp (slot wisp_count)
+    wo_star = Int((rs.wisp_count - Int32(2)) * Int32(8) + Int32(1))
+    wo_smk  = Int((rs.wisp_count - Int32(1)) * Int32(8) + Int32(1))
+    @test rs.wisp_buf[wo_star + 4] > 2.0f0
+    @test rs.wisp_buf[wo_star + 5] == 1.0f0 && isapprox(rs.wisp_buf[wo_star + 6], 0.78f0; atol=0.01f0)
+    @test rs.wisp_buf[wo_smk + 4] < 0.0f0
+
+    # 2. Soft Volumetric Blood Mist & Concrete Dust Wisps (PARTICLE_DUST -> wisp_buf Mode 2, never solid red cubes in inst_buf!)
+    st.muzzle_flash = 0.0
+    fill!(rs.p_active, Int32(0))
+    snap_spawn_impact!(rs, 2.0f0, 1.2f0, -3.0f0, Int32(1))
+    dust_cnt  = count(i -> rs.p_active[i] == Int32(1) && rs.p_kind[i] == PARTICLE_DUST, 1:Int(SNAP_MAX_PARTICLES))
+    spark_cnt = count(i -> rs.p_active[i] == Int32(1) && rs.p_kind[i] == PARTICLE_SPARK, 1:Int(SNAP_MAX_PARTICLES))
+    @test dust_cnt == 4
+    @test spark_cnt == 2
+    snap_build_render_frame!(rs, st, 0.016, 1.05, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    @test rs.wisp_count == SNAP_MAX_WISPS + Int32(3) + Int32(4)
+    @test rs.wisp_count <= SNAP_WISP_CAP
+    mode2_crimson = 0
+    for wi in 1:Int(rs.wisp_count)
+        wo = (wi - 1) * 8 + 1
+        if rs.wisp_buf[wo + 4] < 0.0f0 && isapprox(rs.wisp_buf[wo + 5], 0.52f0; atol=0.02f0) && rs.wisp_buf[wo + 6] < 0.08f0
+            mode2_crimson += 1
+        end
+    end
+    @test mode2_crimson == 4
+    # Concrete impact spawns 3 khaki dust wisps + 2 metallic sparks
+    fill!(rs.p_active, Int32(0))
+    snap_spawn_impact!(rs, 1.0f0, 1.0f0, -4.0f0, Int32(0))
+    @test count(i -> rs.p_active[i] == Int32(1) && rs.p_kind[i] == PARTICLE_DUST, 1:Int(SNAP_MAX_PARTICLES)) == 3
+    @test count(i -> rs.p_active[i] == Int32(1) && rs.p_kind[i] == PARTICLE_SPARK, 1:Int(SNAP_MAX_PARTICLES)) == 2
+    # Cap safety: saturating PARTICLE_DUST + active muzzle flash still stays <= SNAP_WISP_CAP (64) and preserves muzzle starburst!
+    for _ in 1:15
+        snap_spawn_impact!(rs, 0.0f0, 1.0f0, -3.0f0, Int32(1))
+    end
+    st.muzzle_flash = 0.05
+    snap_build_render_frame!(rs, st, 0.016, 1.10, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    @test rs.wisp_count <= SNAP_WISP_CAP
+    has_starburst = any(wi -> rs.wisp_buf[(wi - 1) * 8 + 5] > 2.0f0, 1:Int(rs.wisp_count))
+    @test has_starburst
+
+    # 3. Slim brass shell casings
+    fill!(rs.p_active, Int32(0))
+    snap_spawn_casing!(rs, 0.0f0, 1.5f0, 0.0f0, 0.0f0, 0.0f0, WEAP_CARBINE)
+    ci = findfirst(i -> rs.p_active[i] == Int32(1) && rs.p_kind[i] == PARTICLE_CASING, 1:Int(SNAP_MAX_PARTICLES))
+    @test ci !== nothing
+    @test isapprox(rs.p_sx[ci], 0.006f0; atol=1.0f-4) && isapprox(rs.p_sy[ci], 0.006f0; atol=1.0f-4) && isapprox(rs.p_sz[ci], 0.024f0; atol=1.0f-4)
+    @test isapprox(rs.p_r[ci], 0.76f0; atol=0.01f0) && isapprox(rs.p_g[ci], 0.62f0; atol=0.01f0) && isapprox(rs.p_b[ci], 0.28f0; atol=0.01f0)
+
+    # 4. Grounded matte tactical operator IFF patch albedo
+    _emit_operator!(rs, Int32(20), Int32(1), 0.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, Int32(1), Int32(1), Int32(0))
+    off_ally = Int(Int32(20) * SNAP_MESH_SLOT_FLOATS + Int32(1))
+    @test isapprox(rs.mesh_uni_buf[off_ally + 16], 0.26f0; atol=0.01f0)
+    @test isapprox(rs.mesh_uni_buf[off_ally + 17], 0.56f0; atol=0.01f0)
+    @test isapprox(rs.mesh_uni_buf[off_ally + 18], 0.78f0; atol=0.01f0)
+    _emit_operator!(rs, Int32(23), Int32(1), 0.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, Int32(1), Int32(0), Int32(0))
+    off_foe = Int(Int32(23) * SNAP_MESH_SLOT_FLOATS + Int32(1))
+    @test isapprox(rs.mesh_uni_buf[off_foe + 16], 0.78f0; atol=0.01f0)
+    @test isapprox(rs.mesh_uni_buf[off_foe + 17], 0.24f0; atol=0.01f0)
+    @test isapprox(rs.mesh_uni_buf[off_foe + 18], 0.20f0; atol=0.01f0)
+
+    # 5. Velocity-driven remote leg animation (idle stays at phase 0.0, moving advances by ds * 2.6)
+    snap_set_remote_player!(st, Int32(3), Int32(1), 4.0, 0.0, -5.0, 0.0, 0.0, 100.0, Int32(2), WEAP_CARBINE, Int32(0), Int32(0), Int32(0))
+    snap_build_render_frame!(rs, st, 0.016, 2.0, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    @test rs.rem_anim_phase[3] == 0.0f0
+    snap_build_render_frame!(rs, st, 0.016, 2.5, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    @test rs.rem_anim_phase[3] == 0.0f0
+    # Move remote 1.0m horizontally -> phase advances by 2.6
+    st.rem_x[3] = 5.0
+    snap_build_render_frame!(rs, st, 0.016, 2.52, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    @test isapprox(rs.rem_anim_phase[3], 2.6f0; atol=0.02f0)
+
+    # 6. Zero allocations with all Round 6 combat FX active
+    st.muzzle_flash = 0.04
+    @test (@allocated snap_build_render_frame!(rs, st, 0.016, 2.54, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))) == 0
 end
 
 @testset "SnapEngine Zero Em-Dash Audit" begin

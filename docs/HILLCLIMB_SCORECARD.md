@@ -114,3 +114,34 @@ Persistent round-by-round evaluation ledger across `play-snapshot`, `Therapy.jl`
 ### Remaining Gates Targeted in Round 6 (6 of 8 Passing -> Target 8 of 8)
 - **Cat 1 (8.5 -> 9.2+)**: Replace opaque geometric `+` muzzle flash and solid crimson cube blood particles in live combat with radial starburst & soft blood mist HDR wisps; attenuate Z-cap brushed streaks on Desert Eagle slide + contour hammer/safeties; flush Velcro operator IFF patches; build recessed Concourse X-ray conveyor silhouettes; add high-frequency foreground desert sand micro-grit octaves.
 - **Cat 3 (8.7 -> 9.3+)**: Fix Oil Yard MP slot spawns (slots 2/5/6 colliding with North Pipeline pier #47) with 8 distinct unobstructed spawns across all 3 maps + proper TDM/Dom team separation; move Oil Yard Domination Flag A clear of South Generator #70; expand scoreboard to 8 rows; enforce per-weapon max damage clamp on server hit claims; velocity-gate remote operator leg animation.
+
+## Round 6 Independent 5-Agent Adversarial Review (7 of 8 Exit Gates PASS)
+
+- **Date**: 2026-12-07
+- **Headless Chrome Capture**: `live_screens/round_6/` (18 screenshots + `telemetry.json`)
+- **Live Server**: `http://127.0.0.1:8080` (`data-snap-build="r6-pure-julia-reactive"`, `60 FPS`, `rafP99 16.8 ms`, `simMs 0.16-0.76 ms`, `gpuMs 3.83-3.96 ms`, `0` console errors, `0` GPU errors)
+- **Live 2-Client PvP Proof**: `ALPHA [M4A1] BRAVO` at `7.52m` over live RFC 6455 WebSocket (`alphaStartKills: 0 -> 1`, `bravoStartHp: 100 -> 0`, `bravoEndDeaths: 1`, `killVerified: true`, `nonHostGuard` PASS, `domCheck` `CAPTURING A 51.5%` PASS)
+- **Test Suites**: `WasmTarget.jl` 309/309 targeted soundness PASS (`bceae2ad`), `Therapy.jl` 435/435 targeted soundness PASS (`5f04a06`), `SnapSim` 945/945 PASS, `SnapEngine` 30,579/30,579 PASS (29,891 WasmTarget type stability), `play-snapshot` 273/273 PASS (31,797 total game tests PASS).
+
+| Exit Gate | Target | R5 | R6 | Delta | Status |
+|---|---:|---:|---:|---:|---|
+| `WasmTarget.jl` (`bceae2ad`) | >= 8.0 | 9.1 | **9.1** | 0.0 | **PASS** |
+| `Therapy.jl` (`5f04a06`) | >= 8.0 | 8.9 | **8.7** | -0.2 | **PASS** |
+| Cat 1: Graphics, Lighting & Blender Fidelity | >= 9.0 | 8.5 | **8.8** | +0.3 | FAIL |
+| Cat 2: Classic MW2 Physics, Movement, Gunplay | >= 9.0 | 9.1 | **9.2** | +0.1 | **PASS** |
+| Cat 3: Maps, Verticality, Smart Bots & Real MP | >= 9.0 | 8.7 | **9.1** | +0.4 | **PASS** |
+| Cat 4: UI/UX, Brand Cohesion & Zero AI Slop | >= 9.0 | 9.5 | **9.3** | -0.2 | **PASS** |
+| Cat 5: Performance & Stability | >= 9.0 | 9.2 | **9.2** | 0.0 | **PASS** |
+| Cat 6: Pure-Julia WasmGC & Therapy Authenticity | >= 9.0 | 9.4 | **9.4** | 0.0 | **PASS** |
+
+### Remaining Surgical Fixes Targeted in Round 7 (7 of 8 Passing -> Target 8 of 8)
+- **Cat 1 (8.8 -> 9.2+)**:
+  1. Shrink brass shell casings to realistic slim metallic scale (`rad_xy = 0.0024-0.0030`, `sz = 0.010-0.014`, darker tarnished brass) and eject slightly further forward/right so zero giant yellow rectangular bars cross the lens in `18_mp_live_combat.png`.
+  2. Remove opaque 62cm x 62cm square unit-cube "contact shadow" pedestals under standing bots & remote operators (`SnapScene.jl:1613,1620`), letting real directional PCF shadows ground their boots organically in `01_title_1440.png` and `03_main_menu.png`.
+  3. Tighten and darken arterial blood mist puffs (`ds = 0.08-0.12`, darker crimson `(0.28, 0.025, 0.025)`, scattered offsets, smaller growth factor) so `18_mp_live_combat.png` shows organic arterial mist instead of a cherry-red orb.
+  4. Tighten first-person HDR starburst muzzle flash scale ~20% with crisper petal contrast and convert 3rd-person remote muzzle flash (`SnapScene.jl:1467`) from a unit cube to a compact Mode 1 starburst wisp.
+  5. Boost close-to-mid foreground desert sand micro-grit pebble contrast (`world_pbr.wgsl` `sampleSandStochasticPBR`) to match the crisp concrete and rusted steel props.
+- **Cat 2/3/4 Polish**:
+  1. Fix `_mp_max_weapon_dmg` in `src/Multiplayer.jl` so M4A1 (`60.0f0`) and UMP-45 (`80.0f0`) preserve legitimate Stopping Power headshot breakpoints (`58.8` and `78.4`), plus enforce a melee range cap (`<= 4.5m`).
+  2. Add dead-bitmask `(st.rem_flags[r] & Int32(16)) == Int32(0)` guard in `SnapRadar.jl:133`.
+  3. Add client-side `!mpIsHost` guard on `[data-pr-step]` and visual non-host dim on `START MATCH` / `HOST CONTROLS` in `SnapWebGPU.jl` + `styles.css`, flush-align `.mw2-choose-right .cac-slot-tabs`, add subtle dark backing to `.hud-cap`, and capture an explicit 8-row live TAB scoreboard screenshot (`19_scoreboard.png`) + 8-player scoreboard unit test.

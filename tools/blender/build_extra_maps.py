@@ -1235,9 +1235,43 @@ def build_concourse():
         b.add_box(W(-8.2, 2.65, za), (0.38, 0.22, 1.22), c_navy, MAT_ARCH, bevel=0.022, segments=1)
         b.add_box(W(-8.2, 2.86, za), (0.40, 0.04, 1.24), c_silver, MAT_ARCH, bevel=0.01, segments=1)
         b.add_box(W(-8.59, 2.68, za), (0.02, 0.06, 0.55), (0.20, 1.0, 0.42), MAT_EMISS)  # Green clearance indicator bar
-        # X-ray conveyor chest-high cover beside arch
-        spec.add_box_mesh_and_aabb(b, -10.4, -9.2, 0.0, 1.15, za - 0.85, za + 0.85, c_silver, MAT_ARCH, col_mat=MAT_STEEL, sink_y=0.04, label=f"{lbl}_xray")
-        b.add_box(W(-9.8, 0.92, za), (0.62, 0.20, 0.52), c_navy, MAT_ARCH, bevel=0.015, segments=1)
+        # Airport X-ray baggage conveyor tunnel beside arch (keeps exact 1:1 collider AABB unchanged!)
+        spec.add_aabb(-10.4, -9.2, 0.0, 1.15, za - 0.85, za + 0.85, MAT_STEEL, label=f"{lbl}_xray")
+        # Dark recessed caster kickplate base (y = -0.04..0.10)
+        b.add_box(W(-9.8, 0.03, za), (0.54, 0.07, 0.79), c_dark, MAT_POLYMER)
+        # Lower brushed-steel conveyor chassis (y = 0.10..0.72, full AABB footprint) + stainless rub rail
+        b.add_box(W(-9.8, 0.41, za), (0.60, 0.31, 0.85), c_silver, MAT_ARCH, bevel=0.018, segments=1)
+        b.add_box(W(-9.8, 0.71, za), (0.615, 0.022, 0.86), c_steel, MAT_STRUCT, bevel=0.008, segments=1)
+        # Recessed dark side ventilation louver panels on both +/-X chassis flanks
+        for sx_l in (-0.602, 0.602):
+            b.add_box(W(-9.8 + sx_l, 0.38, za), (0.010, 0.14, 0.48), c_dark, MAT_STRUCT)
+            for ly_v in (0.30, 0.38, 0.46):
+                b.add_box(W(-9.8 + sx_l * 1.008, ly_v, za), (0.008, 0.010, 0.46), c_steel, MAT_STRUCT)
+        # Dark rubber conveyor belt + stainless entry/exit roller beds (y = 0.68..0.74) & side guide rails
+        b.add_box(W(-9.8, 0.732, za), (0.44, 0.014, 0.84), (0.14, 0.15, 0.17), MAT_POLYMER)
+        for sx_r in (-0.49, 0.49):
+            for sz_r in (-0.68, 0.68):
+                b.add_box(W(-9.8 + sx_r, 0.77, za + sz_r), (0.035, 0.032, 0.16), c_silver, MAT_STRUCT, bevel=0.006, segments=1)
+        for rz_c in (-0.80, -0.69, -0.58, 0.58, 0.69, 0.80):
+            b.add_cyl(W(-10.22, 0.742, za + rz_c), W(-9.38, 0.742, za + rz_c), 0.022, 0.022, segs=8, color=c_silver, mat_id=MAT_STRUCT)
+        # Raised central slate-navy/charcoal radiation tunnel hood (y = 0.72..1.38, z half-extent 0.50)
+        b.add_box(W(-9.8, 1.05, za), (0.58, 0.33, 0.50), c_navy, MAT_ARCH, bevel=0.026, segments=1)
+        b.add_box(W(-9.8, 1.39, za), (0.54, 0.016, 0.46), c_silver, MAT_STRUCT, bevel=0.008, segments=1)
+        b.add_box(W(-9.8, 1.415, za), (0.04, 0.016, 0.04), (0.98, 0.58, 0.12), MAT_EMISS)
+        # Both +/-Z tunnel portals: brushed stainless trim frames + dark recessed flexible rubber strip-curtains (y = 0.74..1.28)
+        for sgn_z in (-1.0, 1.0):
+            zp_f = za + sgn_z * 0.502
+            b.add_box(W(-9.8, 1.325, zp_f), (0.48, 0.026, 0.016), c_silver, MAT_STRUCT, bevel=0.005, segments=1)
+            for sx_j in (-0.45, 0.45):
+                b.add_box(W(-9.8 + sx_j, 1.03, zp_f), (0.028, 0.29, 0.016), c_silver, MAT_STRUCT, bevel=0.005, segments=1)
+            b.add_box(W(-9.8, 1.01, za + sgn_z * 0.494), (0.43, 0.27, 0.012), (0.06, 0.07, 0.09), MAT_POLYMER)
+            for si_c in (-2, -1, 0, 1, 2):
+                b.add_box(W(-9.8 + si_c * 0.165, 1.01, za + sgn_z * 0.508), (0.072, 0.26, 0.008), (0.11, 0.12, 0.14), MAT_POLYMER)
+        # Slim angled security operator monitor arm on the inner (+X) side facing the checkpoint arch
+        b.add_cyl(W(-9.18, 0.72, za - 0.18), W(-9.14, 1.40, za - 0.18), 0.022, 0.018, segs=8, color=c_silver, mat_id=MAT_STRUCT)
+        b.add_cyl(W(-9.14, 1.38, za - 0.18), W(-9.02, 1.44, za - 0.12), 0.016, 0.015, segs=6, color=c_dark, mat_id=MAT_STRUCT)
+        b.add_box(W(-9.00, 1.48, za - 0.10), (0.016, 0.15, 0.23), c_dark, MAT_POLYMER, bevel=0.006, segments=1, rot_xyz=(0.0, -0.32, 0.0))
+        b.add_box(W(-8.982, 1.48, za - 0.095), (0.004, 0.125, 0.205), (0.14, 0.52, 0.74), MAT_EMISS, rot_xyz=(0.0, -0.32, 0.0))
     # South Security Checkpoint Desk (MAT_ARCH clean brushed silver + navy + warm laminate!)
     _add_airport_counter(b, spec, -8.8, -7.2, 0.0, 1.18, 9.8, 13.8,
                          c_navy, c_silver, c_laminate, MAT_CONC, label="sec_south_desk", add_monitors=True, facing="-X")

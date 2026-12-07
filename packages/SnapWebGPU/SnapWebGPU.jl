@@ -148,6 +148,12 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 _lm_i32!(b, Int32(65), st.active_bot_count)
                 @inbounds _lm_i32!(b, Int32(66), _SNAP_BRUSH_CNT[1])
                 _lm_i32!(b, Int32(67), ui.cac_slot)
+                @inbounds begin
+                    _lm_i32!(b, Int32(68), ui.sb_order[8])
+                    _lm_i32!(b, Int32(69), ui.sb_scores[8])
+                    _lm_i32!(b, Int32(70), ui.sb_kills[8])
+                    _lm_i32!(b, Int32(71), ui.sb_deaths[8])
+                end
                 $(sig_sync_stmts...)
                 return nothing
             end
@@ -1034,11 +1040,12 @@ function _snap_runtime_js()::String
     const nameOf = id => (id === 0 ? mpSelfName : (id >= 100 ? (mpPlayers.find(x => x.slot === id - 100)?.callsign || `PLAYER-${id - 100}`) : (COPY.roster?.[id]?.name || `BOT-${id}`)));
     const rumble = (ms, st) => navigator.getGamepads && Array.from(navigator.getGamepads()).find(Boolean)?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: st, weakMagnitude: st * 0.5 }).catch(() => {});
     const patchSB = (rows, i32) => (rows || []).forEach((tr, r) => {
-      tog(tr, 'is-hidden-row', r >= 7);
-      if (r >= 7) return;
-      const id = i32[M.UI + 35 + r], c = tr.children;
+      const id = r < 7 ? i32[M.UI + 35 + r] : (r === 7 ? i32[M.UI + 68] : -1);
+      tog(tr, 'is-hidden-row', r >= 8 || id < 0);
+      if (r >= 8 || id < 0) return;
+      const c = tr.children, sc = r < 7 ? i32[M.UI + 42 + r] : i32[M.UI + 69], kl = r < 7 ? i32[M.UI + 49 + r] : i32[M.UI + 70], dt = r < 7 ? i32[M.UI + 56 + r] : i32[M.UI + 71];
       tr.className = id === 0 ? 'sb-self is-self' : (r === 0 ? 'is-winner' : '');
-      [nameOf(id), String(i32[M.UI + 42 + r]), String(i32[M.UI + 49 + r]), String(i32[M.UI + 56 + r])].forEach((v, i) => setTxt(c[i], v));
+      [nameOf(id), String(sc), String(kl), String(dt)].forEach((v, i) => setTxt(c[i], v));
     });
 
     function syncUI(i32, f32) {

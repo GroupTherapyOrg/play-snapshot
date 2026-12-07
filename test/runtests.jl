@@ -468,6 +468,21 @@ end
         end
         # 25th hit in the same 1.0s window must be blocked
         @test mp_handle_binary!(c1, encode_hit_claim_packet(1, 2, 0, 1.0f0, 0)) === nothing
+
+        # 5. Per-weapon max damage clamp: forged 200.0f0 M4A1 hit claim clamped to 56.0f0 (100 -> 44 HP, not killed)
+        # Reset shooter burst window and respawn target c3 at full 100 HP within range
+        MP_ROOMS["SANITY"].players["s-1"].last_hit_ts = 0.0
+        MP_ROOMS["SANITY"].players["s-1"].hit_burst_count = Int32(0)
+        mp_handle_binary!(c3, encode_pose_packet(3, 0, 0, 6.0f0, 0.0f0, 4.0f0, 0.0f0, 0.0f0, 100.0f0, 0, 1))
+        @test MP_ROOMS["SANITY"].players["s-3"].hp == 100.0f0
+        ev_forged = mp_handle_binary!(c1, encode_hit_claim_packet(1, 3, 0, 200.0f0, 0))
+        @test ev_forged !== nothing
+        dec_forged = decode_hit_event_packet(ev_forged)
+        @test isapprox(dec_forged.dmg, 56.0f0; atol=0.01f0)
+        @test dec_forged.new_hp == UInt8(44)
+        @test (dec_forged.flags & MP_HIT_KILLED) == 0x00
+        @test MP_ROOMS["SANITY"].players["s-3"].alive == true
+        @test isapprox(MP_ROOMS["SANITY"].players["s-3"].hp, 44.0f0; atol=0.01f0)
     finally
         _mp_drop_mock_conn(c1)
         _mp_drop_mock_conn(c2)

@@ -1085,6 +1085,19 @@ function mp_handle_pose!(conn::Therapy.WSConnection, data::AbstractVector{UInt8}
     return snap_pkt
 end
 
+@inline function _mp_max_weapon_dmg(weap::UInt8)::Float32
+    if weap == 0x00 || weap == 0x02
+        return 56.0f0   # M4A1 Carbine / UMP-45 max headshot damage (with Stopping Power)
+    elseif weap == 0x01 || weap == 0x04
+        return 150.0f0  # Bolt-Action Sniper / Tactical Knife melee
+    elseif weap == 0x03
+        return 100.0f0  # Desert Eagle .50 AE max headshot damage
+    elseif weap >= 0x05 && weap <= 0x08
+        return 200.0f0  # Frag / Airstrike / Harrier / Fall
+    end
+    return 60.0f0
+end
+
 function mp_handle_hit_claim!(conn::Therapy.WSConnection, data::AbstractVector{UInt8})
     length(data) >= 12 || return nothing
     @inbounds data[1] == PKT_C2S_HIT || return nothing
@@ -1141,7 +1154,7 @@ function mp_handle_hit_claim!(conn::Therapy.WSConnection, data::AbstractVector{U
             shooter.hit_burst_count += Int32(1)
         end
 
-        dmg = min(pkt.dmg, 200.0f0)
+        dmg = min(pkt.dmg, _mp_max_weapon_dmg(pkt.weap))
         target.hp = max(0.0f0, target.hp - dmg)
         target.last_damage_ns = now_ns
 
