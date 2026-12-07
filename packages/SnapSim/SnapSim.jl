@@ -1,19 +1,65 @@
 # SnapSim.jl - Pure-Julia WasmGC FPS Simulation Engine (play.snapshot.show)
-# Literal 2009 IW4 / Xbox 360 physics, movement, stances, weapon stats, perks & vertical FFA bots.
+# Literal 2009 IW4 / Xbox 360 physics, movement, stances, full MW2 combat sandbox,
+# 3 iconic maps (Oil Yard, Concourse, Boneyard), 4 game modes (FFA, TDM, Domination, 1v1),
+# Floyd-Warshall tactical bots, remote multiplayer slots, and Final Killcam replay buffer.
 # World unit conversion: 1 IW4 unit = 1 inch = 0.0254 m.
 
 const IW4_U = 0.0254
 
-const SNAP_MAX_BRUSHES = Int32(192)
+const SNAP_MAX_BRUSHES = Int32(256)
 const SNAP_NUM_BOTS    = Int32(6)
 const SNAP_NUM_WPS     = Int32(30)
-const SNAP_WP_MAX_DEG  = Int32(4)
+const SNAP_WP_MAX_DEG  = Int32(6)
 const SNAP_MAX_TRACERS = Int32(20)
+const SNAP_NUM_WEAPS   = Int32(4)
+const SNAP_NUM_FLAGS   = Int32(3)
+const SNAP_KF_SLOTS    = Int32(4)
+const MAX_REMOTES      = Int32(7)
+const SNAP_MAX_REMOTES = Int32(7)
+const KC_LEN           = Int32(240)
+const SNAP_KC_LEN      = Int32(240)
+
+# Map IDs
+const MAP_OILYARD   = Int32(0)
+const MAP_CONCOURSE = Int32(1)
+const MAP_BONEYARD  = Int32(2)
+
+# Mode IDs
+const MODE_FFA = Int32(0)
+const MODE_TDM = Int32(1)
+const MODE_DOM = Int32(2)
+const MODE_1V1 = Int32(3)
+
+# Material IDs (penetrable when <= 0.45m thick: MAT_WOOD, MAT_STEEL, MAT_CORR, MAT_BLUE_CORR)
+const MAT_SAND      = Int32(1)
+const MAT_CONC      = Int32(2)
+const MAT_CORR      = Int32(3)
+const MAT_HAZARD    = Int32(4)
+const MAT_STEEL     = Int32(5)
+const MAT_WOOD      = Int32(6)
+const MAT_LADDER    = Int32(7)
+const MAT_BLUE_CORR = Int32(8)
+const MAT_PROP      = Int32(9)
 
 # Weapon IDs (exact 2009 IW4 datamined stats)
 const WEAP_CARBINE = Int32(0)  # M4-09 (M4A1 spec: 857 RPM, 30-20 dmg, 0.25s ADS, 95% mob)
 const WEAP_SNIPER  = Int32(1)  # INT-338 (Intervention spec: 65 RPM, 70-70 dmg 1.5x chest/head, 0.40s ADS, 100% mob)
 const WEAP_SMG     = Int32(2)  # UMP-45 (UMP45 spec: 666 RPM, 40-35 dmg, 0.20s ADS, 100% mob)
+const WEAP_DEAGLE  = Int32(3)  # Desert Eagle .50 AE (320 RPM semi-auto, 50-35 dmg, 0.14s ADS, 100% mob)
+
+# Killfeed special weapon IDs
+const WEAP_MELEE   = Int32(4)
+const WEAP_FRAG    = Int32(5)
+const WEAP_STRIKE  = Int32(6)
+const WEAP_HARRIER = Int32(7)
+const WEAP_FALL    = Int32(8)
+
+# Extended action bitmask flags for snap_tick! btn_extra
+const BTN_EXTRA_MELEE   = Int32(1)
+const BTN_EXTRA_FRAG    = Int32(2)
+const BTN_EXTRA_STUN    = Int32(4)
+const BTN_EXTRA_SWAP    = Int32(8)
+const BTN_EXTRA_HARRIER = Int32(16)
 
 # Exact IW4 player dimensions (units -> meters)
 const PLR_RADIUS       = 15.0 * IW4_U   # 30x30 unit footprint (0.381 m radius)
@@ -45,6 +91,7 @@ const IW4_FALL_MIN_H            = 3.25                   # bg_fallDamageMinHeigh
 const IW4_FALL_MAX_H            = 7.62                   # bg_fallDamageMaxHeight (300 u)
 const IW4_BREATH_MAX            = 3.5                    # hold breath max duration (s)
 const IW4_UAV_SWEEP_PERIOD      = 3.5                    # UAV radar sweep interval (s)
+const IW4_UAV_SONAR_RANGE       = 28.0                   # Radial expanding sonar ring max range (m)
 const ARENA_LIMIT               = 19.2
 
 # Stance enum: 0 = Standing, 1 = Crouching, 2 = Prone
@@ -53,7 +100,7 @@ const STANCE_CROUCH = Int32(1)
 const STANCE_PRONE  = Int32(2)
 
 # Perks (functional IW4 defaults)
-# perk1: 0 = Sleight of Hand Pro (0.5x ADS + 0.5x reload), 1 = Marathon (unlimited sprint + fall mitigation)
+# perk1: 0 = Sleight of Hand Pro (0.667x ADS + 0.5x reload), 1 = Marathon (unlimited sprint + fall mitigation)
 # perk2: 0 = Stopping Power (1.4x bullet dmg), 1 = Lightweight (1.07x move speed + fall mitigation)
 # perk3: 0 = Steady Aim (0.65x hip spread), 1 = Ninja (silent footsteps)
 
@@ -62,7 +109,7 @@ mutable struct SnapSimState
     rng::Int32
     sim_time::Float64
     mode::Int32          # 0 = menu/lobby showcase orbit, 1 = active combat, 2 = match victory
-    match_time::Float64  # 600.0s (10:00 MW2 FFA timer)
+    match_time::Float64  # 600.0s (10:00 MW2 match timer)
 
     # Player kinematics
     px::Float64
@@ -110,7 +157,7 @@ mutable struct SnapSimState
     muzzle_flash::Float64
     ads_just_time::Float64
 
-    # Ammo per weapon (length 3)
+    # Ammo per weapon (length 4: M4A1, Intervention, UMP45, Desert Eagle)
     ammo_mag::Vector{Int32}
     ammo_res::Vector{Int32}
 
@@ -238,6 +285,135 @@ mutable struct SnapSimState
     bot_prev_wp::Vector{Int32}
     bot_target::Vector{Int32}
     bot_stuck_t::Vector{Float64}
+
+    # Round 2: Multi-map, Multi-mode & Domination flags
+    map_id::Int32
+    mode_id::Int32
+    player_team::Int32
+    team_score_a::Int32
+    team_score_b::Int32
+    active_bot_count::Int32
+    flag_x::Vector{Float64}
+    flag_y::Vector{Float64}
+    flag_z::Vector{Float64}
+    flag_owner::Vector{Int32}
+    flag_prog::Vector{Float32}
+    dom_score_accum::Float64
+
+    # Round 2: Remote multiplayer player slots (MAX_REMOTES = 7)
+    rem_active::Vector{Int32}
+    rem_x::Vector{Float64}
+    rem_y::Vector{Float64}
+    rem_z::Vector{Float64}
+    rem_yaw::Vector{Float64}
+    rem_pitch::Vector{Float64}
+    rem_hp::Vector{Float64}
+    rem_team::Vector{Int32}
+    rem_weap::Vector{Int32}
+    rem_fire_t::Vector{Float64}
+    rem_hit_t::Vector{Float64}
+    rem_kills::Vector{Int32}
+    rem_deaths::Vector{Int32}
+    ev_hit_remote_idx::Int32
+    ev_hit_remote_dmg::Float64
+    ev_hit_remote_head::Int32
+
+    # Round 2: Secondary loadout, swap, melee, frag, stun, penetration, flinch
+    class_primary::Int32
+    class_secondary::Int32
+    weap_swap_timer::Float32
+    melee_timer::Float32
+    melee_lunge_t::Float32
+    ev_melee::Int32
+    prev_extra::Int32
+
+    frag_ammo::Int32
+    frag_active::Int32
+    frag_x::Float64
+    frag_y::Float64
+    frag_z::Float64
+    frag_vx::Float64
+    frag_vy::Float64
+    frag_vz::Float64
+    frag_fuse::Float64
+    ev_frag_boom::Int32
+    frag_boom_x::Float64
+    frag_boom_y::Float64
+    frag_boom_z::Float64
+
+    stun_ammo::Int32
+    stun_active::Int32
+    stun_x::Float64
+    stun_y::Float64
+    stun_z::Float64
+    stun_vx::Float64
+    stun_vy::Float64
+    stun_vz::Float64
+    stun_fuse::Float64
+    ev_stun_boom::Int32
+    stun_boom_x::Float64
+    stun_boom_y::Float64
+    stun_boom_z::Float64
+    player_stun_t::Float32
+
+    ev_wallbang::Int32
+    flinch_pitch::Float64
+    flinch_yaw::Float64
+
+    # Round 2: 7-Kill Harrier / Attack Chopper streak
+    streak_harrier_ready::Int32
+    harrier_timer::Float32
+    harrier_x::Float64
+    harrier_y::Float64
+    harrier_z::Float64
+    harrier_yaw::Float64
+    harrier_fire_t::Float32
+    harrier_angle::Float64
+    ev_harrier_shot::Int32
+    harrier_tx::Float64
+    harrier_ty::Float64
+    harrier_tz::Float64
+
+    # Round 2: Final Killcam circular replay buffer (KC_LEN = 240)
+    kc_head::Int32
+    kc_count::Int32
+    kc_active::Int32
+    kc_play_t::Float64
+    kc_play_idx::Int32
+    kc_killer::Int32
+    kc_victim::Int32
+    kc_weap::Int32
+    kc_px::Vector{Float64}
+    kc_py::Vector{Float64}
+    kc_pz::Vector{Float64}
+    kc_yaw::Vector{Float64}
+    kc_pitch::Vector{Float64}
+    kc_weap_buf::Vector{Int32}
+    kc_ads::Vector{Float64}
+    kc_fire::Vector{Int32}
+    kc_bx::Vector{Float64}
+    kc_by::Vector{Float64}
+    kc_bz::Vector{Float64}
+
+    # Round 2: 4-slot per-tick killfeed ring
+    ev_kf_count::Int32
+    ev_kf_killer::Vector{Int32}
+    ev_kf_victim::Vector{Int32}
+    ev_kf_weap::Vector{Int32}
+    ev_kf_head::Vector{Int32}
+
+    # Round 2: Smart Floyd-Warshall navgraph & tactical bot state
+    nav_next::Vector{Int32}
+    nav_dist::Vector{Float64}
+    wp_sheltered::Vector{Int32}
+    bot_weap::Vector{Int32}
+    bot_ammo::Vector{Int32}
+    bot_reload_t::Vector{Float64}
+    bot_stun_t::Vector{Float64}
+    bot_alert_t::Vector{Float64}
+    bot_alert_x::Vector{Float64}
+    bot_alert_z::Vector{Float64}
+    bot_goal_wp::Vector{Int32}
 end
 
 function create_empty_snap_state()::SnapSimState
@@ -261,15 +437,39 @@ function create_empty_snap_state()::SnapSimState
         0.0, Float64[], Float64[], Float64[], Float64[], Float64[],
         0.0, 0.0, Int32(0), 0.0, Int32(0), Int32(0),
         Int32(0), Int32(-1), Int32(-1), Int32[], Int32[], Int32[], Int32[], Int32[], Int32[], Float64[],
+        # Round 2: Multi-map, Multi-mode & Domination flags
+        MAP_OILYARD, MODE_FFA, Int32(1), Int32(0), Int32(0), SNAP_NUM_BOTS,
+        Float64[], Float64[], Float64[], Int32[], Float32[], 0.0,
+        # Round 2: Remote multiplayer slots
+        Int32[], Float64[], Float64[], Float64[], Float64[], Float64[], Float64[],
+        Int32[], Int32[], Float64[], Float64[], Int32[], Int32[],
+        Int32(-1), 0.0, Int32(0),
+        # Round 2: Secondary, swap, melee, frag, stun, wallbang, flinch
+        WEAP_CARBINE, WEAP_DEAGLE, 0.0f0, 0.0f0, 0.0f0, Int32(0), Int32(0),
+        Int32(1), Int32(0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), 0.0, 0.0, 0.0,
+        Int32(2), Int32(0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), 0.0, 0.0, 0.0, 0.0f0,
+        Int32(0), 0.0, 0.0,
+        # Round 2: Harrier streak
+        Int32(0), 0.0f0, 0.0, 16.5, 0.0, 0.0, 0.0f0, 0.0, Int32(0), 0.0, 0.0, 0.0,
+        # Round 2: Killcam buffer
+        Int32(1), Int32(0), Int32(0), 0.0, Int32(1), Int32(-1), Int32(-1), Int32(0),
+        Float64[], Float64[], Float64[], Float64[], Float64[], Int32[], Float64[], Int32[],
+        Float64[], Float64[], Float64[],
+        # Round 2: 4-slot killfeed ring
+        Int32(0), Int32[], Int32[], Int32[], Int32[],
+        # Round 2: Floyd-Warshall & tactical bots
+        Int32[], Float64[], Int32[], Int32[], Int32[], Float64[], Float64[], Float64[], Float64[], Float64[], Int32[],
     )
 end
 
-# Exact IW4 weapon specifications (Marvel4 / Den Kirson datamined MW2 tables)
+# Exact IW4 weapon specifications (Marvel4 / Den Kirson datamined MW2 tables + Desert Eagle .50 AE)
 @inline function weap_mag_cap(w::Int32)::Int32
     if w == WEAP_SNIPER
         return Int32(5)   # Intervention: 5-round .408 CheyTac box mag
     elseif w == WEAP_SMG
         return Int32(32)  # UMP45: 32-round mag
+    elseif w == WEAP_DEAGLE
+        return Int32(7)   # Desert Eagle .50 AE: 7-round mag
     end
     return Int32(30)      # M4A1: 30-round STANAG mag
 end
@@ -279,51 +479,57 @@ end
         return Int32(25)
     elseif w == WEAP_SMG
         return Int32(96)
+    elseif w == WEAP_DEAGLE
+        return Int32(35)
     end
     return Int32(120)
 end
 
 @inline function weap_fire_interval(w::Int32)::Float64
     if w == WEAP_SNIPER
-        return 0.92   # Intervention: ~65 RPM bolt cycle
+        return 0.92       # Intervention: ~65 RPM bolt cycle
     elseif w == WEAP_SMG
-        return 0.090  # UMP45: 666 RPM
+        return 0.090      # UMP45: 666 RPM
+    elseif w == WEAP_DEAGLE
+        return 0.1875     # Desert Eagle: 320 RPM semi-auto
     end
-    return 0.070      # M4A1: 857 RPM
+    return 0.070          # M4A1: 857 RPM
 end
 
 @inline function weap_ads_time(w::Int32, perk1::Int32)::Float64
-    base = w == WEAP_SNIPER ? 0.40 : (w == WEAP_SMG ? 0.20 : 0.25)
-    # Exact Marvel4 Sleight of Hand Pro: +50% ADS speed (time / 1.5: 250->167ms, 400->267ms, 200->133ms)
+    base = w == WEAP_SNIPER ? 0.40 : (w == WEAP_SMG ? 0.20 : (w == WEAP_DEAGLE ? 0.14 : 0.25))
+    # Exact Marvel4 Sleight of Hand Pro: +50% ADS speed (time / 1.5)
     return perk1 == Int32(0) ? (base / 1.5) : base
 end
 
 @inline function weap_reload_time(w::Int32, perk1::Int32)::Float64
-    base = w == WEAP_SNIPER ? 3.00 : (w == WEAP_SMG ? 2.50 : 2.03)
+    base = w == WEAP_SNIPER ? 3.00 : (w == WEAP_SMG ? 2.50 : (w == WEAP_DEAGLE ? 1.55 : 2.03))
     return perk1 == Int32(0) ? (base * 0.5) : base
 end
 
 @inline function weap_mobility(w::Int32)::Float64
-    # Exact Marvel4 mobility scales: M4A1 95%, Intervention 100%, UMP45 100%
+    # Exact Marvel4 mobility scales: M4A1 95%, Intervention 100%, UMP45 100%, Deagle 100%
     return w == WEAP_CARBINE ? 0.95 : 1.00
 end
 
 @inline function weap_ads_move_scale(w::Int32)::Float64
-    # Exact Marvel4 ADS strafe scales: M4A1 38%, Intervention 40%, UMP45 80%
+    # Exact Marvel4 ADS strafe scales: M4A1 38%, Intervention 40%, UMP45 80%, Deagle 80%
     if w == WEAP_SNIPER
         return 0.40
-    elseif w == WEAP_SMG
+    elseif w == WEAP_SMG || w == WEAP_DEAGLE
         return 0.80
     end
     return 0.38
 end
 
 @inline function weap_centerspeed(w::Int32)::Float64
-    # Exact Marvel4 centerspeed: M4A1 1500, Intervention 500, UMP45 1600
+    # Exact Marvel4 centerspeed: M4A1 1500, Intervention 500, UMP45 1600, Deagle 1400
     if w == WEAP_SNIPER
         return 5.0
     elseif w == WEAP_SMG
         return 16.0
+    elseif w == WEAP_DEAGLE
+        return 14.0
     end
     return 15.0
 end
@@ -353,6 +559,17 @@ end
             base = 40.0 - 5.0 * t
         end
         if hit_zone == Int32(3); base *= 1.4; end
+    elseif w == WEAP_DEAGLE
+        # Desert Eagle .50 AE: 50 up to 500u, drops linearly to 35 at 1000u; 1.4x head
+        if dist_u <= 500.0
+            base = 50.0
+        elseif dist_u >= 1000.0
+            base = 35.0
+        else
+            t = (dist_u - 500.0) / 500.0
+            base = 50.0 - 15.0 * t
+        end
+        if hit_zone == Int32(3); base *= 1.4; end
     else
         # M4A1: 30 up to 1500u, drops linearly to 20 at 2000u; 1.4x head
         if dist_u <= 1500.0
@@ -377,7 +594,29 @@ end
 end
 
 @inline function weap_is_auto(w::Int32)::Bool
-    return w != WEAP_SNIPER
+    return w == WEAP_CARBINE || w == WEAP_SMG
+end
+
+@inline function mode_default_score_limit(mode_id::Int32)::Int32
+    if mode_id == MODE_TDM
+        return Int32(50)
+    elseif mode_id == MODE_DOM
+        return Int32(100)
+    elseif mode_id == MODE_1V1
+        return Int32(15)
+    end
+    return Int32(30)
+end
+
+@inline function _is_hostile_teams(mode_id::Int32, team_a::Int32, team_b::Int32)::Bool
+    if mode_id == MODE_FFA || mode_id == MODE_1V1
+        return true
+    end
+    return team_a != team_b
+end
+
+@inline function _is_penetrable_mat(mat::Int32)::Bool
+    return mat == MAT_WOOD || mat == MAT_STEEL || mat == MAT_CORR || mat == MAT_BLUE_CORR
 end
 
 function _add_brush!(st::SnapSimState, cx::Float64, cy::Float64, cz::Float64, hx::Float64, hy::Float64, hz::Float64, mat::Int32)::Nothing
@@ -394,175 +633,410 @@ function _add_brush!(st::SnapSimState, cx::Float64, cy::Float64, cz::Float64, hx
     return nothing
 end
 
-# Build clean-room 12-zone Desert Oil-Yard (~40x40m / ~1500x1500u, exact 2009 Rust scale, verticality & sightlines)
-# Material IDs: 1=Sand, 2=Concrete, 3=Rust Steel/Red Container, 4=Hazard, 5=Refinery Steel/Grating,
-#               6=Olive Crate, 7=Climbable Steel Ladder (non-blocking climb volume), 8=Blue Container,
-#               9=Invisible Solid Prop Collider (visualized by oilyard_props.snapmesh)
+@inline function _add_aabb!(
+    st::SnapSimState,
+    x0::Float64, x1::Float64,
+    y0::Float64, y1::Float64,
+    z0::Float64, z1::Float64,
+    mat::Int32,
+)::Nothing
+    return _add_brush!(
+        st,
+        0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1),
+        0.5 * (x1 - x0), 0.5 * (y1 - y0), 0.5 * (z1 - z0),
+        mat,
+    )
+end
+
+function _set_flag!(st::SnapSimState, idx::Int32, x::Float64, y::Float64, z::Float64)::Nothing
+    @inbounds begin
+        st.flag_x[idx] = x
+        st.flag_y[idx] = y
+        st.flag_z[idx] = z
+        st.flag_owner[idx] = Int32(0)
+        st.flag_prog[idx] = 0.0f0
+    end
+    return nothing
+end
+
+# =============================================================================
+# MAP 0: DESERT OIL-YARD (12-ZONE RUST SCALE + FULL BLENDER PROP PARITY)
+# =============================================================================
 function _build_yard09_map!(st::SnapSimState)::Nothing
     st.brush_count = Int32(0)
 
     # 0. Desert Sand Floor & Perimeter Concrete Compound Walls (+/-20m -> ~38.4m longshot sightlines!)
-    _add_brush!(st, 0.0, -0.35, 0.0, 22.0, 0.35, 22.0, Int32(1))
-    _add_brush!(st,  0.0, 2.5, -20.2, 20.8, 2.5, 0.5, Int32(2)) # North wall
-    _add_brush!(st,  0.0, 2.5,  20.2, 20.8, 2.5, 0.5, Int32(2)) # South wall
-    _add_brush!(st, -20.2, 2.5,  0.0, 0.5, 2.5, 20.8, Int32(2)) # West wall
-    _add_brush!(st,  20.2, 2.5,  0.0, 0.5, 2.5, 20.8, Int32(2)) # East wall
-    _add_brush!(st,  0.0, 5.15, -20.2, 20.8, 0.16, 0.55, Int32(4))
-    _add_brush!(st,  0.0, 5.15,  20.2, 20.8, 0.16, 0.55, Int32(4))
-    _add_brush!(st, -20.2, 5.15,  0.0, 0.55, 0.16, 20.8, Int32(4))
-    _add_brush!(st,  20.2, 5.15,  0.0, 0.55, 0.16, 20.8, Int32(4))
+    _add_brush!(st, 0.0, -0.35, 0.0, 22.0, 0.35, 22.0, MAT_SAND)
+    _add_brush!(st,  0.0, 2.5, -20.2, 20.8, 2.5, 0.5, MAT_CONC) # North wall
+    _add_brush!(st,  0.0, 2.5,  20.2, 20.8, 2.5, 0.5, MAT_CONC) # South wall
+    _add_brush!(st, -20.2, 2.5,  0.0, 0.5, 2.5, 20.8, MAT_CONC) # West wall
+    _add_brush!(st,  20.2, 2.5,  0.0, 0.5, 2.5, 20.8, MAT_CONC) # East wall
+    _add_brush!(st,  0.0, 5.15, -20.2, 20.8, 0.16, 0.55, MAT_HAZARD)
+    _add_brush!(st,  0.0, 5.15,  20.2, 20.8, 0.16, 0.55, MAT_HAZARD)
+    _add_brush!(st, -20.2, 5.15,  0.0, 0.55, 0.16, 20.8, MAT_HAZARD)
+    _add_brush!(st,  20.2, 5.15,  0.0, 0.55, 0.16, 20.8, MAT_HAZARD)
 
     # =========================================================================
     # ZONE 1: CENTRAL 3-TIER REFINERY TOWER (x in [-3.2, 3.2], z in [-3.2, 3.2])
     # =========================================================================
-    # 4 heavy vertical steel I-beam corner legs (rising 5.6m to top deck)
-    _add_brush!(st, -3.0, 2.85, -3.0, 0.32, 2.85, 0.32, Int32(5))
-    _add_brush!(st,  3.0, 2.85, -3.0, 0.32, 2.85, 0.32, Int32(5))
-    _add_brush!(st, -3.0, 2.85,  3.0, 0.32, 2.85, 0.32, Int32(5))
-    _add_brush!(st,  3.0, 2.85,  3.0, 0.32, 2.85, 0.32, Int32(5))
+    _add_brush!(st, -3.0, 2.85, -3.0, 0.32, 2.85, 0.32, MAT_STEEL)
+    _add_brush!(st,  3.0, 2.85, -3.0, 0.32, 2.85, 0.32, MAT_STEEL)
+    _add_brush!(st, -3.0, 2.85,  3.0, 0.32, 2.85, 0.32, MAT_STEEL)
+    _add_brush!(st,  3.0, 2.85,  3.0, 0.32, 2.85, 0.32, MAT_STEEL)
     # Under-tower concrete foundation & dark low-clearance crouch/prone crawlspace (ceiling bottom at y=1.32m!)
-    _add_brush!(st, -1.8, 0.66,  0.0, 0.72, 0.66, 2.2, Int32(2)) # West crawlspace side block
-    _add_brush!(st,  1.8, 0.66,  0.0, 0.72, 0.66, 2.2, Int32(2)) # East crawlspace side block
-    _add_brush!(st,  0.0, 1.56,  0.0, 2.45, 0.24, 2.2, Int32(5)) # Crawlspace ceiling slab (1.32m headroom -> crouch/prone!)
+    _add_brush!(st, -1.8, 0.66,  0.0, 0.72, 0.66, 2.2, MAT_CONC)
+    _add_brush!(st,  1.8, 0.66,  0.0, 0.72, 0.66, 2.2, MAT_CONC)
+    _add_brush!(st,  0.0, 1.56,  0.0, 2.45, 0.24, 2.2, MAT_STEEL)
     # Mid wrap-around grated platform (y = 2.55m top)
-    _add_brush!(st,  0.0, 2.43,  0.0, 3.35, 0.12, 3.35, Int32(5))
-    # Mid-deck chest-high 48u (1.22m) guardrails (leaving N pipe bridge, W pipe ramp, S ladder & E side ladder open!)
-    _add_brush!(st, -2.1, 3.08, -3.25, 0.95, 0.52, 0.14, Int32(5))
-    _add_brush!(st,  2.1, 3.08, -3.25, 0.95, 0.52, 0.14, Int32(5))
-    _add_brush!(st, -2.1, 3.08,  3.25, 0.95, 0.52, 0.14, Int32(5))
-    _add_brush!(st,  2.1, 3.08,  3.25, 0.95, 0.52, 0.14, Int32(5))
-    _add_brush!(st,  3.25, 3.08, -1.4, 0.14, 0.52, 1.55, Int32(5))
-    # Exposed Top Sniper Nest Deck (y = 5.35m top) + corner cover plates (open on South for main ladder!)
-    _add_brush!(st,  0.0, 5.23,  0.0, 3.15, 0.12, 3.15, Int32(4))
-    _add_brush!(st, -1.7, 5.85, -3.05, 1.15, 0.50, 0.12, Int32(5))
-    _add_brush!(st,  1.7, 5.85, -3.05, 1.15, 0.50, 0.12, Int32(5))
-    _add_brush!(st, -3.05, 5.85,  0.0, 0.12, 0.50, 1.85, Int32(5))
-    _add_brush!(st,  3.05, 5.85,  0.0, 0.12, 0.50, 1.85, Int32(5))
-    # Both central refinery smokestacks (1:1 parity with oilyard_props.snapmesh!)
-    _add_brush!(st, -1.05, 9.80, -1.05, 0.60, 9.80, 0.60, Int32(9)) # Main rusted smokestack (y=0..19.6m)
-    _add_brush!(st,  1.25, 7.35, -1.25, 0.32, 4.85, 0.32, Int32(9)) # Secondary steel exhaust stack (y=2.5..12.2m)
-    # West Stepped Exhaust Pipe Ramp (mat=9 invisible collider -> smooth flanged pipe rendered by oilyard_props.snapmesh!)
-    _add_brush!(st, -8.3, 0.21, 0.0, 0.65, 0.21, 0.85, Int32(9))
-    _add_brush!(st, -7.3, 0.42, 0.0, 0.65, 0.42, 0.85, Int32(9))
-    _add_brush!(st, -6.3, 0.63, 0.0, 0.65, 0.63, 0.85, Int32(9))
-    _add_brush!(st, -5.3, 0.84, 0.0, 0.65, 0.84, 0.85, Int32(9))
-    _add_brush!(st, -4.3, 1.05, 0.0, 0.65, 1.05, 0.85, Int32(9))
-    _add_brush!(st, -3.6, 1.24, 0.0, 0.48, 1.24, 0.85, Int32(9))
-    # Climbable Steel Ladders (mat = 7 -> non-solid climb triggers, cleanly flush outside deck edges!)
-    _add_brush!(st,  0.0, 2.75,  3.56, 0.44, 2.75, 0.22, Int32(7)) # Main central tower ladder (ground -> top nest 5.5m!)
-    _add_brush!(st,  3.56, 1.35, 1.60, 0.22, 1.35, 0.44, Int32(7)) # East Maintenance side ladder (ground -> mid deck 2.55m!)
+    _add_brush!(st,  0.0, 2.43,  0.0, 3.35, 0.12, 3.35, MAT_STEEL)
+    # Mid-deck chest-high 48u (1.22m) guardrails
+    _add_brush!(st, -2.1, 3.08, -3.25, 0.95, 0.52, 0.14, MAT_STEEL)
+    _add_brush!(st,  2.1, 3.08, -3.25, 0.95, 0.52, 0.14, MAT_STEEL)
+    _add_brush!(st, -2.1, 3.08,  3.25, 0.95, 0.52, 0.14, MAT_STEEL)
+    _add_brush!(st,  2.1, 3.08,  3.25, 0.95, 0.52, 0.14, MAT_STEEL)
+    _add_brush!(st,  3.25, 3.08, -1.4, 0.14, 0.52, 1.55, MAT_STEEL)
+    # Exposed Top Sniper Nest Deck (y = 5.35m top) + corner cover plates
+    _add_brush!(st,  0.0, 5.23,  0.0, 3.15, 0.12, 3.15, MAT_HAZARD)
+    _add_brush!(st, -1.7, 5.85, -3.05, 1.15, 0.50, 0.12, MAT_STEEL)
+    _add_brush!(st,  1.7, 5.85, -3.05, 1.15, 0.50, 0.12, MAT_STEEL)
+    _add_brush!(st, -3.05, 5.85,  0.0, 0.12, 0.50, 1.85, MAT_STEEL)
+    _add_brush!(st,  3.05, 5.85,  0.0, 0.12, 0.50, 1.85, MAT_STEEL)
+    # Both central refinery smokestacks
+    _add_brush!(st, -1.05, 9.80, -1.05, 0.60, 9.80, 0.60, MAT_PROP)
+    _add_brush!(st,  1.25, 7.35, -1.25, 0.32, 4.85, 0.32, MAT_PROP)
+    # West Stepped Exhaust Pipe Ramp + 3 concrete support piers beneath pipe
+    _add_brush!(st, -8.3, 0.21, 0.0, 0.65, 0.21, 0.85, MAT_PROP)
+    _add_brush!(st, -7.3, 0.42, 0.0, 0.65, 0.42, 0.85, MAT_PROP)
+    _add_brush!(st, -6.3, 0.63, 0.0, 0.65, 0.63, 0.85, MAT_PROP)
+    _add_brush!(st, -5.3, 0.84, 0.0, 0.65, 0.84, 0.85, MAT_PROP)
+    _add_brush!(st, -4.3, 1.05, 0.0, 0.65, 1.05, 0.85, MAT_PROP)
+    _add_brush!(st, -3.6, 1.24, 0.0, 0.48, 1.24, 0.85, MAT_PROP)
+    _add_brush!(st, -7.6, 0.19, 0.0, 0.34, 0.19, 0.72, MAT_CONC)
+    _add_brush!(st, -5.8, 0.46, 0.0, 0.34, 0.46, 0.72, MAT_CONC)
+    _add_brush!(st, -4.0, 0.75, 0.0, 0.34, 0.75, 0.72, MAT_CONC)
+    # Climbable Steel Ladders (mat = 7 -> non-solid climb triggers)
+    _add_brush!(st,  0.0, 2.75,  3.56, 0.44, 2.75, 0.22, MAT_LADDER)
+    _add_brush!(st,  3.56, 1.35, 1.60, 0.22, 1.35, 0.44, MAT_LADDER)
 
     # =========================================================================
-    # ZONE 2 & 3: NORTH ELEVATED PIPELINE + NW OIL DERRICK
+    # ZONE 2 & 3: NORTH ELEVATED PIPELINE + A-FRAME PIERS + NW OIL DERRICK
     # =========================================================================
-    # Walkable Elevated Northern Pipeline Deck (z = -12.8, top y = 2.55m) + connector bridge into Tower mid-deck
-    _add_brush!(st, -0.5, 2.38, -12.8, 13.8, 0.17, 0.65, Int32(3))
-    _add_brush!(st,  0.0, 2.38,  -8.0, 0.62, 0.17, 4.9,  Int32(3))
-    # NW Oil Derrick elevated corner deck (y = 2.45m) + sheltered tunnel underneath + sloped corner ascent pipe!
-    _add_brush!(st, -14.8, 2.30, -14.8, 3.0, 0.15, 2.6, Int32(5))
-    _add_brush!(st, -17.5, 1.15, -14.8, 0.35, 1.15, 2.5, Int32(5)) # Derrick west support wall (creates ground tunnel!)
-    _add_brush!(st, -14.8, 1.15, -17.1, 2.9, 1.15, 0.35, Int32(2))
-    # Sloped NW corner pipe steps (mat=9 invisible collider -> smooth flanged pipe rendered by oilyard_props.snapmesh!)
-    _add_brush!(st, -15.0, 0.21,  -8.0, 0.72, 0.21, 0.65, Int32(9))
-    _add_brush!(st, -15.0, 0.42,  -9.0, 0.72, 0.42, 0.65, Int32(9))
-    _add_brush!(st, -15.0, 0.63, -10.0, 0.72, 0.63, 0.65, Int32(9))
-    _add_brush!(st, -15.0, 0.84, -11.0, 0.72, 0.84, 0.65, Int32(9))
-    _add_brush!(st, -15.0, 1.05, -12.0, 0.72, 1.05, 0.65, Int32(9))
+    _add_brush!(st, -0.5, 2.38, -12.8, 13.8, 0.17, 0.65, MAT_CORR)
+    _add_brush!(st,  0.0, 2.38,  -8.0, 0.62, 0.17, 4.9,  MAT_CORR)
+    # 5 North Pipeline steel A-frame support piers (exact build_world_and_bots.py parity!)
+    _add_brush!(st, -10.0, 1.11, -12.8, 0.26, 1.11, 0.60, MAT_STEEL)
+    _add_brush!(st,  -4.0, 1.11, -12.8, 0.26, 1.11, 0.60, MAT_STEEL)
+    _add_brush!(st,   2.0, 1.11, -12.8, 0.26, 1.11, 0.60, MAT_STEEL)
+    _add_brush!(st,   8.0, 1.11, -12.8, 0.26, 1.11, 0.60, MAT_STEEL)
+    _add_brush!(st,  12.6, 1.11, -12.8, 0.26, 1.11, 0.60, MAT_STEEL)
+    # NW Oil Derrick elevated corner deck (y = 2.45m) + sheltered tunnel + 4 Derrick steel legs
+    _add_brush!(st, -14.8, 2.30, -14.8, 3.0, 0.15, 2.6, MAT_STEEL)
+    _add_brush!(st, -17.5, 1.15, -14.8, 0.35, 1.15, 2.5, MAT_STEEL)
+    _add_brush!(st, -14.8, 1.15, -17.1, 2.9, 1.15, 0.35, MAT_CONC)
+    # 4 Derrick steel corner legs (exact build_world_and_bots.py corners on elevated deck)
+    _add_brush!(st, -16.8, 4.95, -16.6, 0.14, 2.50, 0.14, MAT_STEEL)
+    _add_brush!(st, -13.2, 4.95, -16.6, 0.14, 2.50, 0.14, MAT_STEEL)
+    _add_brush!(st, -16.8, 4.95, -13.4, 0.14, 2.50, 0.14, MAT_STEEL)
+    _add_brush!(st, -13.2, 4.95, -13.4, 0.14, 2.50, 0.14, MAT_STEEL)
+    # Sloped NW corner pipe steps + 2 concrete NW pipe support piers
+    _add_brush!(st, -15.0, 0.21,  -8.0, 0.72, 0.21, 0.65, MAT_PROP)
+    _add_brush!(st, -15.0, 0.42,  -9.0, 0.72, 0.42, 0.65, MAT_PROP)
+    _add_brush!(st, -15.0, 0.63, -10.0, 0.72, 0.63, 0.65, MAT_PROP)
+    _add_brush!(st, -15.0, 0.84, -11.0, 0.72, 0.84, 0.65, MAT_PROP)
+    _add_brush!(st, -15.0, 1.05, -12.0, 0.72, 1.05, 0.65, MAT_PROP)
+    _add_brush!(st, -15.0, 0.24,  -8.6, 0.68, 0.24, 0.34, MAT_CONC)
+    _add_brush!(st, -15.0, 0.525,-10.6, 0.68, 0.525,0.34, MAT_CONC)
 
     # =========================================================================
     # ZONE 4 & 5: WEST BLUE CONTAINERS (ONE HOLLOW WALK-THROUGH!) + SW LOADING DOCK
     # =========================================================================
-    # North solid Blue Shipping Container (climbable top via side crate!)
-    _add_brush!(st, -14.2, 1.32, -3.6, 1.45, 1.32, 3.1, Int32(8))
-    # North Blue Container Climb Crate (exact 1:1 parity with oilyard_props.snapmesh!)
-    _add_brush!(st, -12.05, 0.66, -3.60, 0.70, 0.66, 1.15, Int32(6))
-    # South HOLLOW Walk-Through Blue Shipping Container (x=-14.2, z in [1.2, 7.6]: left wall + right wall + roof!)
-    _add_brush!(st, -15.55, 1.32, 4.4, 0.16, 1.32, 3.2, Int32(8)) # West wall
-    _add_brush!(st, -12.85, 1.32, 4.4, 0.16, 1.32, 3.2, Int32(8)) # East wall
-    _add_brush!(st, -14.20, 2.52, 4.4, 1.50, 0.14, 3.2, Int32(8)) # Roof (2.38m interior walk-through clearance!)
+    _add_brush!(st, -14.2, 1.32, -3.6, 1.45, 1.32, 3.1, MAT_BLUE_CORR)
+    _add_brush!(st, -12.05, 0.66, -3.60, 0.70, 0.66, 1.15, MAT_WOOD)
+    # South HOLLOW Walk-Through Blue Shipping Container (0.32m penetrable walls!)
+    _add_brush!(st, -15.55, 1.32, 4.4, 0.16, 1.32, 3.2, MAT_BLUE_CORR)
+    _add_brush!(st, -12.85, 1.32, 4.4, 0.16, 1.32, 3.2, MAT_BLUE_CORR)
+    _add_brush!(st, -14.20, 2.52, 4.4, 1.50, 0.14, 3.2, MAT_BLUE_CORR)
     # SW Loading Dock protected spawn container + barrier crates
-    _add_brush!(st, -13.6, 1.32, 14.8, 3.6, 1.32, 1.35, Int32(6))
-    _add_brush!(st, -16.8, 0.61, 10.6, 1.2, 0.61, 0.85, Int32(2))
-    _add_brush!(st, -10.5, 0.61,  1.2, 0.65, 0.61, 1.85, Int32(2))
+    _add_brush!(st, -13.6, 1.32, 14.8, 3.6, 1.32, 1.35, MAT_WOOD)
+    _add_brush!(st, -16.8, 0.61, 10.6, 1.2, 0.61, 0.85, MAT_CONC)
+    _add_brush!(st, -10.5, 0.61,  1.2, 0.65, 0.61, 1.85, MAT_CONC)
 
     # =========================================================================
-    # ZONE 6, 7 & 8: SOUTH GENERATORS, HOLLOW CONTROL ROOM & MAINTENANCE
+    # ZONE 6, 7 & 8: SOUTH GENERATORS + EXHAUST STACKS, HOLLOW CONTROL ROOM & MAINTENANCE
     # =========================================================================
-    # Generators (climbable machinery housing south-west of tower)
-    _add_brush!(st, -5.4, 0.92, 10.2, 2.1, 0.92, 1.35, Int32(5))
-    _add_brush!(st, -5.4, 0.44,  8.3, 1.2, 0.44, 0.65, Int32(6)) # Step crate onto Generators
-    # Hollow Control Room (exact 1:1 Blender parity: open N doorway, E doorway, W firing window + roof)
-    _add_brush!(st,  0.20,  1.22, 12.93, 2.10,  1.22,  0.12, Int32(2)) # South wall
-    _add_brush!(st, -1.375, 1.22,  9.87, 0.525, 1.22,  0.12, Int32(2)) # North wall west pier
-    _add_brush!(st,  1.375, 1.22,  9.87, 0.925, 1.22,  0.12, Int32(2)) # North wall east pier
-    _add_brush!(st, -0.20,  2.30,  9.87, 0.65,  0.14,  0.12, Int32(2)) # North door lintel
-    _add_brush!(st,  2.18,  1.22, 10.37, 0.12,  1.22,  0.38, Int32(2)) # East wall north pier
-    _add_brush!(st,  2.18,  1.22, 12.43, 0.12,  1.22,  0.38, Int32(2)) # East wall south pier
-    _add_brush!(st,  2.18,  2.30, 11.40, 0.12,  0.14,  0.65, Int32(2)) # East door lintel
-    _add_brush!(st, -1.78,  1.22, 10.32, 0.12,  1.22,  0.33, Int32(2)) # West wall north pier
-    _add_brush!(st, -1.78,  1.22, 12.48, 0.12,  1.22,  0.33, Int32(2)) # West wall south pier
-    _add_brush!(st, -1.78,  0.525,11.40, 0.12,  0.525, 0.75, Int32(2)) # West window sill
-    _add_brush!(st, -1.78,  2.20, 11.40, 0.12,  0.24,  0.75, Int32(2)) # West window lintel
-    _add_brush!(st,  0.20,  2.51, 11.40, 2.22,  0.11,  1.77, Int32(5)) # Roof slab
-    # Maintenance crates & headglitch cover south-east of tower (right beside East side ladder!)
-    _add_brush!(st,  5.6, 0.61,  9.8, 1.5, 0.61, 0.95, Int32(6))
-    _add_brush!(st,  6.2, 0.61,  5.2, 0.95, 0.61, 1.1, Int32(3))
+    _add_brush!(st, -5.4, 0.92, 10.2, 2.1, 0.92, 1.35, MAT_STEEL)
+    _add_brush!(st, -5.4, 0.44,  8.3, 1.2, 0.44, 0.65, MAT_WOOD)
+    # Generator twin vertical exhaust stacks (exact build_world_and_bots.py parity)
+    _add_brush!(st, -6.8, 2.265, 10.6, 0.11, 0.485, 0.11, MAT_STEEL)
+    _add_brush!(st, -6.4, 2.165, 10.6, 0.10, 0.385, 0.10, MAT_STEEL)
+    # Hollow Control Room (exact 1:1 Blender parity + interior control console desk!)
+    _add_brush!(st,  0.20,  1.22, 12.93, 2.10,  1.22,  0.12, MAT_CONC) # South wall
+    _add_brush!(st, -1.375, 1.22,  9.87, 0.525, 1.22,  0.12, MAT_CONC) # North wall west pier
+    _add_brush!(st,  1.375, 1.22,  9.87, 0.925, 1.22,  0.12, MAT_CONC) # North wall east pier
+    _add_brush!(st, -0.20,  2.30,  9.87, 0.65,  0.14,  0.12, MAT_CONC) # North door lintel
+    _add_brush!(st,  2.18,  1.22, 10.37, 0.12,  1.22,  0.38, MAT_CONC) # East wall north pier
+    _add_brush!(st,  2.18,  1.22, 12.43, 0.12,  1.22,  0.38, MAT_CONC) # East wall south pier
+    _add_brush!(st,  2.18,  2.30, 11.40, 0.12,  0.14,  0.65, MAT_CONC) # East door lintel
+    _add_brush!(st, -1.78,  1.22, 10.32, 0.12,  1.22,  0.33, MAT_CONC) # West wall north pier
+    _add_brush!(st, -1.78,  1.22, 12.48, 0.12,  1.22,  0.33, MAT_CONC) # West wall south pier
+    _add_brush!(st, -1.78,  0.525,11.40, 0.12,  0.525, 0.75, MAT_CONC) # West window sill
+    _add_brush!(st, -1.78,  2.20, 11.40, 0.12,  0.24,  0.75, MAT_CONC) # West window lintel
+    _add_brush!(st,  0.20,  2.51, 11.40, 2.22,  0.11,  1.77, MAT_STEEL) # Roof slab
+    # Control Room interior refinery console desk tucked against South wall
+    _add_brush!(st,  0.15,  0.48, 12.52, 0.95,  0.48,  0.28, MAT_STEEL)
+    # Maintenance crates & headglitch cover south-east of tower
+    _add_brush!(st,  5.6, 0.61,  9.8, 1.5, 0.61, 0.95, MAT_WOOD)
+    _add_brush!(st,  6.2, 0.61,  5.2, 0.95, 0.61, 1.1, MAT_CORR)
 
     # =========================================================================
-    # ZONE 9: SE FUEL DEPOT (CYLINDRICAL OIL SILOS + TANKER TRUCK COLLISION)
+    # ZONE 9: SE FUEL DEPOT (CYLINDRICAL OIL SILOS + 2-BOX FUEL TANKER HULL)
     # =========================================================================
-    # Twin cylindrical silo collision cores (mat=9: solid collider, hidden once oilyard_props.snapmesh loads!)
-    _add_brush!(st, 14.6, 2.20, 14.5, 1.45, 2.20, 1.45, Int32(9))
-    _add_brush!(st, 14.6, 1.80, 10.6, 1.45, 1.80, 1.45, Int32(9))
-    # Desert Fuel Tanker Truck collision hull (mat=9: solid collider, visual rendered by oilyard_props.snapmesh!)
-    _add_brush!(st, 10.2, 1.18, 14.0, 2.55, 1.18, 0.98, Int32(9))
+    _add_brush!(st, 14.6, 2.20, 14.5, 1.45, 2.20, 1.45, MAT_PROP)
+    _add_brush!(st, 14.6, 1.80, 10.6, 1.45, 1.80, 1.45, MAT_PROP)
+    # Realistic 2-box Fuel Tanker Truck hull: lower engine hood (y=0..1.27) + taller cab/tank (y=0..2.36)!
+    _add_brush!(st,  7.95, 0.635, 14.0, 0.65, 0.635, 0.94, MAT_PROP) # Lower front engine hood (shoot cleanly over!)
+    _add_brush!(st, 10.65, 1.18,  14.0, 2.05, 1.18,  0.96, MAT_PROP) # Taller cab & cylindrical fuel tank
 
     # =========================================================================
     # ZONE 10, 11 & 12: EAST RED CONTAINERS, HOLLOW COMMS SHACK & NE FRONT GATE
     # =========================================================================
-    # Red Shipping Container (East lane, climbable via olive crate step!)
-    _add_brush!(st, 14.6, 1.32,  1.8, 1.45, 1.32, 3.6, Int32(3))
-    _add_brush!(st, 12.6, 0.61,  1.8, 0.65, 0.61, 1.25, Int32(6)) # Peek/climb crate into Maintenance
-    # Hollow Comms Shack (exact 1:1 Blender parity: open W doorway, N doorway, S firing window + roof)
-    _add_brush!(st, 15.08,  1.47, -7.80, 0.12,  1.47,  1.65, Int32(2)) # East wall
-    _add_brush!(st, 10.92,  1.47, -8.90, 0.12,  1.47,  0.55, Int32(2)) # West wall north pier
-    _add_brush!(st, 10.92,  1.47, -6.60, 0.12,  1.47,  0.45, Int32(2)) # West wall south pier
-    _add_brush!(st, 10.92,  2.57, -7.70, 0.12,  0.37,  0.65, Int32(2)) # West door lintel
-    _add_brush!(st, 11.695, 1.47, -9.33, 0.655, 1.47,  0.12, Int32(2)) # North wall west pier
-    _add_brush!(st, 14.305, 1.47, -9.33, 0.655, 1.47,  0.12, Int32(2)) # North wall east pier
-    _add_brush!(st, 13.00,  2.57, -9.33, 0.65,  0.37,  0.12, Int32(2)) # North door lintel
-    _add_brush!(st, 11.645, 1.47, -6.27, 0.605, 1.47,  0.12, Int32(2)) # South wall west pier
-    _add_brush!(st, 14.355, 1.47, -6.27, 0.605, 1.47,  0.12, Int32(2)) # South wall east pier
-    _add_brush!(st, 13.00,  0.525,-6.27, 0.75,  0.525, 0.12, Int32(2)) # South window sill
-    _add_brush!(st, 13.00,  2.47, -6.27, 0.75,  0.47,  0.12, Int32(2)) # South window lintel
-    _add_brush!(st, 13.00,  3.04, -7.80, 2.32,  0.12,  1.77, Int32(5)) # Roof slab
+    _add_brush!(st, 14.6, 1.32,  1.8, 1.45, 1.32, 3.6, MAT_CORR)
+    _add_brush!(st, 12.6, 0.61,  1.8, 0.65, 0.61, 1.25, MAT_WOOD)
+    # Hollow Comms Shack
+    _add_brush!(st, 15.08,  1.47, -7.80, 0.12,  1.47,  1.65, MAT_CONC)
+    _add_brush!(st, 10.92,  1.47, -8.90, 0.12,  1.47,  0.55, MAT_CONC)
+    _add_brush!(st, 10.92,  1.47, -6.60, 0.12,  1.47,  0.45, MAT_CONC)
+    _add_brush!(st, 10.92,  2.57, -7.70, 0.12,  0.37,  0.65, MAT_CONC)
+    _add_brush!(st, 11.695, 1.47, -9.33, 0.655, 1.47,  0.12, MAT_CONC)
+    _add_brush!(st, 14.305, 1.47, -9.33, 0.655, 1.47,  0.12, MAT_CONC)
+    _add_brush!(st, 13.00,  2.57, -9.33, 0.65,  0.37,  0.12, MAT_CONC)
+    _add_brush!(st, 11.645, 1.47, -6.27, 0.605, 1.47,  0.12, MAT_CONC)
+    _add_brush!(st, 14.355, 1.47, -6.27, 0.605, 1.47,  0.12, MAT_CONC)
+    _add_brush!(st, 13.00,  0.525,-6.27, 0.75,  0.525, 0.12, MAT_CONC)
+    _add_brush!(st, 13.00,  2.47, -6.27, 0.75,  0.47,  0.12, MAT_CONC)
+    _add_brush!(st, 13.00,  3.04, -7.80, 2.32,  0.12,  1.77, MAT_STEEL)
     # NE Front Gate open spawn barriers + north-center cover
-    _add_brush!(st, 15.2, 0.61, -15.2, 1.8, 0.61, 0.55, Int32(2))
-    _add_brush!(st,  6.8, 0.61,  -8.2, 1.3, 0.61, 0.65, Int32(2))
-    _add_brush!(st, -6.8, 0.61,  -7.8, 1.1, 0.61, 1.10, Int32(6))
+    _add_brush!(st, 15.2, 0.61, -15.2, 1.8, 0.61, 0.55, MAT_CONC)
+    _add_brush!(st,  6.8, 0.61,  -8.2, 1.3, 0.61, 0.65, MAT_CONC)
+    _add_brush!(st, -6.8, 0.61,  -7.8, 1.1, 0.61, 1.10, MAT_WOOD)
 
     # =========================================================================
     # TACTICAL COVER PROP COLLIDERS (1:1 PARITY WITH oilyard_props.snapmesh)
     # =========================================================================
-    # 4 Sandbag barricades
-    _add_brush!(st, 15.2, 0.26, -14.3, 1.12, 0.26, 0.24, Int32(9))
-    _add_brush!(st, -9.6, 0.26,   1.2, 0.24, 0.26, 0.86, Int32(9))
-    _add_brush!(st,  6.8, 0.26,  -7.3, 0.86, 0.26, 0.24, Int32(9))
-    _add_brush!(st, -2.2, 0.26,   4.1, 0.86, 0.26, 0.24, Int32(9))
+    # 2 Wooden Pallet Stacks (exact build_world_and_bots.py coordinates)
+    _add_brush!(st, -17.5, 0.16, 13.0, 0.74, 0.16, 0.64, MAT_WOOD)
+    _add_brush!(st,   4.8, 0.16, 14.2, 0.74, 0.16, 0.64, MAT_WOOD)
 
-    # 7 Ribbed 55-Gallon Oil Drums (all 4 clusters)
-    _add_brush!(st,  -8.6, 0.46,   5.4, 0.31, 0.46, 0.31, Int32(9))
-    _add_brush!(st,  -7.8, 0.46,   5.9, 0.31, 0.46, 0.31, Int32(9))
-    _add_brush!(st,   7.6, 0.46,  -4.4, 0.31, 0.46, 0.31, Int32(9))
-    _add_brush!(st,   8.4, 0.46,  -4.8, 0.31, 0.46, 0.31, Int32(9))
-    _add_brush!(st,   9.5, 0.46,   8.6, 0.31, 0.46, 0.31, Int32(9))
-    _add_brush!(st,  10.3, 0.46,   8.2, 0.31, 0.46, 0.31, Int32(9))
-    _add_brush!(st, -11.2, 0.46, -10.2, 0.31, 0.46, 0.31, Int32(9))
+    # 4 Sandbag barricades
+    _add_brush!(st, 15.2, 0.26, -14.3, 1.12, 0.26, 0.24, MAT_PROP)
+    _add_brush!(st, -9.6, 0.26,   1.2, 0.24, 0.26, 0.86, MAT_PROP)
+    _add_brush!(st,  6.8, 0.26,  -7.3, 0.86, 0.26, 0.24, MAT_PROP)
+    _add_brush!(st, -2.2, 0.26,   4.1, 0.86, 0.26, 0.24, MAT_PROP)
+
+    # 7 Ribbed 55-Gallon Oil Drums
+    _add_brush!(st,  -8.6, 0.46,   5.4, 0.31, 0.46, 0.31, MAT_PROP)
+    _add_brush!(st,  -7.8, 0.46,   5.9, 0.31, 0.46, 0.31, MAT_PROP)
+    _add_brush!(st,   7.6, 0.46,  -4.4, 0.31, 0.46, 0.31, MAT_PROP)
+    _add_brush!(st,   8.4, 0.46,  -4.8, 0.31, 0.46, 0.31, MAT_PROP)
+    _add_brush!(st,   9.5, 0.46,   8.6, 0.31, 0.46, 0.31, MAT_PROP)
+    _add_brush!(st,  10.3, 0.46,   8.2, 0.31, 0.46, 0.31, MAT_PROP)
+    _add_brush!(st, -11.2, 0.46, -10.2, 0.31, 0.46, 0.31, MAT_PROP)
 
     # 3 Wooden Industrial Cable Spools
-    _add_brush!(st, -11.2, 0.46,   8.2, 0.62, 0.46, 0.62, Int32(9))
-    _add_brush!(st,  10.6, 0.46,  -2.5, 0.62, 0.46, 0.62, Int32(9))
-    _add_brush!(st,  -3.8, 0.46, -15.4, 0.62, 0.46, 0.62, Int32(9))
+    _add_brush!(st, -11.2, 0.46,   8.2, 0.62, 0.46, 0.62, MAT_PROP)
+    _add_brush!(st,  10.6, 0.46,  -2.5, 0.62, 0.46, 0.62, MAT_PROP)
+    _add_brush!(st,  -3.8, 0.46, -15.4, 0.62, 0.46, 0.62, MAT_PROP)
+
+    # Oil Yard Domination Flags (A: SW Yard, B: Central Tower South, C: NE Gate)
+    _set_flag!(st, Int32(1), -9.2, 0.0,  6.8)
+    _set_flag!(st, Int32(2),  0.0, 0.0, -6.8)
+    _set_flag!(st, Int32(3), 13.0, 0.0, -7.8)
+    return nothing
+end
+
+# =============================================================================
+# MAP 1: CONCOURSE (AIRPORT TERMINAL + MEZZANINE + JETBRIDGE + HOLLOW FUSELAGE)
+# =============================================================================
+function _build_concourse_map!(st::SnapSimState)::Nothing
+    st.brush_count = Int32(0)
+    _add_aabb!(st, -20.4, 20.4, -0.5, 0.0, -20.4, 20.4, MAT_CONC) # concourse_floor
+    _add_aabb!(st, -20.4, -19.8, 0.0, 5.4, -20.4, 20.4, MAT_CONC) # west_terminal_wall
+    _add_aabb!(st, -20.4, 2.4, 0.0, 5.4, -20.4, -19.8, MAT_CONC) # north_terminal_wall
+    _add_aabb!(st, 2.4, 20.4, 0.0, 4.2, -20.4, -19.8, MAT_CONC) # north_tarmac_wall
+    _add_aabb!(st, -20.4, 2.4, 0.0, 5.4, 19.8, 20.4, MAT_CONC) # south_terminal_wall
+    _add_aabb!(st, 2.4, 20.4, 0.0, 4.2, 19.8, 20.4, MAT_CONC) # south_tarmac_wall
+    _add_aabb!(st, 19.8, 20.4, 0.0, 4.2, -20.4, 20.4, MAT_STEEL) # east_blast_fence
+    _add_aabb!(st, 2.0, 2.45, 0.0, 4.8, -19.8, -15.2, MAT_CONC) # gate_wall_n_end
+    _add_aabb!(st, 2.0, 2.45, 3.2, 4.8, -15.2, -11.4, MAT_BLUE_CORR) # gate_wall_n_door_header
+    _add_aabb!(st, 2.0, 2.45, 0.0, 1.15, -11.4, -2.4, MAT_CONC) # gate_wall_mn_sill
+    _add_aabb!(st, 2.0, 2.45, 3.4, 4.8, -11.4, -2.4, MAT_BLUE_CORR) # gate_wall_mn_header
+    _add_aabb!(st, 2.0, 2.45, 0.0, 1.15, 2.4, 10.2, MAT_CONC) # gate_wall_ms_sill
+    _add_aabb!(st, 2.0, 2.45, 3.4, 4.8, 2.4, 10.2, MAT_BLUE_CORR) # gate_wall_ms_header
+    _add_aabb!(st, 2.0, 2.45, 3.2, 4.8, 10.2, 14.4, MAT_BLUE_CORR) # gate_wall_s_door_header
+    _add_aabb!(st, 2.0, 2.45, 0.0, 4.8, 14.4, 19.8, MAT_CONC) # gate_wall_s_end
+    _add_aabb!(st, -19.8, 2.0, 2.95, 3.2, -19.8, -11.5, MAT_CONC) # north_mezzanine_deck
+    _add_aabb!(st, -14.55, -13.85, 0.0, 2.95, -12.15, -11.45, MAT_STEEL) # mezz_col_-14.2
+    _add_aabb!(st, -9.35, -8.65, 0.0, 2.95, -12.15, -11.45, MAT_STEEL) # mezz_col_-9.0
+    _add_aabb!(st, -4.15, -3.45, 0.0, 2.95, -12.15, -11.45, MAT_STEEL) # mezz_col_-3.8
+    _add_aabb!(st, -15.8, -11.2, 3.2, 4.25, -11.85, -11.5, MAT_CONC) # mezz_parapet_w
+    _add_aabb!(st, -9.6, -4.2, 3.2, 4.25, -11.85, -11.5, MAT_CONC) # mezz_parapet_e
+    _add_aabb!(st, -12.5, -6.5, 3.2, 4.35, -17.2, -15.8, MAT_BLUE_CORR) # mezz_cafe_counter
+    _add_aabb!(st, -18.8, -16.2, 0.0, 0.32, -4.3, -3.5, MAT_PROP) # west_escalator_s0
+    _add_aabb!(st, -18.8, -16.2, 0.28, 0.64, -5.1, -4.3, MAT_PROP) # west_escalator_s1
+    _add_aabb!(st, -18.8, -16.2, 0.6, 0.96, -5.9, -5.1, MAT_PROP) # west_escalator_s2
+    _add_aabb!(st, -18.8, -16.2, 0.92, 1.28, -6.7, -5.9, MAT_PROP) # west_escalator_s3
+    _add_aabb!(st, -18.8, -16.2, 1.24, 1.6, -7.5, -6.7, MAT_PROP) # west_escalator_s4
+    _add_aabb!(st, -18.8, -16.2, 1.56, 1.92, -8.3, -7.5, MAT_PROP) # west_escalator_s5
+    _add_aabb!(st, -18.8, -16.2, 1.88, 2.24, -9.1, -8.3, MAT_PROP) # west_escalator_s6
+    _add_aabb!(st, -18.8, -16.2, 2.2, 2.56, -9.9, -9.1, MAT_PROP) # west_escalator_s7
+    _add_aabb!(st, -18.8, -16.2, 2.52, 2.88, -10.7, -9.9, MAT_PROP) # west_escalator_s8
+    _add_aabb!(st, -18.8, -16.2, 2.84, 3.2, -11.5, -10.7, MAT_PROP) # west_escalator_s9
+    _add_aabb!(st, -2.2, 0.4, 0.0, 0.32, -4.3, -3.5, MAT_PROP) # east_escalator_s0
+    _add_aabb!(st, -2.2, 0.4, 0.28, 0.64, -5.1, -4.3, MAT_PROP) # east_escalator_s1
+    _add_aabb!(st, -2.2, 0.4, 0.6, 0.96, -5.9, -5.1, MAT_PROP) # east_escalator_s2
+    _add_aabb!(st, -2.2, 0.4, 0.92, 1.28, -6.7, -5.9, MAT_PROP) # east_escalator_s3
+    _add_aabb!(st, -2.2, 0.4, 1.24, 1.6, -7.5, -6.7, MAT_PROP) # east_escalator_s4
+    _add_aabb!(st, -2.2, 0.4, 1.56, 1.92, -8.3, -7.5, MAT_PROP) # east_escalator_s5
+    _add_aabb!(st, -2.2, 0.4, 1.88, 2.24, -9.1, -8.3, MAT_PROP) # east_escalator_s6
+    _add_aabb!(st, -2.2, 0.4, 2.2, 2.56, -9.9, -9.1, MAT_PROP) # east_escalator_s7
+    _add_aabb!(st, -2.2, 0.4, 2.52, 2.88, -10.7, -9.9, MAT_PROP) # east_escalator_s8
+    _add_aabb!(st, -2.2, 0.4, 2.84, 3.2, -11.5, -10.7, MAT_PROP) # east_escalator_s9
+    _add_aabb!(st, -8.8, -7.6, 0.0, 4.8, -7.35, -6.25, MAT_CONC) # sec_pillar_-6.8
+    _add_aabb!(st, -8.8, -7.6, 0.0, 4.8, -0.55, 0.55, MAT_CONC) # sec_pillar_0.0
+    _add_aabb!(st, -8.8, -7.6, 0.0, 4.8, 6.25, 7.35, MAT_CONC) # sec_pillar_6.8
+    _add_aabb!(st, -10.4, -9.2, 0.0, 1.15, -4.25, -2.55, MAT_STEEL) # md_n_xray
+    _add_aabb!(st, -10.4, -9.2, 0.0, 1.15, 2.55, 4.25, MAT_STEEL) # md_s_xray
+    _add_aabb!(st, -8.8, -7.2, 0.0, 1.18, 9.8, 13.8, MAT_CONC) # sec_south_desk
+    _add_aabb!(st, -17.6, -11.4, 0.0, 1.15, 14.2, 15.6, MAT_CONC) # checkin_counter_sw
+    _add_aabb!(st, -16.8, -14.0, 0.0, 1.15, 4.2, 6.2, MAT_CONC) # concourse_kiosk_w
+    _add_aabb!(st, -14.85, -12.75, 0.0, 1.1, 8.88, 10.32, MAT_WOOD) # luggage_stack_1
+    _add_aabb!(st, -5.65, -3.35, 0.0, 1.12, 6.72, 8.08, MAT_WOOD) # luggage_stack_2
+    _add_aabb!(st, -5.3, -3.1, 0.0, 1.12, -8.48, -7.12, MAT_WOOD) # luggage_stack_3
+    _add_aabb!(st, -15.25, -13.15, 0.0, 1.16, -7.55, -6.05, MAT_WOOD) # luggage_stack_4
+    _add_aabb!(st, -3.0, -2.0, 0.0, 0.32, -2.0, 2.0, MAT_PROP) # gate_boarding_ramp_s0
+    _add_aabb!(st, -2.0, -1.0, 0.28, 0.64, -2.0, 2.0, MAT_PROP) # gate_boarding_ramp_s1
+    _add_aabb!(st, -1.0, 0.0, 0.6, 0.96, -2.0, 2.0, MAT_PROP) # gate_boarding_ramp_s2
+    _add_aabb!(st, 0.0, 1.0, 0.92, 1.28, -2.0, 2.0, MAT_PROP) # gate_boarding_ramp_s3
+    _add_aabb!(st, 1.0, 2.0, 1.24, 1.6, -2.0, 2.0, MAT_PROP) # gate_boarding_ramp_s4
+    _add_aabb!(st, 2.0, 10.6, 1.4, 1.6, -2.4, 2.4, MAT_STEEL) # jetbridge_floor
+    _add_aabb!(st, 2.2, 10.4, 1.6, 2.75, -2.45, -2.18, MAT_STEEL) # jetbridge_wall_n
+    _add_aabb!(st, 2.2, 10.4, 1.6, 2.75, 2.18, 2.45, MAT_STEEL) # jetbridge_wall_s
+    _add_aabb!(st, 2.0, 10.6, 4.05, 4.32, -2.5, 2.5, MAT_STEEL) # jetbridge_roof
+    _add_aabb!(st, 5.8, 6.6, 0.0, 1.4, -0.45, 0.45, MAT_STEEL) # jetbridge_stanchion
+    _add_aabb!(st, 10.8, 16.4, 1.4, 1.6, -8.2, 7.8, MAT_STEEL) # plane_cabin_floor
+    _add_aabb!(st, 10.6, 11.1, 1.6, 4.15, -7.8, -2.1, MAT_PROP) # plane_wall_w_north
+    _add_aabb!(st, 10.6, 11.1, 1.6, 4.15, 2.1, 7.4, MAT_PROP) # plane_wall_w_south
+    _add_aabb!(st, 16.1, 16.6, 1.6, 4.15, -7.8, 7.4, MAT_PROP) # plane_wall_east
+    _add_aabb!(st, 10.7, 16.5, 4.15, 4.55, -7.8, 7.6, MAT_PROP) # plane_cabin_roof
+    _add_aabb!(st, 11.2, 12.6, 1.6, 2.62, -6.2, -3.4, MAT_WOOD) # plane_seats_nw
+    _add_aabb!(st, 14.6, 16.0, 1.6, 2.62, -6.2, -3.4, MAT_WOOD) # plane_seats_ne
+    _add_aabb!(st, 11.2, 12.6, 1.6, 2.62, 3.2, 6.0, MAT_WOOD) # plane_seats_sw
+    _add_aabb!(st, 14.6, 16.0, 1.6, 2.62, 3.2, 6.0, MAT_WOOD) # plane_seats_se
+    _add_aabb!(st, 11.4, 15.8, 1.6, 2.68, -9.8, -7.8, MAT_PROP) # plane_cockpit_sill
+    _add_aabb!(st, 11.6, 14.2, 0.0, 0.32, 11.4, 12.4, MAT_PROP) # plane_rear_airstairs_s0
+    _add_aabb!(st, 11.6, 14.2, 0.28, 0.64, 10.4, 11.4, MAT_PROP) # plane_rear_airstairs_s1
+    _add_aabb!(st, 11.6, 14.2, 0.6, 0.96, 9.4, 10.4, MAT_PROP) # plane_rear_airstairs_s2
+    _add_aabb!(st, 11.6, 14.2, 0.92, 1.28, 8.4, 9.4, MAT_PROP) # plane_rear_airstairs_s3
+    _add_aabb!(st, 11.6, 14.2, 1.24, 1.6, 7.4, 8.4, MAT_PROP) # plane_rear_airstairs_s4
+    _add_aabb!(st, 5.4, 7.6, 0.0, 1.35, 12.6, 15.2, MAT_PROP) # tarmac_baggage_tractor
+    _add_aabb!(st, 5.5, 7.5, 0.0, 1.15, 16.0, 18.4, MAT_PROP) # tarmac_luggage_cart
+    _add_aabb!(st, 5.6, 8.2, 0.0, 1.48, -10.8, -8.4, MAT_STEEL) # tarmac_cargo_uld_n
+    _add_aabb!(st, 13.8, 16.8, 0.0, 1.24, -16.8, -14.6, MAT_WOOD) # tarmac_cargo_pallet_ne
+    _add_aabb!(st, 5.8, 8.2, 0.0, 1.1, 5.4, 7.2, MAT_WOOD) # tarmac_crate_se
+    _add_aabb!(st, 16.46, 17.14, 0.0, 0.94, 14.86, 15.54, MAT_PROP) # tarmac_barrel_0
+    _add_aabb!(st, 17.26, 17.94, 0.0, 0.94, 14.46, 15.14, MAT_PROP) # tarmac_barrel_1
+    _add_aabb!(st, 8.26, 8.94, 0.0, 0.94, -15.94, -15.26, MAT_PROP) # tarmac_barrel_2
+    _set_flag!(st, Int32(1), -13.5, 0.0, 11.5) # Flag A
+    _set_flag!(st, Int32(2), -3.5, 0.0, 0.0) # Flag B
+    _set_flag!(st, Int32(3), 13.6, 1.6, 0.0) # Flag C
+    return nothing
+end
+
+# =============================================================================
+# MAP 2: BONEYARD (TWIN HOLLOW HANGARS + CATWALKS + HOLLOW FUSELAGE + SCRAPYARD)
+# =============================================================================
+function _build_boneyard_map!(st::SnapSimState)::Nothing
+    st.brush_count = Int32(0)
+    _add_aabb!(st, -20.4, 20.4, -0.5, 0.0, -20.4, 20.4, MAT_SAND) # boneyard_floor
+    _add_aabb!(st, -20.4, 20.4, 0.0, 4.4, -20.4, -19.8, MAT_CONC) # perim_north
+    _add_aabb!(st, -20.4, 20.4, 0.0, 4.4, 19.8, 20.4, MAT_CONC) # perim_south
+    _add_aabb!(st, -20.4, -19.8, 0.0, 4.4, -20.4, 20.4, MAT_CONC) # perim_west
+    _add_aabb!(st, 19.8, 20.4, 0.0, 4.4, -20.4, 20.4, MAT_CONC) # perim_east
+    _add_aabb!(st, -19.5, -19.15, 0.0, 6.4, -9.0, 9.0, MAT_BLUE_CORR) # wh_west_wall
+    _add_aabb!(st, -10.85, -10.5, 0.0, 6.4, -9.0, -4.5, MAT_BLUE_CORR) # wh_east_n_pier
+    _add_aabb!(st, -10.85, -10.5, 0.0, 6.4, 4.5, 9.0, MAT_BLUE_CORR) # wh_east_s_pier
+    _add_aabb!(st, -10.85, -10.5, 4.8, 6.4, -4.5, 4.5, MAT_BLUE_CORR) # wh_east_header
+    _add_aabb!(st, -19.5, -16.2, 0.0, 6.4, -9.0, -8.65, MAT_BLUE_CORR) # wh_north_w_pier
+    _add_aabb!(st, -13.4, -10.5, 0.0, 6.4, -9.0, -8.65, MAT_BLUE_CORR) # wh_north_e_pier
+    _add_aabb!(st, -16.2, -13.4, 2.8, 6.4, -9.0, -8.65, MAT_BLUE_CORR) # wh_north_header
+    _add_aabb!(st, -19.5, -16.2, 0.0, 6.4, 8.65, 9.0, MAT_BLUE_CORR) # wh_south_w_pier
+    _add_aabb!(st, -13.4, -10.5, 0.0, 6.4, 8.65, 9.0, MAT_BLUE_CORR) # wh_south_e_pier
+    _add_aabb!(st, -16.2, -13.4, 2.8, 6.4, 8.65, 9.0, MAT_BLUE_CORR) # wh_south_header
+    _add_aabb!(st, -19.15, -10.85, 2.98, 3.2, -8.65, -3.5, MAT_STEEL) # wh_catwalk_deck
+    _add_aabb!(st, -16.8, -10.85, 3.2, 4.25, -3.75, -3.5, MAT_STEEL) # wh_catwalk_rail_s
+    _add_aabb!(st, -11.05, -10.85, 3.2, 4.25, -8.65, -4.5, MAT_STEEL) # wh_office_window_sill
+    _add_aabb!(st, -19.1, -17.0, 0.0, 0.32, 3.7, 4.5, MAT_PROP) # wh_stairs_s0
+    _add_aabb!(st, -19.1, -17.0, 0.28, 0.64, 2.9, 3.7, MAT_PROP) # wh_stairs_s1
+    _add_aabb!(st, -19.1, -17.0, 0.6, 0.96, 2.1, 2.9, MAT_PROP) # wh_stairs_s2
+    _add_aabb!(st, -19.1, -17.0, 0.92, 1.28, 1.3, 2.1, MAT_PROP) # wh_stairs_s3
+    _add_aabb!(st, -19.1, -17.0, 1.24, 1.6, 0.5, 1.3, MAT_PROP) # wh_stairs_s4
+    _add_aabb!(st, -19.1, -17.0, 1.56, 1.92, -0.3, 0.5, MAT_PROP) # wh_stairs_s5
+    _add_aabb!(st, -19.1, -17.0, 1.88, 2.24, -1.1, -0.3, MAT_PROP) # wh_stairs_s6
+    _add_aabb!(st, -19.1, -17.0, 2.2, 2.56, -1.9, -1.1, MAT_PROP) # wh_stairs_s7
+    _add_aabb!(st, -19.1, -17.0, 2.52, 2.88, -2.7, -1.9, MAT_PROP) # wh_stairs_s8
+    _add_aabb!(st, -19.1, -17.0, 2.84, 3.2, -3.5, -2.7, MAT_PROP) # wh_stairs_s9
+    _add_aabb!(st, -14.8, -12.6, 0.0, 1.24, 3.6, 5.8, MAT_WOOD) # wh_crate_s
+    _add_aabb!(st, 19.15, 19.5, 0.0, 6.4, -9.0, 9.0, MAT_CORR) # eh_east_wall
+    _add_aabb!(st, 10.5, 10.85, 0.0, 6.4, -9.0, -4.5, MAT_CORR) # eh_west_n_pier
+    _add_aabb!(st, 10.5, 10.85, 0.0, 6.4, 4.5, 9.0, MAT_CORR) # eh_west_s_pier
+    _add_aabb!(st, 10.5, 10.85, 4.8, 6.4, -4.5, 4.5, MAT_CORR) # eh_west_header
+    _add_aabb!(st, 10.5, 13.4, 0.0, 6.4, -9.0, -8.65, MAT_CORR) # eh_north_w_pier
+    _add_aabb!(st, 16.2, 19.5, 0.0, 6.4, -9.0, -8.65, MAT_CORR) # eh_north_e_pier
+    _add_aabb!(st, 13.4, 16.2, 2.8, 6.4, -9.0, -8.65, MAT_CORR) # eh_north_header
+    _add_aabb!(st, 10.5, 13.4, 0.0, 6.4, 8.65, 9.0, MAT_CORR) # eh_south_w_pier
+    _add_aabb!(st, 16.2, 19.5, 0.0, 6.4, 8.65, 9.0, MAT_CORR) # eh_south_e_pier
+    _add_aabb!(st, 13.4, 16.2, 2.8, 6.4, 8.65, 9.0, MAT_CORR) # eh_south_header
+    _add_aabb!(st, 10.85, 19.15, 2.98, 3.2, 3.5, 8.65, MAT_STEEL) # eh_catwalk_deck
+    _add_aabb!(st, 10.85, 16.8, 3.2, 4.25, 3.5, 3.75, MAT_STEEL) # eh_catwalk_rail_n
+    _add_aabb!(st, 17.0, 19.1, 0.0, 0.32, -4.5, -3.7, MAT_PROP) # eh_stairs_s0
+    _add_aabb!(st, 17.0, 19.1, 0.28, 0.64, -3.7, -2.9, MAT_PROP) # eh_stairs_s1
+    _add_aabb!(st, 17.0, 19.1, 0.6, 0.96, -2.9, -2.1, MAT_PROP) # eh_stairs_s2
+    _add_aabb!(st, 17.0, 19.1, 0.92, 1.28, -2.1, -1.3, MAT_PROP) # eh_stairs_s3
+    _add_aabb!(st, 17.0, 19.1, 1.24, 1.6, -1.3, -0.5, MAT_PROP) # eh_stairs_s4
+    _add_aabb!(st, 17.0, 19.1, 1.56, 1.92, -0.5, 0.3, MAT_PROP) # eh_stairs_s5
+    _add_aabb!(st, 17.0, 19.1, 1.88, 2.24, 0.3, 1.1, MAT_PROP) # eh_stairs_s6
+    _add_aabb!(st, 17.0, 19.1, 2.2, 2.56, 1.1, 1.9, MAT_PROP) # eh_stairs_s7
+    _add_aabb!(st, 17.0, 19.1, 2.52, 2.88, 1.9, 2.7, MAT_PROP) # eh_stairs_s8
+    _add_aabb!(st, 17.0, 19.1, 2.84, 3.2, 2.7, 3.5, MAT_PROP) # eh_stairs_s9
+    _add_aabb!(st, 12.2, 14.8, 0.0, 1.32, -6.2, -3.4, MAT_WOOD) # eh_crate_stack_n
+    _add_aabb!(st, 12.4, 14.4, 1.32, 2.38, -5.8, -3.8, MAT_WOOD) # eh_crate_top_n
+    _add_aabb!(st, -5.2, -1.8, 0.0, 2.55, -2.05, -1.55, MAT_PROP) # fus_n_w
+    _add_aabb!(st, 1.8, 5.2, 0.0, 2.55, -2.05, -1.55, MAT_PROP) # fus_n_e
+    _add_aabb!(st, -1.8, 1.8, 0.0, 1.08, -2.05, -1.55, MAT_PROP) # fus_n_win_sill
+    _add_aabb!(st, -5.2, -1.8, 0.0, 2.55, 1.55, 2.05, MAT_PROP) # fus_s_w
+    _add_aabb!(st, 1.8, 5.2, 0.0, 2.55, 1.55, 2.05, MAT_PROP) # fus_s_e
+    _add_aabb!(st, -1.8, 1.8, 0.0, 1.08, 1.55, 2.05, MAT_PROP) # fus_s_win_sill
+    _add_aabb!(st, -5.2, 5.2, 2.55, 3.05, -1.95, 1.95, MAT_PROP) # fus_roof
+    _add_aabb!(st, -4.6, 4.2, 0.0, 3.1, -14.8, -11.5, MAT_PROP) # broken_tail_fuselage
+    _add_aabb!(st, -7.45, -4.95, 0.0, 1.85, 9.35, 11.85, MAT_PROP) # jet_nacelle_0
+    _add_aabb!(st, 5.15, 7.65, 0.0, 1.85, 9.95, 12.45, MAT_PROP) # jet_nacelle_1
+    _add_aabb!(st, 5.75, 8.25, 0.0, 1.85, -8.45, -5.95, MAT_PROP) # jet_nacelle_2
+    _add_aabb!(st, -10.0, -5.6, 0.0, 1.38, -14.8, -12.8, MAT_PROP) # bent_wing_nw
+    _add_aabb!(st, -0.8, 4.0, 0.0, 1.38, 14.2, 16.2, MAT_PROP) # bent_wing_south
+    _add_aabb!(st, -3.35, -0.85, 0.0, 1.35, 9.92, 11.68, MAT_PROP) # yellow_forklift
+    _add_aabb!(st, -8.2, -5.8, 0.0, 1.22, -6.8, -4.6, MAT_WOOD) # yard_crate_nw
+    _add_aabb!(st, 5.6, 8.2, 0.0, 1.22, 4.8, 6.8, MAT_WOOD) # yard_crate_se
+    _add_aabb!(st, 12.2, 16.2, 0.0, 1.24, 14.2, 16.0, MAT_WOOD) # yard_crate_far_se
+    _add_aabb!(st, -16.2, -12.4, 0.0, 1.24, -16.4, -14.6, MAT_WOOD) # yard_crate_far_nw
+    _add_aabb!(st, -7.74, -7.06, 0.0, 0.94, 3.86, 4.54, MAT_PROP) # yard_drum_0
+    _add_aabb!(st, -7.04, -6.36, 0.0, 0.94, 4.36, 5.04, MAT_PROP) # yard_drum_1
+    _add_aabb!(st, 6.86, 7.54, 0.0, 0.94, -14.54, -13.86, MAT_PROP) # yard_drum_2
+    _add_aabb!(st, 7.66, 8.34, 0.0, 0.94, -14.14, -13.46, MAT_PROP) # yard_drum_3
+    _add_aabb!(st, -19.5, -10.5, 6.35, 6.6, -9.0, 9.0, MAT_PROP) # wh_roof_shelter
+    _add_aabb!(st, 10.5, 19.5, 6.35, 6.6, -9.0, 9.0, MAT_PROP) # eh_roof_shelter
+    _set_flag!(st, Int32(1), -14.8, 0.0, 0.0) # Flag A
+    _set_flag!(st, Int32(2), 0.0, 0.0, 0.0) # Flag B
+    _set_flag!(st, Int32(3), 14.8, 0.0, 0.0) # Flag C
     return nothing
 end
 
@@ -585,13 +1059,11 @@ end
     return nothing
 end
 
-function _build_waypoints!(st::SnapSimState)::Nothing
-    wx = st.wp_x; wy = st.wp_y; wz = st.wp_z
-    wl = st.wp_ladder
+function _clear_waypoints!(st::SnapSimState)::Nothing
     i = Int32(1)
     while i <= SNAP_NUM_WPS
         @inbounds st.wp_deg[i] = Int32(0)
-        @inbounds wl[i] = Int32(0)
+        @inbounds st.wp_ladder[i] = Int32(0)
         i += Int32(1)
     end
     j = Int32(1)
@@ -600,51 +1072,58 @@ function _build_waypoints!(st::SnapSimState)::Nothing
         @inbounds st.wp_adj[j] = Int32(0)
         j += Int32(1)
     end
+    return nothing
+end
+
+function _build_waypoints!(st::SnapSimState)::Nothing
+    _clear_waypoints!(st)
+    wx = st.wp_x; wy = st.wp_y; wz = st.wp_z
+    wl = st.wp_ladder
 
     @inbounds begin
         # Ground Ring & Mid Lanes (1..16)
         wx[1]  = -15.0; wy[1]  = 0.42; wz[1]  =  -7.75  # NW Oil Derrick pipe foot
-        wx[2]  = -14.2; wy[2]  = 0.0;  wz[2]  =   4.4  # Inside Hollow South Blue Container
-        wx[3]  = -16.5; wy[3]  = 0.0;  wz[3]  =  17.5  # SW Loading Dock
-        wx[4]  =  -8.5; wy[4]  = 0.0;  wz[4]  =  15.5  # South-West lane
-        wx[5]  =   0.2; wy[5]  = 0.0;  wz[5]  =  16.8  # South behind Control Room
-        wx[6]  =   8.2; wy[6]  = 0.0;  wz[6]  =  17.4  # SE Fuel Depot South
-        wx[7]  =  17.6; wy[7]  = 0.0;  wz[7]  =   7.8  # East lane South
-        wx[8]  =  17.4; wy[8]  = 0.0;  wz[8]  =  -3.5  # East lane North
-        wx[9]  =  16.8; wy[9]  = 0.0;  wz[9]  = -17.2  # NE Front Gate
-        wx[10] =   6.5; wy[10] = 0.0;  wz[10] = -16.8  # North Pipeline East ground
-        wx[11] =  -6.5; wy[11] = 0.0;  wz[11] = -16.8  # North Pipeline West ground
-        wx[12] =  -9.4; wy[12] = 0.0;  wz[12] =  -2.2  # West Mid Yard
-        wx[13] =   9.2; wy[13] = 0.0;  wz[13] =  -2.2  # East Mid Yard
-        wx[14] =   7.8; wy[14] = 0.0;  wz[14] =   6.2  # Maintenance
-        wx[15] =  -9.2; wy[15] = 0.0;  wz[15] =   6.8  # Generators West
-        wx[16] =   0.0; wy[16] = 0.0;  wz[16] =  -6.8  # North of Tower ground
+        wx[2]  = -14.2; wy[2]  = 0.0;  wz[2]  =   4.4   # Inside Hollow South Blue Container
+        wx[3]  = -16.5; wy[3]  = 0.0;  wz[3]  =  17.5   # SW Loading Dock
+        wx[4]  =  -8.5; wy[4]  = 0.0;  wz[4]  =  15.5   # South-West lane
+        wx[5]  =   0.2; wy[5]  = 0.0;  wz[5]  =  16.8   # South behind Control Room
+        wx[6]  =   8.2; wy[6]  = 0.0;  wz[6]  =  17.4   # SE Fuel Depot South
+        wx[7]  =  17.6; wy[7]  = 0.0;  wz[7]  =   7.8   # East lane South
+        wx[8]  =  17.4; wy[8]  = 0.0;  wz[8]  =  -3.5   # East lane North
+        wx[9]  =  16.8; wy[9]  = 0.0;  wz[9]  = -17.2   # NE Front Gate
+        wx[10] =   6.5; wy[10] = 0.0;  wz[10] = -16.8   # North Pipeline East ground
+        wx[11] =  -6.5; wy[11] = 0.0;  wz[11] = -16.8   # North Pipeline West ground
+        wx[12] =  -9.4; wy[12] = 0.0;  wz[12] =  -2.2   # West Mid Yard
+        wx[13] =   9.2; wy[13] = 0.0;  wz[13] =  -2.2   # East Mid Yard
+        wx[14] =   7.8; wy[14] = 0.0;  wz[14] =   6.2   # Maintenance
+        wx[15] =  -9.2; wy[15] = 0.0;  wz[15] =   6.8   # Generators West
+        wx[16] =   0.0; wy[16] = 0.0;  wz[16] =  -6.8   # North of Tower ground
 
         # Ladder Bases, Multi-Tier Tower Decks, Elevated Pipes, Containers & Hollow Rooms (17..30)
-        wx[17] =   0.0; wy[17] = 0.0;  wz[17] =   4.3  # South Main Tower Ladder Base
+        wx[17] =   0.0; wy[17] = 0.0;  wz[17] =   4.3   # South Main Tower Ladder Base
         wl[17] = Int32(1)
-        wx[18] =   4.3; wy[18] = 0.0;  wz[18] =   1.6  # East Side Ladder Base
+        wx[18] =   4.3; wy[18] = 0.0;  wz[18] =   1.6   # East Side Ladder Base
         wl[18] = Int32(2)
-        wx[19] =   0.0; wy[19] = 2.55; wz[19] =   2.2  # Mid Tower Deck South (Ladder 1)
+        wx[19] =   0.0; wy[19] = 2.55; wz[19] =   2.2   # Mid Tower Deck South (Ladder 1)
         wl[19] = Int32(1)
-        wx[20] =   2.2; wy[20] = 2.55; wz[20] =   1.6  # Mid Tower Deck East (Ladder 2)
+        wx[20] =   2.2; wy[20] = 2.55; wz[20] =   1.6   # Mid Tower Deck East (Ladder 2)
         wl[20] = Int32(2)
-        wx[21] =  -2.3; wy[21] = 2.55; wz[21] =   0.0  # Mid Tower Deck West (West Pipe top)
-        wx[22] =   0.0; wy[22] = 2.55; wz[22] =  -2.3  # Mid Tower Deck North (North Pipeline bridge)
-        wx[23] =   0.0; wy[23] = 5.35; wz[23] =   1.9  # Top Tower Sniper Nest South (Ladder 1)
+        wx[21] =  -2.3; wy[21] = 2.55; wz[21] =   0.0   # Mid Tower Deck West (West Pipe top)
+        wx[22] =   0.0; wy[22] = 2.55; wz[22] =  -2.3   # Mid Tower Deck North (North Pipeline bridge)
+        wx[23] =   0.0; wy[23] = 5.35; wz[23] =   1.9   # Top Tower Sniper Nest South (Ladder 1)
         wl[23] = Int32(1)
-        wx[24] =   1.5; wy[24] = 5.35; wz[24] =   0.6  # Top Tower Sniper Nest East
-        wx[25] =   0.0; wy[25] = 2.55; wz[25] = -12.8  # North Elevated Pipeline Center
-        wx[26] =  -8.5; wy[26] = 2.55; wz[26] = -12.8  # North Elevated Pipeline West
-        wx[27] = -14.8; wy[27] = 2.45; wz[27] = -14.8  # NW Oil Derrick Elevated Deck
-        wx[28] =  -8.55; wy[28] = 0.42; wz[28] =   0.0  # West Exhaust Pipe Ramp Foot
-        wx[29] =   0.2; wy[29] = 0.0;  wz[29] =  11.4  # Inside Hollow Control Room
-        wx[30] =  13.0; wy[30] = 0.0;  wz[30] =  -7.8  # Inside Hollow Comms Shack
+        wx[24] =   1.5; wy[24] = 5.35; wz[24] =   0.6   # Top Tower Sniper Nest East
+        wx[25] =   0.0; wy[25] = 2.55; wz[25] = -12.8   # North Elevated Pipeline Center
+        wx[26] =  -8.5; wy[26] = 2.55; wz[26] = -12.8   # North Elevated Pipeline West
+        wx[27] = -14.8; wy[27] = 2.45; wz[27] = -14.8   # NW Oil Derrick Elevated Deck
+        wx[28] =  -8.55; wy[28] = 0.42; wz[28] =  0.0   # West Exhaust Pipe Ramp Foot
+        wx[29] =   0.2; wy[29] = 0.0;  wz[29] =  11.4   # Inside Hollow Control Room
+        wx[30] =  13.0; wy[30] = 0.0;  wz[30] =  -7.8   # Inside Hollow Comms Shack
     end
 
     # Ground perimeter & lane links
     _wp_link!(st, Int32(1),  Int32(12))
-    _wp_link!(st, Int32(1),  Int32(27))  # NW pipe climb up/down to Derrick!
+    _wp_link!(st, Int32(1),  Int32(27))
     _wp_link!(st, Int32(2),  Int32(15))
     _wp_link!(st, Int32(2),  Int32(3))
     _wp_link!(st, Int32(3),  Int32(4))
@@ -658,34 +1137,189 @@ function _build_waypoints!(st::SnapSimState)::Nothing
     _wp_link!(st, Int32(8),  Int32(9))
     _wp_link!(st, Int32(8),  Int32(13))
     _wp_link!(st, Int32(9),  Int32(10))
-    _wp_link!(st, Int32(9),  Int32(30))  # Comms Shack North doorway
+    _wp_link!(st, Int32(9),  Int32(30))
     _wp_link!(st, Int32(10), Int32(11))
     _wp_link!(st, Int32(10), Int32(16))
     _wp_link!(st, Int32(11), Int32(16))
     _wp_link!(st, Int32(11), Int32(1))
     _wp_link!(st, Int32(12), Int32(16))
-    _wp_link!(st, Int32(12), Int32(28))  # West Exhaust Pipe Foot
-    _wp_link!(st, Int32(13), Int32(18))  # To East Ladder Base
-    _wp_link!(st, Int32(13), Int32(30))  # Comms Shack West doorway
+    _wp_link!(st, Int32(12), Int32(28))
+    _wp_link!(st, Int32(13), Int32(18))
+    _wp_link!(st, Int32(13), Int32(30))
     _wp_link!(st, Int32(14), Int32(18))
-    _wp_link!(st, Int32(14), Int32(29))  # Control Room East doorway
+    _wp_link!(st, Int32(14), Int32(29))
     _wp_link!(st, Int32(15), Int32(17))
-    _wp_link!(st, Int32(17), Int32(29))  # Control Room North doorway
+    _wp_link!(st, Int32(17), Int32(29))
     _wp_link!(st, Int32(17), Int32(18))
 
     # Vertical Tower Ladders & Multi-Tier High Ground Links
-    _wp_link!(st, Int32(17), Int32(19))  # South Ladder: Ground <-> Mid Deck
-    _wp_link!(st, Int32(19), Int32(23))  # South Ladder: Mid Deck <-> Top Sniper Nest!
-    _wp_link!(st, Int32(18), Int32(20))  # East Ladder: Ground <-> Mid Deck
-    _wp_link!(st, Int32(19), Int32(20))  # Mid Deck South <-> East
-    _wp_link!(st, Int32(19), Int32(21))  # Mid Deck South <-> West
-    _wp_link!(st, Int32(20), Int32(22))  # Mid Deck East <-> North
-    _wp_link!(st, Int32(21), Int32(28))  # West Exhaust Pipe Ramp!
-    _wp_link!(st, Int32(21), Int32(22))  # Mid Deck West <-> North
-    _wp_link!(st, Int32(23), Int32(24))  # Top Sniper Nest Patrol
-    _wp_link!(st, Int32(22), Int32(25))  # North Pipeline Connector Bridge!
-    _wp_link!(st, Int32(25), Int32(26))  # North Elevated Pipeline Run
-    _wp_link!(st, Int32(26), Int32(27))  # North Pipeline <-> NW Oil Derrick Deck!
+    _wp_link!(st, Int32(17), Int32(19))
+    _wp_link!(st, Int32(19), Int32(23))
+    _wp_link!(st, Int32(18), Int32(20))
+    _wp_link!(st, Int32(19), Int32(20))
+    _wp_link!(st, Int32(19), Int32(21))
+    _wp_link!(st, Int32(20), Int32(22))
+    _wp_link!(st, Int32(21), Int32(28))
+    _wp_link!(st, Int32(21), Int32(22))
+    _wp_link!(st, Int32(23), Int32(24))
+    _wp_link!(st, Int32(22), Int32(25))
+    _wp_link!(st, Int32(25), Int32(26))
+    _wp_link!(st, Int32(26), Int32(27))
+    return nothing
+end
+
+function _build_concourse_waypoints!(st::SnapSimState)::Nothing
+    _clear_waypoints!(st)
+    @inbounds begin st.wp_x[1] = -9.8; st.wp_y[1] = 0.0; st.wp_z[1] = 16.8; end
+    @inbounds begin st.wp_x[2] = -4.5; st.wp_y[2] = 0.0; st.wp_z[2] = 16.8; end
+    @inbounds begin st.wp_x[3] = -6.8; st.wp_y[3] = 0.0; st.wp_z[3] = 10.5; end
+    @inbounds begin st.wp_x[4] = -11.8; st.wp_y[4] = 0.0; st.wp_z[4] = 6.8; end
+    @inbounds begin st.wp_x[5] = -11.8; st.wp_y[5] = 0.0; st.wp_z[5] = 0.0; end
+    @inbounds begin st.wp_x[6] = -11.8; st.wp_y[6] = 0.0; st.wp_z[6] = -13.5; end
+    @inbounds begin st.wp_x[7] = -17.5; st.wp_y[7] = 0.0; st.wp_z[7] = -2.4; end
+    @inbounds begin st.wp_x[8] = -17.5; st.wp_y[8] = 3.2; st.wp_z[8] = -13.0; end
+    @inbounds begin st.wp_x[9] = -9.0; st.wp_y[9] = 3.2; st.wp_z[9] = -13.5; end
+    @inbounds begin st.wp_x[10] = -0.9; st.wp_y[10] = 3.2; st.wp_z[10] = -13.0; end
+    @inbounds begin st.wp_x[11] = -0.9; st.wp_y[11] = 0.0; st.wp_z[11] = -2.75; end
+    @inbounds begin st.wp_x[12] = -5.8; st.wp_y[12] = 0.0; st.wp_z[12] = -3.4; end
+    @inbounds begin st.wp_x[13] = -6.2; st.wp_y[13] = 0.0; st.wp_z[13] = 3.6; end
+    @inbounds begin st.wp_x[14] = -3.8; st.wp_y[14] = 0.0; st.wp_z[14] = 0.0; end
+    @inbounds begin st.wp_x[15] = 6.2; st.wp_y[15] = 1.6; st.wp_z[15] = 0.0; end
+    @inbounds begin st.wp_x[16] = 13.6; st.wp_y[16] = 1.6; st.wp_z[16] = 0.0; end
+    @inbounds begin st.wp_x[17] = 13.6; st.wp_y[17] = 1.6; st.wp_z[17] = -5.5; end
+    @inbounds begin st.wp_x[18] = 13.6; st.wp_y[18] = 1.6; st.wp_z[18] = 6.2; end
+    @inbounds begin st.wp_x[19] = 11.4; st.wp_y[19] = 0.0; st.wp_z[19] = 13.8; end
+    @inbounds begin st.wp_x[20] = 3.5; st.wp_y[20] = 0.0; st.wp_z[20] = 10.4; end
+    @inbounds begin st.wp_x[21] = 4.2; st.wp_y[21] = 0.0; st.wp_z[21] = -13.2; end
+    @inbounds begin st.wp_x[22] = 11.2; st.wp_y[22] = 0.0; st.wp_z[22] = -13.5; end
+    @inbounds begin st.wp_x[23] = 17.8; st.wp_y[23] = 0.0; st.wp_z[23] = -8.0; end
+    @inbounds begin st.wp_x[24] = 17.8; st.wp_y[24] = 0.0; st.wp_z[24] = 8.0; end
+    @inbounds begin st.wp_x[25] = -17.2; st.wp_y[25] = 0.0; st.wp_z[25] = 17.2; end
+    @inbounds begin st.wp_x[26] = -13.5; st.wp_y[26] = 0.0; st.wp_z[26] = 11.5; end
+    @inbounds begin st.wp_x[27] = -12.5; st.wp_y[27] = 3.2; st.wp_z[27] = -14.2; end
+    @inbounds begin st.wp_x[28] = -4.5; st.wp_y[28] = 3.2; st.wp_z[28] = -14.2; end
+    @inbounds begin st.wp_x[29] = 17.5; st.wp_y[29] = 0.0; st.wp_z[29] = -17.0; end
+    @inbounds begin st.wp_x[30] = 12.9; st.wp_y[30] = 0.0; st.wp_z[30] = 13.2; end
+    _wp_link!(st, Int32(1), Int32(2))
+    _wp_link!(st, Int32(1), Int32(4))
+    _wp_link!(st, Int32(2), Int32(3))
+    _wp_link!(st, Int32(2), Int32(20))
+    _wp_link!(st, Int32(3), Int32(13))
+    _wp_link!(st, Int32(3), Int32(20))
+    _wp_link!(st, Int32(4), Int32(5))
+    _wp_link!(st, Int32(4), Int32(13))
+    _wp_link!(st, Int32(5), Int32(6))
+    _wp_link!(st, Int32(5), Int32(7))
+    _wp_link!(st, Int32(6), Int32(21))
+    _wp_link!(st, Int32(7), Int32(8))
+    _wp_link!(st, Int32(8), Int32(9))
+    _wp_link!(st, Int32(9), Int32(10))
+    _wp_link!(st, Int32(10), Int32(11))
+    _wp_link!(st, Int32(11), Int32(12))
+    _wp_link!(st, Int32(11), Int32(14))
+    _wp_link!(st, Int32(12), Int32(14))
+    _wp_link!(st, Int32(13), Int32(14))
+    _wp_link!(st, Int32(14), Int32(15))
+    _wp_link!(st, Int32(15), Int32(16))
+    _wp_link!(st, Int32(16), Int32(17))
+    _wp_link!(st, Int32(16), Int32(18))
+    _wp_link!(st, Int32(19), Int32(20))
+    _wp_link!(st, Int32(19), Int32(24))
+    _wp_link!(st, Int32(21), Int32(22))
+    _wp_link!(st, Int32(22), Int32(23))
+    _wp_link!(st, Int32(23), Int32(24))
+    _wp_link!(st, Int32(25), Int32(1))
+    _wp_link!(st, Int32(25), Int32(26))
+    _wp_link!(st, Int32(26), Int32(1))
+    _wp_link!(st, Int32(26), Int32(4))
+    _wp_link!(st, Int32(27), Int32(8))
+    _wp_link!(st, Int32(27), Int32(9))
+    _wp_link!(st, Int32(28), Int32(9))
+    _wp_link!(st, Int32(28), Int32(10))
+    _wp_link!(st, Int32(29), Int32(22))
+    _wp_link!(st, Int32(29), Int32(23))
+    _wp_link!(st, Int32(30), Int32(18))
+    _wp_link!(st, Int32(30), Int32(19))
+    _wp_link!(st, Int32(30), Int32(24))
+    _compute_nav_paths!(st)
+    return nothing
+end
+
+function _build_boneyard_waypoints!(st::SnapSimState)::Nothing
+    _clear_waypoints!(st)
+    @inbounds begin st.wp_x[1] = -14.8; st.wp_y[1] = 0.0; st.wp_z[1] = 0.0; end
+    @inbounds begin st.wp_x[2] = -14.8; st.wp_y[2] = 0.0; st.wp_z[2] = -11.2; end
+    @inbounds begin st.wp_x[3] = -14.8; st.wp_y[3] = 0.0; st.wp_z[3] = 11.2; end
+    @inbounds begin st.wp_x[4] = -18.0; st.wp_y[4] = 0.0; st.wp_z[4] = 5.2; end
+    @inbounds begin st.wp_x[5] = -14.2; st.wp_y[5] = 3.2; st.wp_z[5] = -6.0; end
+    @inbounds begin st.wp_x[6] = -7.8; st.wp_y[6] = 0.0; st.wp_z[6] = 0.0; end
+    @inbounds begin st.wp_x[7] = 0.0; st.wp_y[7] = 0.0; st.wp_z[7] = 0.0; end
+    @inbounds begin st.wp_x[8] = 7.8; st.wp_y[8] = 0.0; st.wp_z[8] = 0.0; end
+    @inbounds begin st.wp_x[9] = 14.8; st.wp_y[9] = 0.0; st.wp_z[9] = 0.0; end
+    @inbounds begin st.wp_x[10] = 14.8; st.wp_y[10] = 0.0; st.wp_z[10] = -11.2; end
+    @inbounds begin st.wp_x[11] = 14.8; st.wp_y[11] = 0.0; st.wp_z[11] = 11.2; end
+    @inbounds begin st.wp_x[12] = 18.0; st.wp_y[12] = 0.0; st.wp_z[12] = -5.2; end
+    @inbounds begin st.wp_x[13] = 14.2; st.wp_y[13] = 3.2; st.wp_z[13] = 6.0; end
+    @inbounds begin st.wp_x[14] = -9.2; st.wp_y[14] = 0.0; st.wp_z[14] = -9.5; end
+    @inbounds begin st.wp_x[15] = 0.0; st.wp_y[15] = 0.0; st.wp_z[15] = -8.5; end
+    @inbounds begin st.wp_x[16] = 9.2; st.wp_y[16] = 0.0; st.wp_z[16] = -9.5; end
+    @inbounds begin st.wp_x[17] = -9.2; st.wp_y[17] = 0.0; st.wp_z[17] = 9.5; end
+    @inbounds begin st.wp_x[18] = 0.0; st.wp_y[18] = 0.0; st.wp_z[18] = 7.5; end
+    @inbounds begin st.wp_x[19] = 9.2; st.wp_y[19] = 0.0; st.wp_z[19] = 9.5; end
+    @inbounds begin st.wp_x[20] = -10.2; st.wp_y[20] = 0.0; st.wp_z[20] = -17.2; end
+    @inbounds begin st.wp_x[21] = 0.0; st.wp_y[21] = 0.0; st.wp_z[21] = -17.5; end
+    @inbounds begin st.wp_x[22] = 15.5; st.wp_y[22] = 0.0; st.wp_z[22] = -17.5; end
+    @inbounds begin st.wp_x[23] = -10.0; st.wp_y[23] = 0.0; st.wp_z[23] = 17.2; end
+    @inbounds begin st.wp_x[24] = 9.8; st.wp_y[24] = 0.0; st.wp_z[24] = 17.2; end
+    @inbounds begin st.wp_x[25] = -17.2; st.wp_y[25] = 0.0; st.wp_z[25] = 16.8; end
+    @inbounds begin st.wp_x[26] = 17.2; st.wp_y[26] = 0.0; st.wp_z[26] = 16.8; end
+    @inbounds begin st.wp_x[27] = 17.4; st.wp_y[27] = 0.0; st.wp_z[27] = -16.8; end
+    @inbounds begin st.wp_x[28] = -17.4; st.wp_y[28] = 0.0; st.wp_z[28] = -16.8; end
+    @inbounds begin st.wp_x[29] = -17.8; st.wp_y[29] = 3.2; st.wp_z[29] = -6.0; end
+    @inbounds begin st.wp_x[30] = 17.8; st.wp_y[30] = 3.2; st.wp_z[30] = 6.0; end
+    _wp_link!(st, Int32(1), Int32(2))
+    _wp_link!(st, Int32(1), Int32(3))
+    _wp_link!(st, Int32(1), Int32(4))
+    _wp_link!(st, Int32(1), Int32(6))
+    _wp_link!(st, Int32(2), Int32(14))
+    _wp_link!(st, Int32(2), Int32(20))
+    _wp_link!(st, Int32(3), Int32(17))
+    _wp_link!(st, Int32(3), Int32(23))
+    _wp_link!(st, Int32(6), Int32(7))
+    _wp_link!(st, Int32(6), Int32(14))
+    _wp_link!(st, Int32(6), Int32(17))
+    _wp_link!(st, Int32(7), Int32(8))
+    _wp_link!(st, Int32(8), Int32(9))
+    _wp_link!(st, Int32(8), Int32(16))
+    _wp_link!(st, Int32(8), Int32(19))
+    _wp_link!(st, Int32(9), Int32(10))
+    _wp_link!(st, Int32(9), Int32(11))
+    _wp_link!(st, Int32(9), Int32(12))
+    _wp_link!(st, Int32(10), Int32(16))
+    _wp_link!(st, Int32(10), Int32(22))
+    _wp_link!(st, Int32(11), Int32(19))
+    _wp_link!(st, Int32(11), Int32(24))
+    _wp_link!(st, Int32(14), Int32(15))
+    _wp_link!(st, Int32(15), Int32(16))
+    _wp_link!(st, Int32(17), Int32(18))
+    _wp_link!(st, Int32(18), Int32(19))
+    _wp_link!(st, Int32(20), Int32(21))
+    _wp_link!(st, Int32(21), Int32(22))
+    _wp_link!(st, Int32(23), Int32(24))
+    _wp_link!(st, Int32(24), Int32(18))
+    _wp_link!(st, Int32(25), Int32(3))
+    _wp_link!(st, Int32(25), Int32(23))
+    _wp_link!(st, Int32(26), Int32(11))
+    _wp_link!(st, Int32(26), Int32(24))
+    _wp_link!(st, Int32(27), Int32(10))
+    _wp_link!(st, Int32(27), Int32(22))
+    _wp_link!(st, Int32(28), Int32(2))
+    _wp_link!(st, Int32(28), Int32(20))
+    _wp_link!(st, Int32(29), Int32(4))
+    _wp_link!(st, Int32(29), Int32(5))
+    _wp_link!(st, Int32(30), Int32(12))
+    _wp_link!(st, Int32(30), Int32(13))
+    _compute_nav_paths!(st)
     return nothing
 end
 
@@ -697,7 +1331,11 @@ function _reset_ammo!(st::SnapSimState)::Nothing
         st.ammo_res[2] = weap_reserve_cap(WEAP_SNIPER)
         st.ammo_mag[3] = weap_mag_cap(WEAP_SMG)
         st.ammo_res[3] = weap_reserve_cap(WEAP_SMG)
+        st.ammo_mag[4] = weap_mag_cap(WEAP_DEAGLE)
+        st.ammo_res[4] = weap_reserve_cap(WEAP_DEAGLE)
     end
+    st.frag_ammo = Int32(1)
+    st.stun_ammo = Int32(2)
     return nothing
 end
 
@@ -711,7 +1349,7 @@ function world_raycast(
     n = st.brush_count
     i = Int32(1)
     while i <= n
-        @inbounds if st.b_mat[i] == Int32(7)
+        @inbounds if st.b_mat[i] == MAT_LADDER
             i += Int32(1); continue
         end
         @inbounds t = ray_aabb_t(
@@ -726,6 +1364,108 @@ function world_raycast(
     return best
 end
 
+# Ray-AABB returning both (t_enter, t_exit) for exact bullet wallbang thickness calculation
+@inline function ray_aabb_enter_exit(
+    ox::Float64, oy::Float64, oz::Float64,
+    dx::Float64, dy::Float64, dz::Float64,
+    cx::Float64, cy::Float64, cz::Float64,
+    hx::Float64, hy::Float64, hz::Float64,
+    max_t::Float64,
+)::Tuple{Float64, Float64}
+    tmin = 0.0
+    tmax = 1.0e9
+
+    minx = cx - hx; maxx = cx + hx
+    if snap_abs(dx) < 1.0e-9
+        if ox < minx || ox > maxx; return (-1.0, -1.0); end
+    else
+        inv = 1.0 / dx
+        t1 = (minx - ox) * inv; t2 = (maxx - ox) * inv
+        if t1 > t2; tmp = t1; t1 = t2; t2 = tmp; end
+        if t1 > tmin; tmin = t1; end
+        if t2 < tmax; tmax = t2; end
+        if tmin > tmax; return (-1.0, -1.0); end
+    end
+
+    miny = cy - hy; maxy = cy + hy
+    if snap_abs(dy) < 1.0e-9
+        if oy < miny || oy > maxy; return (-1.0, -1.0); end
+    else
+        inv = 1.0 / dy
+        t1 = (miny - oy) * inv; t2 = (maxy - oy) * inv
+        if t1 > t2; tmp = t1; t1 = t2; t2 = tmp; end
+        if t1 > tmin; tmin = t1; end
+        if t2 < tmax; tmax = t2; end
+        if tmin > tmax; return (-1.0, -1.0); end
+    end
+
+    minz = cz - hz; maxz = cz + hz
+    if snap_abs(dz) < 1.0e-9
+        if oz < minz || oz > maxz; return (-1.0, -1.0); end
+    else
+        inv = 1.0 / dz
+        t1 = (minz - oz) * inv; t2 = (maxz - oz) * inv
+        if t1 > t2; tmp = t1; t1 = t2; t2 = tmp; end
+        if t1 > tmin; tmin = t1; end
+        if t2 < tmax; tmax = t2; end
+        if tmin > tmax; return (-1.0, -1.0); end
+    end
+
+    if tmin >= 0.0 && tmin <= max_t
+        return (tmin, tmax)
+    end
+    return (-1.0, -1.0)
+end
+
+# Material bullet penetration raycast (wallbangs through MAT_WOOD / MAT_STEEL / MAT_CORR <= 0.45m thick)
+# Returns (t_first_surface, t_after_pen, did_penetrate::Int32)
+function world_raycast_pen(
+    st::SnapSimState,
+    ox::Float64, oy::Float64, oz::Float64,
+    dx::Float64, dy::Float64, dz::Float64,
+    max_t::Float64,
+)::Tuple{Float64, Float64, Int32}
+    best_t = max_t
+    best_exit = max_t
+    best_i = Int32(0)
+    n = st.brush_count
+    i = Int32(1)
+    while i <= n
+        @inbounds if st.b_mat[i] == MAT_LADDER
+            i += Int32(1); continue
+        end
+        @inbounds te, tx = ray_aabb_enter_exit(
+            ox, oy, oz, dx, dy, dz,
+            st.b_cx[i], st.b_cy[i], st.b_cz[i],
+            st.b_hx[i], st.b_hy[i], st.b_hz[i],
+            best_t,
+        )
+        if te >= 0.0 && te < best_t
+            best_t = te
+            best_exit = tx
+            best_i = i
+        end
+        i += Int32(1)
+    end
+
+    if best_i > Int32(0)
+        @inbounds mat = st.b_mat[best_i]
+        thick = best_exit - best_t
+        if _is_penetrable_mat(mat) && thick >= 0.0 && thick <= 0.45
+            t_start = best_exit + 0.02
+            if t_start < max_t
+                t_rem = world_raycast(
+                    st,
+                    ox + dx * t_start, oy + dy * t_start, oz + dz * t_start,
+                    dx, dy, dz, max_t - t_start,
+                )
+                return (best_t, t_start + t_rem, Int32(1))
+            end
+        end
+    end
+    return (best_t, best_t, Int32(0))
+end
+
 function _has_los(st::SnapSimState, x0::Float64, y0::Float64, z0::Float64, x1::Float64, y1::Float64, z1::Float64)::Bool
     dx = x1 - x0; dy = y1 - y0; dz = z1 - z0
     d = sqrt(dx * dx + dy * dy + dz * dz)
@@ -737,21 +1477,178 @@ function _has_los(st::SnapSimState, x0::Float64, y0::Float64, z0::Float64, x1::F
     return tw >= (d - 0.40)
 end
 
+# Zero-alloc Floyd-Warshall all-pairs shortest path precomputation + indoor airstrike shelter classification
+function _compute_nav_paths!(st::SnapSimState)::Nothing
+    nw = SNAP_NUM_WPS
+    n_tot = nw * nw
+    idx = Int32(1)
+    while idx <= n_tot
+        @inbounds begin
+            st.nav_dist[idx] = 1.0e9
+            st.nav_next[idx] = Int32(0)
+        end
+        idx += Int32(1)
+    end
+
+    i = Int32(1)
+    while i <= nw
+        @inbounds begin
+            diag = (i - Int32(1)) * nw + i
+            st.nav_dist[diag] = 0.0
+            st.nav_next[diag] = i
+            wx = st.wp_x[i]; wy = st.wp_y[i]; wz = st.wp_z[i]
+        end
+        t_sky = world_raycast(st, wx, wy + 1.55, wz, 0.0, 1.0, 0.0, 26.0)
+        @inbounds st.wp_sheltered[i] = t_sky < 25.5 ? Int32(1) : Int32(0)
+
+        @inbounds deg = st.wp_deg[i]
+        base = (i - Int32(1)) * SNAP_WP_MAX_DEG
+        e = Int32(1)
+        while e <= deg
+            @inbounds nb = st.wp_adj[base + e]
+            if nb >= Int32(1) && nb <= nw
+                @inbounds begin
+                    dx = st.wp_x[nb] - wx
+                    dy = st.wp_y[nb] - wy
+                    dz = st.wp_z[nb] - wz
+                    w = sqrt(dx * dx + dy * dy * 1.6 + dz * dz)
+                    cell = (i - Int32(1)) * nw + nb
+                    if w < st.nav_dist[cell]
+                        st.nav_dist[cell] = w
+                        st.nav_next[cell] = nb
+                    end
+                end
+            end
+            e += Int32(1)
+        end
+        i += Int32(1)
+    end
+
+    # Floyd-Warshall relaxation (30^3 = 27,000 iterations, < 0.05 ms)
+    k = Int32(1)
+    while k <= nw
+        krow = (k - Int32(1)) * nw
+        i = Int32(1)
+        while i <= nw
+            irow = (i - Int32(1)) * nw
+            @inbounds dik = st.nav_dist[irow + k]
+            if dik < 1.0e8
+                @inbounds nik = st.nav_next[irow + k]
+                j = Int32(1)
+                while j <= nw
+                    @inbounds dkj = st.nav_dist[krow + j]
+                    cand = dik + dkj
+                    @inbounds if cand < st.nav_dist[irow + j]
+                        st.nav_dist[irow + j] = cand
+                        st.nav_next[irow + j] = nik
+                    end
+                    j += Int32(1)
+                end
+            end
+            i += Int32(1)
+        end
+        k += Int32(1)
+    end
+    return nothing
+end
+
+@inline function nav_next_hop(st::SnapSimState, from_wp::Int32, goal_wp::Int32)::Int32
+    if from_wp < Int32(1) || from_wp > SNAP_NUM_WPS || goal_wp < Int32(1) || goal_wp > SNAP_NUM_WPS
+        return goal_wp
+    end
+    @inbounds nh = st.nav_next[(from_wp - Int32(1)) * SNAP_NUM_WPS + goal_wp]
+    return nh >= Int32(1) ? nh : goal_wp
+end
+
+function _nearest_wp(st::SnapSimState, x::Float64, y::Float64, z::Float64)::Int32
+    best_w = Int32(1)
+    best_d2 = 1.0e12
+    w = Int32(1)
+    while w <= SNAP_NUM_WPS
+        @inbounds begin
+            dx = st.wp_x[w] - x
+            dy = st.wp_y[w] - y
+            dz = st.wp_z[w] - z
+        end
+        d2 = dx * dx + dy * dy * 2.5 + dz * dz
+        if d2 < best_d2
+            best_d2 = d2
+            best_w = w
+        end
+        w += Int32(1)
+    end
+    return best_w
+end
+
+function _nearest_sheltered_wp(st::SnapSimState, from_wp::Int32)::Int32
+    best_w = Int32(0)
+    best_d = 1.0e12
+    row = (from_wp - Int32(1)) * SNAP_NUM_WPS
+    w = Int32(1)
+    while w <= SNAP_NUM_WPS
+        @inbounds if st.wp_sheltered[w] == Int32(1)
+            d = st.nav_dist[row + w]
+            if d < best_d
+                best_d = d
+                best_w = w
+            end
+        end
+        w += Int32(1)
+    end
+    return best_w
+end
+
+@inline function _bot_default_weapon(idx::Int32)::Int32
+    rem = (idx - Int32(1)) % Int32(3)
+    if rem == Int32(0)
+        return WEAP_CARBINE
+    elseif rem == Int32(1)
+        return WEAP_SMG
+    end
+    return WEAP_SNIPER
+end
+
+@inline function _bot_weapon_mag(w::Int32)::Int32
+    if w == WEAP_SNIPER
+        return Int32(5)
+    elseif w == WEAP_SMG
+        return Int32(32)
+    end
+    return Int32(30)
+end
+
+@inline function _push_killfeed!(st::SnapSimState, killer::Int32, victim::Int32, weap::Int32, head::Int32)::Nothing
+    cnt = st.ev_kf_count
+    if cnt < SNAP_KF_SLOTS
+        slot = cnt + Int32(1)
+        @inbounds begin
+            st.ev_kf_killer[slot] = killer
+            st.ev_kf_victim[slot] = victim
+            st.ev_kf_weap[slot]   = weap
+            st.ev_kf_head[slot]   = head
+        end
+        st.ev_kf_count = slot
+    end
+    return nothing
+end
+
 # Distance + Line-of-Sight safe spawn waypoint selection (used by BOTH player and bots!)
 function _pick_safe_spawn_wp(st::SnapSimState, ignore_bot::Int32, check_player::Bool)::Int32
     best_wp = Int32(1)
     best_score = -1.0e12
-    # Candidate spawn nodes: ground perimeter & mid lanes (1..16) plus NW derrick (27)
+    spawn_team = ignore_bot > Int32(0) ? (@inbounds st.bot_team[ignore_bot]) : st.player_team
+    # Candidate spawn nodes: ground perimeter & mid lanes (1..16) plus NW derrick (27) on Oil Yard, or 1..12 on Concourse/Boneyard
+    cand_limit = st.map_id == MAP_OILYARD ? Int32(17) : Int32(12)
     cand_idx = Int32(1)
-    while cand_idx <= Int32(17)
-        w = cand_idx <= Int32(16) ? cand_idx : Int32(27)
+    while cand_idx <= cand_limit
+        w = (st.map_id == MAP_OILYARD && cand_idx == Int32(17)) ? Int32(27) : cand_idx
         @inbounds begin
             wx = st.wp_x[w]; wy = st.wp_y[w]; wz = st.wp_z[w]
         end
         min_d2 = 1.0e9
         seen_by_enemy = false
 
-        if check_player && st.mode == Int32(1) && st.hp > 0.0 && st.respawn_timer <= 0.0
+        if check_player && st.mode == Int32(1) && st.hp > 0.0 && st.respawn_timer <= 0.0 && _is_hostile_teams(st.mode_id, spawn_team, st.player_team)
             dx = st.px - wx; dy = st.py - wy; dz = st.pz - wz
             d2 = dx * dx + dy * dy + dz * dz
             if d2 < min_d2; min_d2 = d2; end
@@ -761,9 +1658,9 @@ function _pick_safe_spawn_wp(st::SnapSimState, ignore_bot::Int32, check_player::
         end
 
         k = Int32(1)
-        while k <= SNAP_NUM_BOTS
+        while k <= st.active_bot_count
             if k != ignore_bot
-                @inbounds if st.bot_alive[k] == Int32(1)
+                @inbounds if st.bot_alive[k] == Int32(1) && _is_hostile_teams(st.mode_id, spawn_team, st.bot_team[k])
                     bx = st.bot_x[k]; by = st.bot_y[k]; bz = st.bot_z[k]
                     dx = bx - wx; dy = by - wy; dz = bz - wz
                     d2 = dx * dx + dy * dy + dz * dz
@@ -774,6 +1671,20 @@ function _pick_safe_spawn_wp(st::SnapSimState, ignore_bot::Int32, check_player::
                 end
             end
             k += Int32(1)
+        end
+
+        r = Int32(1)
+        while r <= MAX_REMOTES
+            @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && _is_hostile_teams(st.mode_id, spawn_team, st.rem_team[r])
+                rx = st.rem_x[r]; ry = st.rem_y[r]; rz = st.rem_z[r]
+                dx = rx - wx; dy = ry - wy; dz = rz - wz
+                d2 = dx * dx + dy * dy + dz * dz
+                if d2 < min_d2; min_d2 = d2; end
+                if !seen_by_enemy && d2 < 1024.0 && _has_los(st, wx, wy + 1.45, wz, rx, ry + 1.45, rz)
+                    seen_by_enemy = true
+                end
+            end
+            r += Int32(1)
         end
 
         u, nr = snap_rand01(st.rng); st.rng = nr
@@ -798,7 +1709,6 @@ function _pick_next_nav_wp(st::SnapSimState, cur_wp::Int32, prev_wp::Int32)::Int
         return nwp
     end
     base = (cur_wp - Int32(1)) * SNAP_WP_MAX_DEG
-    # Prefer a neighbor != prev_wp so bots keep flowing through lanes & up ladders/pipes
     u, nr = snap_rand01(st.rng); st.rng = nr
     start_k = Int32(1) + Int32(floor(u * Float64(deg)))
     if start_k > deg; start_k = deg; end
@@ -819,6 +1729,7 @@ end
 function _spawn_bot_at_best_wp!(st::SnapSimState, idx::Int32)::Nothing
     best_wp = _pick_safe_spawn_wp(st, idx, true)
     next_wp = _pick_next_nav_wp(st, best_wp, Int32(0))
+    bw = _bot_default_weapon(idx)
     @inbounds begin
         st.bot_x[idx] = st.wp_x[best_wp]
         st.bot_y[idx] = st.wp_y[best_wp]
@@ -830,6 +1741,7 @@ function _spawn_bot_at_best_wp!(st::SnapSimState, idx::Int32)::Nothing
         st.bot_respawn[idx] = 0.0
         st.bot_wp[idx] = next_wp
         st.bot_prev_wp[idx] = best_wp
+        st.bot_goal_wp[idx] = next_wp
         st.bot_on_ladder[idx] = Int32(0)
         st.bot_target[idx] = Int32(-1)
         st.bot_stuck_t[idx] = 0.0
@@ -840,17 +1752,141 @@ function _spawn_bot_at_best_wp!(st::SnapSimState, idx::Int32)::Nothing
         st.bot_hit_flash[idx] = 0.0
         st.bot_fire_ping[idx] = 0.0
         st.bot_uav_age[idx] = 99.0
+        st.bot_weap[idx] = bw
+        st.bot_ammo[idx] = _bot_weapon_mag(bw)
+        st.bot_reload_t[idx] = 0.0
+        st.bot_stun_t[idx] = 0.0
+        st.bot_alert_t[idx] = 0.0
+        st.bot_alert_x[idx] = 0.0
+        st.bot_alert_z[idx] = 0.0
     end
     return nothing
+end
+
+function _recompute_active_bot_count!(st::SnapSimState)::Nothing
+    base_bots = st.mode_id == MODE_1V1 ? Int32(1) : SNAP_NUM_BOTS
+    rem_cnt = Int32(0)
+    r = Int32(1)
+    while r <= MAX_REMOTES
+        @inbounds if st.rem_active[r] == Int32(1)
+            rem_cnt += Int32(1)
+        end
+        r += Int32(1)
+    end
+    target = base_bots - rem_cnt
+    if target < Int32(0); target = Int32(0); end
+    if target > SNAP_NUM_BOTS; target = SNAP_NUM_BOTS; end
+    st.active_bot_count = target
+    b = target + Int32(1)
+    while b <= SNAP_NUM_BOTS
+        @inbounds begin
+            st.bot_alive[b] = Int32(0)
+            st.bot_respawn[b] = 999.0
+            st.bot_on_ladder[b] = Int32(0)
+        end
+        b += Int32(1)
+    end
+    return nothing
+end
+
+function snap_set_remote_player!(
+    st::SnapSimState,
+    idx::Int32,
+    active::Int32,
+    x::Float64,
+    y::Float64,
+    z::Float64,
+    yaw::Float64,
+    pitch::Float64,
+    hp::Float64,
+    team::Int32,
+    weap::Int32,
+    fire_flag::Int32,
+    kills::Int32,
+    deaths::Int32,
+)::Nothing
+    ensure_snap_buffers!(st)
+    if idx < Int32(1) || idx > MAX_REMOTES
+        return nothing
+    end
+    @inbounds begin
+        st.rem_active[idx] = active != Int32(0) ? Int32(1) : Int32(0)
+        st.rem_x[idx]      = x
+        st.rem_y[idx]      = y
+        st.rem_z[idx]      = z
+        st.rem_yaw[idx]    = yaw
+        st.rem_pitch[idx]  = pitch
+        st.rem_hp[idx]     = hp
+        st.rem_team[idx]   = team
+        st.rem_weap[idx]   = weap
+        if fire_flag != Int32(0)
+            st.rem_fire_t[idx] = 0.18
+        end
+        st.rem_kills[idx]  = kills
+        st.rem_deaths[idx] = deaths
+    end
+    _recompute_active_bot_count!(st)
+    return nothing
+end
+
+function _assign_bot_teams!(st::SnapSimState)::Nothing
+    i = Int32(1)
+    while i <= SNAP_NUM_BOTS
+        @inbounds if st.mode_id == MODE_TDM || st.mode_id == MODE_DOM
+            # Bots 1..2 join Team A (with player), Bots 3..6 form Team B
+            st.bot_team[i] = i <= Int32(2) ? Int32(1) : Int32(2)
+        else
+            st.bot_team[i] = Int32(2)
+        end
+        i += Int32(1)
+    end
+    return nothing
+end
+
+function snap_init_map!(st::SnapSimState, map_id::Int32, mode_id::Int32)::Nothing
+    ensure_snap_buffers!(st)
+    mid = (map_id >= MAP_OILYARD && map_id <= MAP_BONEYARD) ? map_id : MAP_OILYARD
+    gid = (mode_id >= MODE_FFA && mode_id <= MODE_1V1) ? mode_id : MODE_FFA
+    st.map_id = mid
+    st.mode_id = gid
+    st.score_limit = mode_default_score_limit(gid)
+    st.team_score_a = Int32(0)
+    st.team_score_b = Int32(0)
+    st.dom_score_accum = 0.0
+
+    if mid == MAP_CONCOURSE
+        _build_concourse_map!(st)
+        _build_concourse_waypoints!(st)
+    elseif mid == MAP_BONEYARD
+        _build_boneyard_map!(st)
+        _build_boneyard_waypoints!(st)
+    else
+        _build_yard09_map!(st)
+        _build_waypoints!(st)
+    end
+    _compute_nav_paths!(st)
+    _assign_bot_teams!(st)
+    _recompute_active_bot_count!(st)
+    return nothing
+end
+
+function snap_init_map!(st::SnapSimState, map_id::Int32)::Nothing
+    return snap_init_map!(st, map_id, st.mode_id)
 end
 
 function ensure_snap_buffers!(st::SnapSimState)::Nothing
     if st.initialized == Int32(1)
         return nothing
     end
-    st.ammo_mag = zeros(Int32, 3)
-    st.ammo_res = zeros(Int32, 3)
+    st.ammo_mag = zeros(Int32, Int(SNAP_NUM_WEAPS))
+    st.ammo_res = zeros(Int32, Int(SNAP_NUM_WEAPS))
     _reset_ammo!(st)
+
+    st.flag_x     = zeros(Float64, Int(SNAP_NUM_FLAGS))
+    st.flag_y     = zeros(Float64, Int(SNAP_NUM_FLAGS))
+    st.flag_z     = zeros(Float64, Int(SNAP_NUM_FLAGS))
+    st.flag_owner = zeros(Int32,   Int(SNAP_NUM_FLAGS))
+    st.flag_prog  = zeros(Float32, Int(SNAP_NUM_FLAGS))
 
     st.b_cx  = zeros(Float64, Int(SNAP_MAX_BRUSHES))
     st.b_cy  = zeros(Float64, Int(SNAP_MAX_BRUSHES))
@@ -859,16 +1895,17 @@ function ensure_snap_buffers!(st::SnapSimState)::Nothing
     st.b_hy  = zeros(Float64, Int(SNAP_MAX_BRUSHES))
     st.b_hz  = zeros(Float64, Int(SNAP_MAX_BRUSHES))
     st.b_mat = zeros(Int32,   Int(SNAP_MAX_BRUSHES))
-    _build_yard09_map!(st)
 
     nw = Int(SNAP_NUM_WPS)
-    st.wp_x      = zeros(Float64, nw)
-    st.wp_y      = zeros(Float64, nw)
-    st.wp_z      = zeros(Float64, nw)
-    st.wp_adj    = zeros(Int32, nw * Int(SNAP_WP_MAX_DEG))
-    st.wp_deg    = zeros(Int32, nw)
-    st.wp_ladder = zeros(Int32, nw)
-    _build_waypoints!(st)
+    st.wp_x         = zeros(Float64, nw)
+    st.wp_y         = zeros(Float64, nw)
+    st.wp_z         = zeros(Float64, nw)
+    st.wp_adj       = zeros(Int32,   nw * Int(SNAP_WP_MAX_DEG))
+    st.wp_deg       = zeros(Int32,   nw)
+    st.wp_ladder    = zeros(Int32,   nw)
+    st.nav_next     = zeros(Int32,   nw * nw)
+    st.nav_dist     = zeros(Float64, nw * nw)
+    st.wp_sheltered = zeros(Int32,   nw)
 
     nb = Int(SNAP_NUM_BOTS)
     st.bot_x         = zeros(Float64, nb)
@@ -889,7 +1926,6 @@ function ensure_snap_buffers!(st::SnapSimState)::Nothing
     st.bot_kills     = zeros(Int32, nb)
     st.bot_deaths    = zeros(Int32, nb)
     st.bot_team      = zeros(Int32, nb)
-
     st.bot_fire_ping = zeros(Float64, nb)
     st.bot_uav_x     = zeros(Float64, nb)
     st.bot_uav_y     = zeros(Float64, nb)
@@ -899,17 +1935,48 @@ function ensure_snap_buffers!(st::SnapSimState)::Nothing
     st.bot_prev_wp   = zeros(Int32, nb)
     st.bot_target    = zeros(Int32, nb)
     st.bot_stuck_t   = zeros(Float64, nb)
+    st.bot_weap      = zeros(Int32, nb)
+    st.bot_ammo      = zeros(Int32, nb)
+    st.bot_reload_t  = zeros(Float64, nb)
+    st.bot_stun_t    = zeros(Float64, nb)
+    st.bot_alert_t   = zeros(Float64, nb)
+    st.bot_alert_x   = zeros(Float64, nb)
+    st.bot_alert_z   = zeros(Float64, nb)
+    st.bot_goal_wp   = zeros(Int32, nb)
 
-    i = Int32(1)
-    while i <= SNAP_NUM_BOTS
-        @inbounds begin
-            st.bot_team[i] = Int32(1)
-            st.bot_uav_age[i] = 99.0
-            st.bot_target[i] = Int32(-1)
-        end
-        _spawn_bot_at_best_wp!(st, i)
-        i += Int32(1)
-    end
+    nr = Int(MAX_REMOTES)
+    st.rem_active = zeros(Int32, nr)
+    st.rem_x      = zeros(Float64, nr)
+    st.rem_y      = zeros(Float64, nr)
+    st.rem_z      = zeros(Float64, nr)
+    st.rem_yaw    = zeros(Float64, nr)
+    st.rem_pitch  = zeros(Float64, nr)
+    st.rem_hp     = zeros(Float64, nr)
+    st.rem_team   = zeros(Int32, nr)
+    st.rem_weap   = zeros(Int32, nr)
+    st.rem_fire_t = zeros(Float64, nr)
+    st.rem_hit_t  = zeros(Float64, nr)
+    st.rem_kills  = zeros(Int32, nr)
+    st.rem_deaths = zeros(Int32, nr)
+
+    nkc = Int(KC_LEN)
+    st.kc_px       = zeros(Float64, nkc)
+    st.kc_py       = zeros(Float64, nkc)
+    st.kc_pz       = zeros(Float64, nkc)
+    st.kc_yaw      = zeros(Float64, nkc)
+    st.kc_pitch    = zeros(Float64, nkc)
+    st.kc_weap_buf = zeros(Int32,   nkc)
+    st.kc_ads      = zeros(Float64, nkc)
+    st.kc_fire     = zeros(Int32,   nkc)
+    st.kc_bx       = zeros(Float64, nkc * nb)
+    st.kc_by       = zeros(Float64, nkc * nb)
+    st.kc_bz       = zeros(Float64, nkc * nb)
+
+    nkf = Int(SNAP_KF_SLOTS)
+    st.ev_kf_killer = zeros(Int32, nkf)
+    st.ev_kf_victim = zeros(Int32, nkf)
+    st.ev_kf_weap   = zeros(Int32, nkf)
+    st.ev_kf_head   = zeros(Int32, nkf)
 
     nt = Int(SNAP_MAX_TRACERS)
     st.tr_x0   = zeros(Float64, nt)
@@ -923,6 +1990,17 @@ function ensure_snap_buffers!(st::SnapSimState)::Nothing
     st.tr_next = Int32(1)
 
     st.initialized = Int32(1)
+    snap_init_map!(st, st.map_id, st.mode_id)
+
+    i = Int32(1)
+    while i <= st.active_bot_count
+        @inbounds begin
+            st.bot_uav_age[i] = 99.0
+            st.bot_target[i] = Int32(-1)
+        end
+        _spawn_bot_at_best_wp!(st, i)
+        i += Int32(1)
+    end
     return nothing
 end
 
@@ -946,7 +2024,7 @@ function _collides_world(st::SnapSimState, x::Float64, y::Float64, z::Float64, r
     n = st.brush_count
     i = Int32(1)
     while i <= n
-        @inbounds if st.b_mat[i] == Int32(7)
+        @inbounds if st.b_mat[i] == MAT_LADDER
             i += Int32(1); continue
         end
         @inbounds begin
@@ -962,13 +2040,11 @@ function _collides_world(st::SnapSimState, x::Float64, y::Float64, z::Float64, r
     return false
 end
 
-# Checks specifically for overhead ceilings/lintels (bottom above y + 0.35m) so ground-level side props
-# never falsely force a standing player into crouch/prone.
 function _has_overhead_ceiling(st::SnapSimState, x::Float64, y::Float64, z::Float64, r::Float64, h::Float64)::Bool
     n = st.brush_count
     i = Int32(1)
     while i <= n
-        @inbounds if st.b_mat[i] == Int32(7)
+        @inbounds if st.b_mat[i] == MAT_LADDER
             i += Int32(1); continue
         end
         @inbounds begin
@@ -990,17 +2066,17 @@ function _floor_height_under(st::SnapSimState, x::Float64, y::Float64, z::Float6
     n = st.brush_count
     i = Int32(1)
     while i <= n
-        @inbounds if st.b_mat[i] == Int32(7)
+        @inbounds if st.b_mat[i] == MAT_LADDER
             i += Int32(1); continue
         end
         @inbounds begin
-            cx = st.b_cx[i]; cz = st.b_cz[i]
-            hx = st.b_hx[i]; hz = st.b_hz[i]
-            if (x + r) > (cx - hx) && (x - r) < (cx + hx) && (z + r) > (cz - hz) && (z - r) < (cz + hz)
-                top = st.b_cy[i] + st.b_hy[i]
-                if top <= (y + step_allow) && top > best
-                    best = top
-                end
+            cx = st.b_cx[i]; cy = st.b_cy[i]; cz = st.b_cz[i]
+            hx = st.b_hx[i]; hy = st.b_hy[i]; hz = st.b_hz[i]
+        end
+        if (x + r) > (cx - hx) && (x - r) < (cx + hx) && (z + r) > (cz - hz) && (z - r) < (cz + hz)
+            top = cy + hy
+            if top <= (y + step_allow) && top > best
+                best = top
             end
         end
         i += Int32(1)
@@ -1012,8 +2088,8 @@ function _find_touching_ladder(st::SnapSimState, x::Float64, y::Float64, z::Floa
     n = st.brush_count
     i = Int32(1)
     while i <= n
-        @inbounds if st.b_mat[i] == Int32(7)
-            if aabb_overlap(x, y, y + h, z, r + 0.14, st.b_cx[i], st.b_cy[i], st.b_cz[i], st.b_hx[i], st.b_hy[i], st.b_hz[i])
+        @inbounds if st.b_mat[i] == MAT_LADDER
+            if aabb_overlap(x, y, y + h, z, r + 0.16, st.b_cx[i], st.b_cy[i], st.b_cz[i], st.b_hx[i], st.b_hy[i], st.b_hz[i])
                 return i
             end
         end
@@ -1022,44 +2098,41 @@ function _find_touching_ladder(st::SnapSimState, x::Float64, y::Float64, z::Floa
     return Int32(-1)
 end
 
-# Compute unit horizontal exit normal pointing from ladder INTO the top deck
 function _ladder_exit_normal(st::SnapSimState, li::Int32)::Tuple{Float64, Float64}
     @inbounds begin
-        lcx = st.b_cx[li]; lcy = st.b_cy[li]; lcz = st.b_cz[li]
-        lhx = st.b_hx[li]; lhy = st.b_hy[li]; lhz = st.b_hz[li]
+        lcx = st.b_cx[li]
+        lcz = st.b_cz[li]
+        lhx = st.b_hx[li]
+        lhz = st.b_hz[li]
     end
-    ltop = lcy + lhy
     if lhx >= lhz
-        fn = _floor_height_under(st, lcx, ltop + 0.25, lcz - 0.90, 0.25, 0.45)
-        fs = _floor_height_under(st, lcx, ltop + 0.25, lcz + 0.90, 0.25, 0.45)
-        return fn >= fs ? (0.0, -1.0) : (0.0, 1.0)
+        return (0.0, lcz >= 0.0 ? -1.0 : 1.0)
     else
-        fw = _floor_height_under(st, lcx - 0.90, ltop + 0.25, lcz, 0.25, 0.45)
-        fe = _floor_height_under(st, lcx + 0.90, ltop + 0.25, lcz, 0.25, 0.45)
-        return fw >= fe ? (-1.0, 0.0) : (1.0, 0.0)
+        return (lcx >= 0.0 ? -1.0 : 1.0, 0.0)
     end
 end
 
-# Detect when a player standing at the top edge of a ladder moves toward it to climb DOWN
 function _find_top_entry_ladder(st::SnapSimState, x::Float64, y::Float64, z::Float64, r::Float64, wish_vx::Float64, wish_vz::Float64)::Int32
+    wspd = sqrt(wish_vx * wish_vx + wish_vz * wish_vz)
+    if wspd < 0.25
+        return Int32(-1)
+    end
+    wdx = wish_vx / wspd; wdz = wish_vz / wspd
     n = st.brush_count
     i = Int32(1)
     while i <= n
-        @inbounds if st.b_mat[i] == Int32(7)
+        @inbounds if st.b_mat[i] == MAT_LADDER
             lcx = st.b_cx[i]; lcy = st.b_cy[i]; lcz = st.b_cz[i]
-            lhx = st.b_hx[i]; lhy = st.b_hy[i]; lhz = st.b_hz[i]
-            ltop = lcy + lhy
-            if y >= ltop - 0.55 && y <= ltop + 0.45
+            ltop = lcy + st.b_hy[i]
+            if snap_abs(y - ltop) < 0.55
                 enx, enz = _ladder_exit_normal(st, i)
-                # Vector from ladder into deck is (enx, enz); player on deck has positive projection along (enx, enz)
-                dx = x - lcx; dz = z - lcz
-                along = dx * enx + dz * enz
-                lat = snap_abs(dx * (-enz) + dz * enx)
-                lat_max = (lhx >= lhz ? lhx : lhz) + r + 0.25
-                # Moving toward the ladder means wish velocity has positive dot with (-enx, -enz)
-                toward_lad = wish_vx * (-enx) + wish_vz * (-enz)
-                if along > 0.05 && along < 1.25 && lat <= lat_max && toward_lad > 0.6
-                    return i
+                if (wdx * (-enx) + wdz * (-enz)) > 0.35
+                    dx = x - lcx; dz = z - lcz
+                    along = dx * enx + dz * enz
+                    lat = snap_abs(dx * (-enz) + dz * enx)
+                    if along > 0.15 && along < (1.05 + r) && lat < 0.65
+                        return i
+                    end
                 end
             end
         end
@@ -1078,16 +2151,13 @@ end
 
 function _move_horizontal_step(st::SnapSimState, x::Float64, y::Float64, z::Float64, dx::Float64, dz::Float64, r::Float64, h::Float64)::Tuple{Float64, Float64, Float64}
     nx = x; ny = y; nz = z
-    # Try full diagonal move first (prevents corner snagging & unnecessary axis splitting)
     if !_collides_world(st, x + dx, y, z + dz, r, h)
         return (x + dx, y, z + dz)
     end
-    # Check smooth diagonal step-up (stairs, sloped exhaust pipes, low curbs)
     cand_diag = _floor_height_under(st, x + dx, y, z + dz, r, IW4_STEP_SIZE)
     if cand_diag > y + 0.005 && !_collides_world(st, x + dx, cand_diag, z + dz, r, h)
         return (x + dx, cand_diag, z + dz)
     end
-    # Axis-separated slide with 5-step binary bisect so player glides flush against walls with zero sticky gap
     if snap_abs(dx) > 1.0e-7
         tx = nx + dx
         if !_collides_world(st, tx, ny, nz, r, h)
@@ -1139,10 +2209,60 @@ function _move_horizontal_step(st::SnapSimState, x::Float64, y::Float64, z::Floa
     return (nx, ny, nz)
 end
 
+function equip_weapon!(st::SnapSimState, w::Int32)::Nothing
+    ensure_snap_buffers!(st)
+    if w >= WEAP_CARBINE && w <= WEAP_DEAGLE
+        if w <= WEAP_SMG
+            st.class_primary = w
+        else
+            st.class_secondary = w
+        end
+        if w != st.weapon
+            st.weapon = w
+            st.reload_timer = 0.0
+            st.weap_swap_timer = 0.22f0
+            st.switch_timer = 0.22
+            st.ads = 0.0
+            st.fire_cd = 0.16
+            st.sway_yaw = 0.0
+            st.sway_pitch = 0.0
+        end
+    end
+    return nothing
+end
+
+# slot: 1 = primary, 2 = secondary, 0 = toggle primary <-> secondary
+function snap_swap_weapon!(st::SnapSimState, slot::Int32)::Nothing
+    ensure_snap_buffers!(st)
+    target = st.weapon
+    if slot == Int32(1)
+        target = st.class_primary
+    elseif slot == Int32(2)
+        target = st.class_secondary
+    else
+        target = (st.weapon == st.class_primary) ? st.class_secondary : st.class_primary
+    end
+    if target != st.weapon
+        st.weapon = target
+        st.reload_timer = 0.0
+        st.weap_swap_timer = 0.22f0
+        st.switch_timer = 0.22
+        st.ads = 0.0
+        st.fire_cd = 0.16
+        st.sway_yaw = 0.0
+        st.sway_pitch = 0.0
+    end
+    return nothing
+end
+
 function snap_set_loadout!(st::SnapSimState, weapon_id::Int32, perk1::Int32, perk2::Int32, perk3::Int32)::Nothing
     ensure_snap_buffers!(st)
-    if weapon_id >= Int32(0) && weapon_id <= Int32(2)
+    if weapon_id >= WEAP_CARBINE && weapon_id <= WEAP_SMG
+        st.class_primary = weapon_id
         st.weapon = weapon_id
+    elseif weapon_id == WEAP_DEAGLE
+        st.class_secondary = WEAP_DEAGLE
+        st.weapon = WEAP_DEAGLE
     end
     st.perk1 = perk1 == Int32(1) ? Int32(1) : Int32(0)
     st.perk2 = perk2 == Int32(1) ? Int32(1) : Int32(0)
@@ -1150,13 +2270,52 @@ function snap_set_loadout!(st::SnapSimState, weapon_id::Int32, perk1::Int32, per
     return nothing
 end
 
+function _set_initial_map_spawn!(st::SnapSimState)::Nothing
+    if st.map_id == MAP_CONCOURSE
+        # SW Terminal open hall (map_specs.json spawn 2) facing NE toward Flag B & Jetbridge (26m LOS!)
+        st.px = -10.5; st.py = 0.0; st.pz = 17.5
+        st.yaw = atan(-3.5 - st.px, -(0.0 - st.pz))
+        st.pitch = 0.02
+    elseif st.map_id == MAP_BONEYARD
+        # SW Scrapyard open lane (map_specs.json spawn 1) facing NE toward Central Fuselage (21m LOS!)
+        st.px = -17.2; st.py = 0.0; st.pz = 16.8
+        st.yaw = atan(0.0 - st.px, -(0.0 - st.pz))
+        st.pitch = 0.02
+    else
+        # Iconic Oil Yard SW open lane facing NE straight toward the central Refinery Tower (LOS >= 14m!)
+        st.px = -13.8; st.py = 0.0; st.pz = 12.2
+        dx = 0.0 - st.px
+        dz = 0.0 - st.pz
+        dy = 3.2 - PLR_STAND_EYE
+        st.yaw = atan(dx, -dz)
+        st.pitch = atan(dy, sqrt(dx * dx + dz * dz))
+    end
+    return nothing
+end
+
+function reset_sim!(st::SnapSimState)::Nothing
+    return snap_start_match!(st, st.class_primary)
+end
+
 function snap_start_match!(st::SnapSimState, weapon_id::Int32)::Nothing
     ensure_snap_buffers!(st)
     st.mode = Int32(1)
     st.match_time = 600.0
-    st.px = -9.6; st.py = 0.0; st.pz = 15.8
+    st.score_limit = mode_default_score_limit(st.mode_id)
+    st.team_score_a = Int32(0)
+    st.team_score_b = Int32(0)
+    st.dom_score_accum = 0.0
+    fi = Int32(1)
+    while fi <= SNAP_NUM_FLAGS
+        @inbounds begin
+            st.flag_owner[fi] = Int32(0)
+            st.flag_prog[fi]  = 0.0f0
+        end
+        fi += Int32(1)
+    end
+
+    _set_initial_map_spawn!(st)
     st.vx = 0.0; st.vy = 0.0; st.vz = 0.0
-    st.yaw = 0.46; st.pitch = 0.04
     st.eye_h = PLR_STAND_EYE
     st.grounded = Int32(1)
     st.stance = STANCE_STAND
@@ -1164,23 +2323,47 @@ function snap_start_match!(st::SnapSimState, weapon_id::Int32)::Nothing
     st.sprint_rem = IW4_SPRINT_TIME
     st.land_slow = 0.0; st.sprint_out = 0.0; st.on_ladder = Int32(0); st.coyote_t = 0.0; st.jump_buf_t = 0.0; st.prev_jump = Int32(0)
     st.hp = 100.0; st.regen_delay = 0.0; st.hurt_flash = 0.0; st.respawn_timer = 0.0
-    st.weapon = weapon_id >= Int32(0) && weapon_id <= Int32(2) ? weapon_id : WEAP_CARBINE
+    if weapon_id >= WEAP_CARBINE && weapon_id <= WEAP_SMG
+        st.class_primary = weapon_id
+        st.weapon = weapon_id
+    elseif weapon_id == WEAP_DEAGLE
+        st.weapon = WEAP_DEAGLE
+    else
+        st.class_primary = WEAP_CARBINE
+        st.weapon = WEAP_CARBINE
+    end
+    st.class_secondary = WEAP_DEAGLE
     st.ads = 0.0; st.recoil_pitch = 0.0; st.recoil_yaw = 0.0; st.recoil_kick = 0.0
+    st.flinch_pitch = 0.0; st.flinch_yaw = 0.0
     st.sway_yaw = 0.0; st.sway_pitch = 0.0; st.breath_timer = IW4_BREATH_MAX; st.breath_cooldown = 0.0; st.fall_punch = 0.0
     st.mantle_t = 0.0; st.mantle_dur = 0.24
     st.mantle_x0 = 0.0; st.mantle_y0 = 0.0; st.mantle_z0 = 0.0
     st.mantle_x1 = 0.0; st.mantle_y1 = 0.0; st.mantle_z1 = 0.0
     st.air_peak_y = 0.0; st.jump_fatigue = 0.0
-    st.fire_cd = 0.0; st.reload_timer = 0.0; st.switch_timer = 0.0; st.muzzle_flash = 0.0
+    st.fire_cd = 0.0; st.reload_timer = 0.0; st.switch_timer = 0.0; st.weap_swap_timer = 0.0f0; st.muzzle_flash = 0.0
+    st.melee_timer = 0.0f0; st.melee_lunge_t = 0.0f0; st.ev_melee = Int32(0); st.prev_extra = Int32(0)
+    st.frag_active = Int32(0); st.frag_fuse = 0.0; st.ev_frag_boom = Int32(0)
+    st.stun_active = Int32(0); st.stun_fuse = 0.0; st.ev_stun_boom = Int32(0); st.player_stun_t = 0.0f0
+    st.ev_wallbang = Int32(0)
     st.hit_timer = 0.0; st.hit_kind = Int32(0)
     st.kills = Int32(0); st.deaths = Int32(0); st.score = Int32(0)
     st.streak = Int32(0); st.uav_ready = Int32(0); st.uav_timer = 0.0; st.uav_sweep_phase = 0.0
     st.strike_ready = Int32(0); st.strike_timer = 0.0; st.strike_x = 0.0; st.strike_z = 0.0
     st.strike_blasts_left = Int32(0); st.strike_blast_cd = 0.0
+    st.streak_harrier_ready = Int32(0); st.harrier_timer = 0.0f0; st.harrier_fire_t = 0.0f0
+    st.harrier_x = 0.0; st.harrier_y = 16.5; st.harrier_z = 0.0; st.harrier_yaw = 0.0; st.harrier_angle = 0.0
+    st.ev_harrier_shot = Int32(0)
     st.ev_strike_launch = Int32(0); st.ev_strike_impact = Int32(0)
     st.ev_bot_shot = Int32(0); st.bot_kill_killer = Int32(-1); st.bot_kill_victim = Int32(-1)
+    st.ev_kf_count = Int32(0)
+    st.ev_hit_remote_idx = Int32(-1); st.ev_hit_remote_dmg = 0.0; st.ev_hit_remote_head = Int32(0)
+    st.kc_head = Int32(1); st.kc_count = Int32(0); st.kc_active = Int32(0); st.kc_play_t = 0.0
+    st.kc_play_idx = Int32(1); st.kc_killer = Int32(-1); st.kc_victim = Int32(-1); st.kc_weap = Int32(0)
     st.first_blood_done = Int32(0); st.last_kill_time = -99.0; st.multi_kill = Int32(0)
     _reset_ammo!(st)
+
+    _assign_bot_teams!(st)
+    _recompute_active_bot_count!(st)
 
     i = Int32(1)
     while i <= SNAP_NUM_BOTS
@@ -1194,7 +2377,7 @@ function snap_start_match!(st::SnapSimState, weapon_id::Int32)::Nothing
         i += Int32(1)
     end
     i = Int32(1)
-    while i <= SNAP_NUM_BOTS
+    while i <= st.active_bot_count
         _spawn_bot_at_best_wp!(st, i)
         i += Int32(1)
     end
@@ -1215,24 +2398,204 @@ function _respawn_player!(st::SnapSimState)::Nothing
     st.land_slow = 0.0; st.sprint_out = 0.0
     st.mantle_t = 0.0; st.air_peak_y = st.py; st.jump_fatigue = 0.0
     st.hp = 100.0; st.regen_delay = 0.0; st.hurt_flash = 0.0; st.fall_punch = 0.0
-    st.reload_timer = 0.0; st.ads = 0.0
+    st.flinch_pitch = 0.0; st.flinch_yaw = 0.0
+    st.reload_timer = 0.0; st.ads = 0.0; st.player_stun_t = 0.0f0
+    st.melee_timer = 0.0f0; st.melee_lunge_t = 0.0f0
     st.recoil_pitch = 0.0; st.recoil_yaw = 0.0; st.recoil_kick = 0.0
     st.sway_yaw = 0.0; st.sway_pitch = 0.0; st.breath_timer = IW4_BREATH_MAX; st.breath_cooldown = 0.0
     _reset_ammo!(st)
     return nothing
 end
 
-function _award_player_kill!(st::SnapSimState, bot_idx::Int32, headshot::Bool)::Nothing
+# =============================================================================
+# FINAL KILLCAM CIRCULAR REPLAY BUFFER (KC_LEN = 240, 4s @ 60Hz)
+# =============================================================================
+function _record_killcam_frame!(st::SnapSimState)::Nothing
+    idx = st.kc_head
+    @inbounds begin
+        st.kc_px[idx]       = st.px
+        st.kc_py[idx]       = st.py
+        st.kc_pz[idx]       = st.pz
+        st.kc_yaw[idx]      = st.yaw
+        st.kc_pitch[idx]    = st.pitch
+        st.kc_weap_buf[idx] = st.weapon
+        st.kc_ads[idx]      = st.ads
+        st.kc_fire[idx]     = st.ev_shot > Int32(0) ? Int32(1) : Int32(0)
+    end
+    base = (idx - Int32(1)) * SNAP_NUM_BOTS
+    b = Int32(1)
+    while b <= SNAP_NUM_BOTS
+        @inbounds begin
+            st.kc_bx[base + b] = st.bot_x[b]
+            st.kc_by[base + b] = st.bot_y[b]
+            st.kc_bz[base + b] = st.bot_z[b]
+        end
+        b += Int32(1)
+    end
+    nxt = idx + Int32(1)
+    if nxt > KC_LEN; nxt = Int32(1); end
+    st.kc_head = nxt
+    if st.kc_count < KC_LEN
+        st.kc_count += Int32(1)
+    end
+    return nothing
+end
+
+function _trigger_final_killcam!(st::SnapSimState, killer::Int32, victim::Int32, weap::Int32)::Nothing
+    if st.kc_active == Int32(1) || st.mode == Int32(2)
+        return nothing
+    end
+    # Ensure at least the winning frame is recorded in the replay buffer
+    _record_killcam_frame!(st)
+    st.kc_active = Int32(1)
+    st.kc_play_t = 0.0
+    st.kc_killer = killer
+    st.kc_victim = victim
+    st.kc_weap   = weap
+    return nothing
+end
+
+function _tick_killcam!(st::SnapSimState, dt::Float64)::Nothing
+    st.kc_play_t += dt
+    t = st.kc_play_t
+    if t >= 3.6
+        st.kc_active = Int32(0)
+        st.mode = Int32(2)
+        return nothing
+    end
+    # 3.6s replay: 1.0x speed for [0, 2.6s], 0.65x slow-mo on the final second [2.6, 3.6s]
+    eff_t = t < 2.6 ? t : (2.6 + (t - 2.6) * 0.65)
+    frac = snap_clamp(eff_t / 3.25, 0.0, 1.0)
+    cnt = st.kc_count
+    if cnt <= Int32(0)
+        st.kc_active = Int32(0)
+        st.mode = Int32(2)
+        return nothing
+    end
+    oldest = cnt < KC_LEN ? Int32(1) : st.kc_head
+    offset = Int32(floor(frac * Float64(cnt - Int32(1))))
+    if offset >= cnt; offset = cnt - Int32(1); end
+    frame_idx = ((oldest - Int32(1) + offset) % KC_LEN) + Int32(1)
+    st.kc_play_idx = frame_idx
+
+    @inbounds begin
+        st.px     = st.kc_px[frame_idx]
+        st.py     = st.kc_py[frame_idx]
+        st.pz     = st.kc_pz[frame_idx]
+        st.yaw    = st.kc_yaw[frame_idx]
+        st.pitch  = st.kc_pitch[frame_idx]
+        st.weapon = st.kc_weap_buf[frame_idx]
+        st.ads    = st.kc_ads[frame_idx]
+        if st.kc_fire[frame_idx] == Int32(1)
+            st.muzzle_flash = 0.05
+        end
+    end
+    base = (frame_idx - Int32(1)) * SNAP_NUM_BOTS
+    b = Int32(1)
+    while b <= SNAP_NUM_BOTS
+        @inbounds begin
+            st.bot_x[b] = st.kc_bx[base + b]
+            st.bot_y[b] = st.kc_by[base + b]
+            st.bot_z[b] = st.kc_bz[base + b]
+        end
+        b += Int32(1)
+    end
+    return nothing
+end
+
+# =============================================================================
+# DAMAGE, FLINCH, KILL AWARDS & MULTI-MODE SCORING
+# =============================================================================
+function _damage_player!(
+    st::SnapSimState,
+    dmg::Float64,
+    from_x::Float64,
+    from_z::Float64,
+    killer_id::Int32,
+    killer_weap::Int32,
+    apply_flinch::Bool,
+)::Nothing
+    if st.mode != Int32(1) || st.hp <= 0.0 || st.respawn_timer > 0.0 || st.kc_active == Int32(1)
+        return nothing
+    end
+    st.hp -= dmg
+    st.regen_delay = 5.0
+    st.hurt_flash = snap_clamp(0.42 + dmg * 0.005, 0.42, 0.85)
+    st.hurt_dir = snap_wrap_angle(atan(from_x - st.px, -(from_z - st.pz)) - st.yaw)
+    st.ev_hurt = Int32(1)
+
+    if apply_flinch
+        u, nr = snap_rand01(st.rng); st.rng = nr
+        kick = (st.weapon == WEAP_SNIPER && st.ads > 0.5) ? 0.052 : 0.032
+        st.flinch_pitch = snap_clamp(st.flinch_pitch + kick, -0.18, 0.18)
+        st.flinch_yaw   = snap_clamp(st.flinch_yaw + (u - 0.5) * kick * 0.9, -0.14, 0.14)
+    end
+
+    if st.hp <= 0.0
+        st.hp = 0.0
+        st.deaths += Int32(1)
+        st.streak = Int32(0)
+        st.respawn_timer = 1.8
+        st.ev_player_died = Int32(1)
+        _push_killfeed!(st, killer_id, Int32(0), killer_weap, Int32(0))
+        if killer_id >= Int32(1) && killer_id <= SNAP_NUM_BOTS
+            @inbounds begin
+                st.bot_kills[killer_id] += Int32(1)
+                bkills = st.bot_kills[killer_id]
+                bteam = st.bot_team[killer_id]
+            end
+            st.bot_kill_killer = killer_id
+            st.bot_kill_victim = Int32(0)
+            if st.mode_id == MODE_TDM
+                if bteam == Int32(1); st.team_score_a += Int32(1); else; st.team_score_b += Int32(1); end
+                if st.team_score_a >= st.score_limit || st.team_score_b >= st.score_limit
+                    _trigger_final_killcam!(st, killer_id, Int32(0), killer_weap)
+                end
+            elseif st.mode_id == MODE_FFA || st.mode_id == MODE_1V1
+                if bkills >= st.score_limit
+                    _trigger_final_killcam!(st, killer_id, Int32(0), killer_weap)
+                end
+            end
+        end
+    end
+    return nothing
+end
+
+function _alert_bot_from_damage!(st::SnapSimState, b::Int32, sx::Float64, sz::Float64)::Nothing
+    @inbounds begin
+        st.bot_alert_t[b] = 2.6
+        st.bot_alert_x[b] = sx
+        st.bot_alert_z[b] = sz
+        # Instant damage-direction reaction snap toward attacker
+        dx = sx - st.bot_x[b]
+        dz = sz - st.bot_z[b]
+        if (dx * dx + dz * dz) > 0.04
+            st.bot_yaw[b] = atan(dx, -dz)
+        end
+    end
+    return nothing
+end
+
+function _award_player_kill!(st::SnapSimState, bot_idx::Int32, headshot::Bool, kill_weap::Int32)::Nothing
     st.kills += Int32(1)
     st.streak += Int32(1)
     if st.streak > st.best_streak; st.best_streak = st.streak; end
 
-    # Exact MW2 FFA scoring (+50 per kill in FFA, +50 bonus for headshot/first blood)
+    # Exact MW2 scoring (+50 per kill, +100 headshot; TDM adds +1 team score)
     st.score += headshot ? Int32(100) : Int32(50)
+    if st.mode_id == MODE_TDM
+        if st.player_team == Int32(1)
+            st.team_score_a += Int32(1)
+        else
+            st.team_score_b += Int32(1)
+        end
+    end
+
     st.hit_timer = 0.24
     st.hit_kind = headshot ? Int32(4) : Int32(3)
     st.ev_hit = st.hit_kind
     st.ev_kill_bot = bot_idx - Int32(1)
+    _push_killfeed!(st, Int32(0), bot_idx, kill_weap, headshot ? Int32(1) : Int32(0))
 
     # Medals
     if st.first_blood_done == Int32(0)
@@ -1243,7 +2606,7 @@ function _award_player_kill!(st::SnapSimState, bot_idx::Int32, headshot::Bool)::
         st.ev_medal = st.multi_kill >= Int32(2) ? Int32(4) : Int32(3) # DOUBLE / MULTI KILL
     else
         st.multi_kill = Int32(0)
-        if st.weapon == WEAP_SNIPER && st.ads > 0.7 && (st.sim_time - st.ads_just_time) < 0.55
+        if kill_weap == WEAP_SNIPER && st.ads > 0.7 && (st.sim_time - st.ads_just_time) < 0.55
             st.ev_medal = Int32(5) # QUICKSCOPE
         elseif headshot
             st.ev_medal = Int32(2) # HEADSHOT
@@ -1256,18 +2619,96 @@ function _award_player_kill!(st::SnapSimState, bot_idx::Int32, headshot::Bool)::
         st.bot_respawn[bot_idx] = 2.6
         st.bot_deaths[bot_idx] += Int32(1)
         st.bot_on_ladder[bot_idx] = Int32(0)
+        st.bot_stun_t[bot_idx] = 0.0
     end
 
+    # Killstreaks: 3 = UAV, 5 = Precision Airstrike, 7 = Harrier / Attack Chopper
     if st.streak == Int32(3) && st.uav_ready == Int32(0)
         st.uav_ready = Int32(1); st.ev_streak = Int32(1)
     elseif st.streak == Int32(5) && st.strike_ready == Int32(0)
         st.strike_ready = Int32(1); st.ev_streak = Int32(3)
+    elseif st.streak == Int32(7) && st.streak_harrier_ready == Int32(0)
+        st.streak_harrier_ready = Int32(1); st.ev_streak = Int32(5)
     end
 
-    if st.kills >= st.score_limit
-        st.mode = Int32(2)
+    won = false
+    if st.mode_id == MODE_TDM
+        won = (st.team_score_a >= st.score_limit || st.team_score_b >= st.score_limit)
+    elseif st.mode_id == MODE_FFA || st.mode_id == MODE_1V1
+        won = (st.kills >= st.score_limit)
+    end
+    if won
+        _trigger_final_killcam!(st, Int32(0), bot_idx, kill_weap)
     end
     return nothing
+end
+
+function _award_player_kill!(st::SnapSimState, bot_idx::Int32, headshot::Bool)::Nothing
+    return _award_player_kill!(st, bot_idx, headshot, st.weapon)
+end
+
+# Scan hostile bots & active hostile remotes along ray [min_t, max_t]
+# Returns (hit_kind::Int32 [0=none, 1=bot, 2=remote], hit_idx::Int32, hit_zone::Int32, hit_t::Float64)
+function _raycast_enemies(
+    st::SnapSimState,
+    ox::Float64, oy::Float64, oz::Float64,
+    dx::Float64, dy::Float64, dz::Float64,
+    min_t::Float64, max_t::Float64,
+)::Tuple{Int32, Int32, Int32, Float64}
+    hit_kind = Int32(0)
+    hit_idx  = Int32(-1)
+    hit_zone = Int32(0)
+    best_t   = max_t
+
+    b = Int32(1)
+    while b <= st.active_bot_count
+        @inbounds if st.bot_alive[b] == Int32(1) && _is_hostile_teams(st.mode_id, st.player_team, st.bot_team[b])
+            bx = st.bot_x[b]; by = st.bot_y[b]; bz = st.bot_z[b]
+            th = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 1.57, bz, 0.22, 0.17, 0.22, best_t)
+            if th >= min_t && th < best_t
+                best_t = th; hit_kind = Int32(1); hit_idx = b; hit_zone = Int32(3)
+            end
+            tc = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 1.21, bz, 0.34, 0.19, 0.28, best_t)
+            if tc >= min_t && tc < best_t
+                best_t = tc; hit_kind = Int32(1); hit_idx = b; hit_zone = Int32(2)
+            end
+            ts = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 0.87, bz, 0.30, 0.15, 0.24, best_t)
+            if ts >= min_t && ts < best_t
+                best_t = ts; hit_kind = Int32(1); hit_idx = b; hit_zone = Int32(1)
+            end
+            tl = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 0.36, bz, 0.28, 0.36, 0.24, best_t)
+            if tl >= min_t && tl < best_t
+                best_t = tl; hit_kind = Int32(1); hit_idx = b; hit_zone = Int32(0)
+            end
+        end
+        b += Int32(1)
+    end
+
+    r = Int32(1)
+    while r <= MAX_REMOTES
+        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
+            rx = st.rem_x[r]; ry = st.rem_y[r]; rz = st.rem_z[r]
+            th = ray_aabb_t(ox, oy, oz, dx, dy, dz, rx, ry + 1.57, rz, 0.22, 0.17, 0.22, best_t)
+            if th >= min_t && th < best_t
+                best_t = th; hit_kind = Int32(2); hit_idx = r; hit_zone = Int32(3)
+            end
+            tc = ray_aabb_t(ox, oy, oz, dx, dy, dz, rx, ry + 1.21, rz, 0.34, 0.19, 0.28, best_t)
+            if tc >= min_t && tc < best_t
+                best_t = tc; hit_kind = Int32(2); hit_idx = r; hit_zone = Int32(2)
+            end
+            ts = ray_aabb_t(ox, oy, oz, dx, dy, dz, rx, ry + 0.87, rz, 0.30, 0.15, 0.24, best_t)
+            if ts >= min_t && ts < best_t
+                best_t = ts; hit_kind = Int32(2); hit_idx = r; hit_zone = Int32(1)
+            end
+            tl = ray_aabb_t(ox, oy, oz, dx, dy, dz, rx, ry + 0.36, rz, 0.28, 0.36, 0.24, best_t)
+            if tl >= min_t && tl < best_t
+                best_t = tl; hit_kind = Int32(2); hit_idx = r; hit_zone = Int32(0)
+            end
+        end
+        r += Int32(1)
+    end
+
+    return (hit_kind, hit_idx, hit_zone, best_t)
 end
 
 function _fire_player_weapon!(st::SnapSimState)::Nothing
@@ -1283,26 +2724,23 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
     st.ev_shot = w + Int32(1)
 
     ox = st.px; oy = st.py + st.eye_h; oz = st.pz
-    # Bullet fires along the player's exact unified sightline (1.0 * recoil + 1.0 * sway) FIRST,
-    # then Marvel4 vertical + horizontal viewkick applies AFTER the shot!
-    eff_pitch = snap_clamp(st.pitch + st.recoil_pitch + st.sway_pitch, -IW4_PITCH_MAX, IW4_PITCH_MAX)
-    eff_yaw   = snap_wrap_angle(st.yaw + st.recoil_yaw + st.sway_yaw)
+    # Unified sightline includes recoil + sway + incoming hit flinch BEFORE post-shot viewkick!
+    eff_pitch = snap_clamp(st.pitch + st.recoil_pitch + st.sway_pitch + st.flinch_pitch, -IW4_PITCH_MAX, IW4_PITCH_MAX)
+    eff_yaw   = snap_wrap_angle(st.yaw + st.recoil_yaw + st.sway_yaw + st.flinch_yaw)
 
     uk, r_k1 = snap_rand01(st.rng); uy, r_k2 = snap_rand01(r_k1); st.rng = r_k2
-    # Exact Marvel4 viewkick: Sniper kicks hard up, M4/UMP kick vertically + horizontal jitter
-    kick_p = w == WEAP_SNIPER ? (0.042 + uk * 0.046) : (w == WEAP_SMG ? (-0.004 + uk * 0.024) : (-0.002 + uk * 0.019))
-    kick_y = w == WEAP_SNIPER ? ((uy - 0.5) * 0.030) : (w == WEAP_SMG ? ((uy - 0.5) * 0.022) : ((uy - 0.5) * 0.014))
+    kick_p = w == WEAP_SNIPER ? (0.042 + uk * 0.046) : (w == WEAP_DEAGLE ? (0.042 + uk * 0.012) : (w == WEAP_SMG ? (-0.004 + uk * 0.024) : (-0.002 + uk * 0.019)))
+    kick_y = w == WEAP_SNIPER ? ((uy - 0.5) * 0.030) : (w == WEAP_DEAGLE ? ((uy - 0.5) * 0.020) : (w == WEAP_SMG ? ((uy - 0.5) * 0.022) : ((uy - 0.5) * 0.014)))
     st.recoil_pitch = snap_clamp(st.recoil_pitch + kick_p, -0.35, 0.35)
     st.recoil_yaw   = snap_clamp(st.recoil_yaw + kick_y, -0.25, 0.25)
-    st.recoil_kick  = w == WEAP_SNIPER ? 1.0 : 0.65
+    st.recoil_kick  = (w == WEAP_SNIPER || w == WEAP_DEAGLE) ? 1.0 : 0.65
 
     # Exact hipfire spread + jump_spreadAdd + Steady Aim (0.65x) + stance reduction
-    hip_spread = w == WEAP_SNIPER ? 0.052 : (w == WEAP_SMG ? 0.019 : 0.025)
-    if st.perk3 == Int32(0); hip_spread *= 0.65; end # Steady Aim
+    hip_spread = w == WEAP_SNIPER ? 0.052 : (w == WEAP_SMG ? 0.019 : (w == WEAP_DEAGLE ? 0.022 : 0.025))
+    if st.perk3 == Int32(0); hip_spread *= 0.65; end
     if st.stance == STANCE_CROUCH; hip_spread *= 0.80; elseif st.stance == STANCE_PRONE; hip_spread *= 0.60; end
-    if st.grounded == Int32(0); hip_spread += 0.032; end # jump_spreadAdd
+    if st.grounded == Int32(0); hip_spread += 0.032; end
 
-    # Quickscope & smooth quadratic ADS spread tightening
     spread = 0.0
     if w == WEAP_SNIPER
         if st.ads >= 0.82
@@ -1312,7 +2750,7 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
             spread = hip_spread * rem * rem
         end
     else
-        ads_spread = w == WEAP_SMG ? 0.0018 : 0.0012
+        ads_spread = w == WEAP_SMG ? 0.0018 : (w == WEAP_DEAGLE ? 0.0014 : 0.0012)
         rem = 1.0 - st.ads
         spread = ads_spread + (hip_spread - ads_spread) * (rem * rem)
     end
@@ -1324,35 +2762,21 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
     cp = cos(spitch)
     dx = sin(syaw) * cp; dy = sin(spitch); dz = -cos(syaw) * cp
 
-    wall_t = world_raycast(st, ox, oy, oz, dx, dy, dz, 110.0)
+    wall_t1, wall_t2, did_pen = world_raycast_pen(st, ox, oy, oz, dx, dy, dz, 110.0)
 
-    hit_bot = Int32(-1); hit_zone = Int32(0); best_t = wall_t
-    b = Int32(1)
-    while b <= SNAP_NUM_BOTS
-        @inbounds if st.bot_alive[b] == Int32(1)
-            bx = st.bot_x[b]; by = st.bot_y[b]; bz = st.bot_z[b]
-            # Zone 3: Head/Neck (y+1.40 .. y+1.74)
-            th = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 1.57, bz, 0.22, 0.17, 0.22, best_t)
-            if th >= 0.0 && th < best_t
-                best_t = th; hit_bot = b; hit_zone = Int32(3)
-            end
-            # Zone 2: Upper Chest / Shoulders (y+1.02 .. y+1.40) -> 1.5x Sniper 1-shot!
-            tc = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 1.21, bz, 0.34, 0.19, 0.28, best_t)
-            if tc >= 0.0 && tc < best_t
-                best_t = tc; hit_bot = b; hit_zone = Int32(2)
-            end
-            # Zone 1: Stomach / Pelvis (y+0.72 .. y+1.02) -> 1.1x Sniper
-            ts = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 0.87, bz, 0.30, 0.15, 0.24, best_t)
-            if ts >= 0.0 && ts < best_t
-                best_t = ts; hit_bot = b; hit_zone = Int32(1)
-            end
-            # Zone 0: Legs / Limbs (y+0.0 .. y+0.72) -> 1.0x
-            tl = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 0.36, bz, 0.28, 0.36, 0.24, best_t)
-            if tl >= 0.0 && tl < best_t
-                best_t = tl; hit_bot = b; hit_zone = Int32(0)
-            end
+    # First pass: direct unobstructed hits up to wall_t1
+    hit_kind, hit_idx, hit_zone, best_t = _raycast_enemies(st, ox, oy, oz, dx, dy, dz, 0.0, wall_t1)
+    is_wallbang = false
+
+    # Second pass: material penetration wallbang (0.58x damage!) if direct pass missed & thin wood/steel/corr hit
+    if hit_kind == Int32(0) && did_pen == Int32(1) && wall_t2 > wall_t1
+        hk2, hi2, hz2, bt2 = _raycast_enemies(st, ox, oy, oz, dx, dy, dz, wall_t1, wall_t2)
+        if hk2 != Int32(0)
+            hit_kind = hk2; hit_idx = hi2; hit_zone = hz2; best_t = bt2
+            is_wallbang = true
+        else
+            best_t = wall_t2
         end
-        b += Int32(1)
     end
     hit_head = (hit_zone == Int32(3))
 
@@ -1366,19 +2790,44 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
         w == WEAP_SNIPER ? 0.22 : 0.09, Int32(1),
     )
 
-    if hit_bot > Int32(0)
+    if hit_kind != Int32(0)
         dmg = weap_damage_zone(w, best_t, hit_zone, st.perk2)
-        @inbounds begin
-            st.bot_hp[hit_bot] -= dmg
-            st.bot_hit_flash[hit_bot] = 0.16
-            rem = st.bot_hp[hit_bot]
+        if is_wallbang
+            dmg *= 0.58
+            st.ev_wallbang = Int32(1)
         end
-        if rem <= 0.0
-            _award_player_kill!(st, hit_bot, hit_head)
-        else
-            st.hit_timer = 0.16
-            st.hit_kind = hit_head ? Int32(2) : Int32(1)
-            st.ev_hit = st.hit_kind
+        if hit_kind == Int32(1)
+            @inbounds begin
+                st.bot_hp[hit_idx] -= dmg
+                st.bot_hit_flash[hit_idx] = 0.16
+                rem = st.bot_hp[hit_idx]
+            end
+            if rem <= 0.0
+                _award_player_kill!(st, hit_idx, hit_head, w)
+            else
+                _alert_bot_from_damage!(st, hit_idx, st.px, st.pz)
+                st.hit_timer = 0.16
+                st.hit_kind = hit_head ? Int32(2) : Int32(1)
+                st.ev_hit = st.hit_kind
+            end
+        elseif hit_kind == Int32(2)
+            st.ev_hit_remote_idx  = hit_idx
+            st.ev_hit_remote_dmg  = dmg
+            st.ev_hit_remote_head = hit_head ? Int32(1) : Int32(0)
+            @inbounds begin
+                st.rem_hit_t[hit_idx] = 0.16
+                rem_after = st.rem_hp[hit_idx] - dmg
+            end
+            if rem_after <= 0.0
+                st.hit_timer = 0.24
+                st.hit_kind = hit_head ? Int32(4) : Int32(3)
+                st.ev_hit = st.hit_kind
+                _push_killfeed!(st, Int32(0), Int32(100) + hit_idx, w, hit_head ? Int32(1) : Int32(0))
+            else
+                st.hit_timer = 0.16
+                st.hit_kind = hit_head ? Int32(2) : Int32(1)
+                st.ev_hit = st.hit_kind
+            end
         end
     end
 
@@ -1390,8 +2839,279 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
     return nothing
 end
 
-# Delayed Precision Airstrike: locks onto densest enemy cluster (or look point), inbound 2.6s warning,
-# then detonates 3 staggered blasts across the bombing line with sky-occlusion raycast check!
+# =============================================================================
+# MELEE TACTICAL KNIFE (0.42s cooldown, 0.18s lunge, 2.3m & 45 deg cone, 150 dmg)
+# =============================================================================
+function _do_player_melee!(st::SnapSimState)::Nothing
+    st.melee_timer = 0.42f0
+    st.ev_melee = Int32(1)
+    st.reload_timer = 0.0
+    if st.fire_cd < 0.36; st.fire_cd = 0.36; end
+
+    ox = st.px; oy = st.py + st.eye_h; oz = st.pz
+    cp = cos(st.pitch)
+    fx = sin(st.yaw) * cp; fy = sin(st.pitch); fz = -cos(st.yaw) * cp
+
+    best_kind = Int32(0)
+    best_idx  = Int32(-1)
+    best_d    = 2.31
+    best_tx   = 0.0; best_tz = 0.0
+
+    # cos(45 deg) = 0.70710678
+    cone_cos = 0.70710678
+
+    b = Int32(1)
+    while b <= st.active_bot_count
+        @inbounds if st.bot_alive[b] == Int32(1) && _is_hostile_teams(st.mode_id, st.player_team, st.bot_team[b])
+            tx = st.bot_x[b] - ox; ty = (st.bot_y[b] + 1.15) - oy; tz = st.bot_z[b] - oz
+            d = sqrt(tx * tx + ty * ty + tz * tz)
+            if d > 0.05 && d <= 2.3 && d < best_d
+                dot_v = (fx * tx + fy * ty + fz * tz) / d
+                if dot_v >= cone_cos && _has_los(st, ox, oy, oz, st.bot_x[b], st.bot_y[b] + 1.15, st.bot_z[b])
+                    best_d = d; best_kind = Int32(1); best_idx = b
+                    best_tx = tx; best_tz = tz
+                end
+            end
+        end
+        b += Int32(1)
+    end
+
+    r = Int32(1)
+    while r <= MAX_REMOTES
+        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
+            tx = st.rem_x[r] - ox; ty = (st.rem_y[r] + 1.15) - oy; tz = st.rem_z[r] - oz
+            d = sqrt(tx * tx + ty * ty + tz * tz)
+            if d > 0.05 && d <= 2.3 && d < best_d
+                dot_v = (fx * tx + fy * ty + fz * tz) / d
+                if dot_v >= cone_cos && _has_los(st, ox, oy, oz, st.rem_x[r], st.rem_y[r] + 1.15, st.rem_z[r])
+                    best_d = d; best_kind = Int32(2); best_idx = r
+                    best_tx = tx; best_tz = tz
+                end
+            end
+        end
+        r += Int32(1)
+    end
+
+    if best_kind != Int32(0)
+        # 0.18s forward lunge velocity boost toward target
+        st.melee_lunge_t = 0.18f0
+        hd = sqrt(best_tx * best_tx + best_tz * best_tz)
+        if hd > 0.05
+            st.vx = (best_tx / hd) * 9.5
+            st.vz = (best_tz / hd) * 9.5
+        end
+        if best_kind == Int32(1)
+            @inbounds begin
+                st.bot_hp[best_idx] -= 150.0
+                st.bot_hit_flash[best_idx] = 0.22
+            end
+            _award_player_kill!(st, best_idx, false, WEAP_MELEE)
+        else
+            st.ev_hit_remote_idx  = best_idx
+            st.ev_hit_remote_dmg  = 150.0
+            st.ev_hit_remote_head = Int32(0)
+            @inbounds st.rem_hit_t[best_idx] = 0.22
+            st.hit_timer = 0.24
+            st.hit_kind = Int32(3)
+            st.ev_hit = Int32(3)
+            _push_killfeed!(st, Int32(0), Int32(100) + best_idx, WEAP_MELEE, Int32(0))
+        end
+    end
+    return nothing
+end
+
+# =============================================================================
+# FRAG GRENADE & STUN GRENADE (ARC, 0.42 BOUNCE RESTITUTION, WALL-OCCLUDED BLAST)
+# =============================================================================
+function _step_grenade(
+    st::SnapSimState,
+    x::Float64, y::Float64, z::Float64,
+    vx::Float64, vy::Float64, vz::Float64,
+    dt::Float64,
+)::Tuple{Float64, Float64, Float64, Float64, Float64, Float64}
+    vy -= IW4_GRAVITY * dt
+    gr = 0.14; gh = 0.24
+    nx = x + vx * dt
+    if _collides_world(st, nx, y, z, gr, gh) || snap_abs(nx) > ARENA_LIMIT
+        vx = -vx * 0.42
+        nx = x
+    end
+    nz = z + vz * dt
+    if _collides_world(st, nx, y, nz, gr, gh) || snap_abs(nz) > ARENA_LIMIT
+        vz = -vz * 0.42
+        nz = z
+    end
+    ny = y + vy * dt
+    fl = _floor_height_under(st, nx, y + 0.15, nz, gr, 0.20)
+    if ny <= fl
+        ny = fl
+        if vy < -0.6
+            vy = -vy * 0.42
+            vx *= 0.78
+            vz *= 0.78
+        else
+            vy = 0.0
+            vx *= 0.84
+            vz *= 0.84
+        end
+    elseif vy > 0.0 && _collides_world(st, nx, ny, nz, gr, gh)
+        vy = -vy * 0.42
+        ny = y
+    end
+    return (nx, ny, nz, vx, vy, vz)
+end
+
+function _throw_frag!(st::SnapSimState)::Nothing
+    if st.frag_ammo <= Int32(0) || st.frag_active == Int32(1)
+        return nothing
+    end
+    st.frag_ammo -= Int32(1)
+    st.frag_active = Int32(1)
+    st.frag_fuse = 2.6
+    cp = cos(st.pitch)
+    fx = sin(st.yaw) * cp; fy = sin(st.pitch); fz = -cos(st.yaw) * cp
+    st.frag_x = st.px + fx * 0.45
+    st.frag_y = st.py + st.eye_h - 0.10
+    st.frag_z = st.pz + fz * 0.45
+    st.frag_vx = fx * 18.0
+    st.frag_vy = fy * 18.0 + 3.2
+    st.frag_vz = fz * 18.0
+    return nothing
+end
+
+function _throw_stun!(st::SnapSimState)::Nothing
+    if st.stun_ammo <= Int32(0) || st.stun_active == Int32(1)
+        return nothing
+    end
+    st.stun_ammo -= Int32(1)
+    st.stun_active = Int32(1)
+    st.stun_fuse = 1.1
+    cp = cos(st.pitch)
+    fx = sin(st.yaw) * cp; fy = sin(st.pitch); fz = -cos(st.yaw) * cp
+    st.stun_x = st.px + fx * 0.45
+    st.stun_y = st.py + st.eye_h - 0.10
+    st.stun_z = st.pz + fz * 0.45
+    st.stun_vx = fx * 20.0
+    st.stun_vy = fy * 20.0 + 2.6
+    st.stun_vz = fz * 20.0
+    return nothing
+end
+
+function _detonate_frag!(st::SnapSimState)::Nothing
+    fx = st.frag_x; fy = st.frag_y; fz = st.frag_z
+    st.frag_active = Int32(0)
+    st.ev_frag_boom = Int32(1)
+    st.frag_boom_x = fx; st.frag_boom_y = fy; st.frag_boom_z = fz
+
+    b = Int32(1)
+    while b <= st.active_bot_count
+        @inbounds if st.bot_alive[b] == Int32(1) && _is_hostile_teams(st.mode_id, st.player_team, st.bot_team[b])
+            bx = st.bot_x[b]; by = st.bot_y[b]; bz = st.bot_z[b]
+            d = sqrt((bx - fx) * (bx - fx) + (by + 0.9 - fy) * (by + 0.9 - fy) + (bz - fz) * (bz - fz))
+            if d < 6.5 && _has_los(st, fx, fy + 0.25, fz, bx, by + 0.95, bz)
+                dmg = 190.0 * (1.0 - d / 6.5)
+                @inbounds begin
+                    st.bot_hp[b] -= dmg
+                    st.bot_hit_flash[b] = 0.22
+                    rem = st.bot_hp[b]
+                end
+                if rem <= 0.0
+                    _award_player_kill!(st, b, false, WEAP_FRAG)
+                else
+                    _alert_bot_from_damage!(st, b, fx, fz)
+                    st.hit_timer = 0.18; st.hit_kind = Int32(1); st.ev_hit = Int32(1)
+                end
+            end
+        end
+        b += Int32(1)
+    end
+
+    r = Int32(1)
+    while r <= MAX_REMOTES
+        @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
+            rx = st.rem_x[r]; ry = st.rem_y[r]; rz = st.rem_z[r]
+            d = sqrt((rx - fx) * (rx - fx) + (ry + 0.9 - fy) * (ry + 0.9 - fy) + (rz - fz) * (rz - fz))
+            if d < 6.5 && _has_los(st, fx, fy + 0.25, fz, rx, ry + 0.95, rz)
+                dmg = 190.0 * (1.0 - d / 6.5)
+                st.ev_hit_remote_idx = r; st.ev_hit_remote_dmg = dmg; st.ev_hit_remote_head = Int32(0)
+                @inbounds st.rem_hit_t[r] = 0.22
+                st.hit_timer = 0.18; st.hit_kind = Int32(1); st.ev_hit = Int32(1)
+            end
+        end
+        r += Int32(1)
+    end
+
+    # Wall-occluded self splash damage
+    if st.mode == Int32(1) && st.hp > 0.0 && st.respawn_timer <= 0.0
+        pd = sqrt((st.px - fx) * (st.px - fx) + (st.py + 0.9 - fy) * (st.py + 0.9 - fy) + (st.pz - fz) * (st.pz - fz))
+        if pd < 5.5 && _has_los(st, fx, fy + 0.25, fz, st.px, st.py + 0.95, st.pz)
+            sdmg = 120.0 * (1.0 - pd / 5.5)
+            _damage_player!(st, sdmg, fx, fz, Int32(0), WEAP_FRAG, false)
+        end
+    end
+    return nothing
+end
+
+function _detonate_stun!(st::SnapSimState)::Nothing
+    sx = st.stun_x; sy = st.stun_y; sz = st.stun_z
+    st.stun_active = Int32(0)
+    st.ev_stun_boom = Int32(1)
+    st.stun_boom_x = sx; st.stun_boom_y = sy; st.stun_boom_z = sz
+
+    b = Int32(1)
+    while b <= st.active_bot_count
+        @inbounds if st.bot_alive[b] == Int32(1) && _is_hostile_teams(st.mode_id, st.player_team, st.bot_team[b])
+            bx = st.bot_x[b]; by = st.bot_y[b]; bz = st.bot_z[b]
+            d = sqrt((bx - sx) * (bx - sx) + (by + 0.9 - sy) * (by + 0.9 - sy) + (bz - sz) * (bz - sz))
+            if d < 8.5 && _has_los(st, sx, sy + 0.25, sz, bx, by + 0.95, bz)
+                @inbounds begin
+                    st.bot_stun_t[b] = 3.5
+                    st.bot_hit_flash[b] = 0.20
+                end
+                st.hit_timer = 0.16; st.hit_kind = Int32(1); st.ev_hit = Int32(1)
+            end
+        end
+        b += Int32(1)
+    end
+
+    # Self-stun flash & speed damp if player caught close
+    if st.mode == Int32(1) && st.hp > 0.0 && st.respawn_timer <= 0.0
+        pd = sqrt((st.px - sx) * (st.px - sx) + (st.py + 0.9 - sy) * (st.py + 0.9 - sy) + (st.pz - sz) * (st.pz - sz))
+        if pd < 6.5 && _has_los(st, sx, sy + 0.25, sz, st.px, st.py + 0.95, st.pz)
+            dur = Float32(2.4 * (1.0 - pd / 6.5))
+            if dur > st.player_stun_t
+                st.player_stun_t = dur
+            end
+        end
+    end
+    return nothing
+end
+
+function _tick_grenades!(st::SnapSimState, dt::Float64)::Nothing
+    if st.frag_active == Int32(1)
+        nx, ny, nz, nvx, nvy, nvz = _step_grenade(st, st.frag_x, st.frag_y, st.frag_z, st.frag_vx, st.frag_vy, st.frag_vz, dt)
+        st.frag_x = nx; st.frag_y = ny; st.frag_z = nz
+        st.frag_vx = nvx; st.frag_vy = nvy; st.frag_vz = nvz
+        st.frag_fuse -= dt
+        if st.frag_fuse <= 0.0
+            _detonate_frag!(st)
+        end
+    end
+    if st.stun_active == Int32(1)
+        nx, ny, nz, nvx, nvy, nvz = _step_grenade(st, st.stun_x, st.stun_y, st.stun_z, st.stun_vx, st.stun_vy, st.stun_vz, dt)
+        st.stun_x = nx; st.stun_y = ny; st.stun_z = nz
+        st.stun_vx = nvx; st.stun_vy = nvy; st.stun_vz = nvz
+        st.stun_fuse -= dt
+        if st.stun_fuse <= 0.0
+            _detonate_stun!(st)
+        end
+    end
+    return nothing
+end
+
+# =============================================================================
+# PRECISION AIRSTRIKE (5-KILL) & HARRIER / ATTACK CHOPPER (7-KILL)
+# =============================================================================
 function _call_precision_strike!(st::SnapSimState)::Nothing
     st.strike_ready = Int32(0)
     st.strike_timer = 2.6
@@ -1404,13 +3124,13 @@ function _call_precision_strike!(st::SnapSimState)::Nothing
     best_z = snap_clamp(st.pz - cos(st.yaw) * 10.0, -14.0, 14.0)
     best_cnt = Int32(0)
     i = Int32(1)
-    while i <= SNAP_NUM_BOTS
-        @inbounds if st.bot_alive[i] == Int32(1)
+    while i <= st.active_bot_count
+        @inbounds if st.bot_alive[i] == Int32(1) && _is_hostile_teams(st.mode_id, st.player_team, st.bot_team[i])
             ix = st.bot_x[i]; iz = st.bot_z[i]
             cnt = Int32(0)
             j = Int32(1)
-            while j <= SNAP_NUM_BOTS
-                @inbounds if st.bot_alive[j] == Int32(1)
+            while j <= st.active_bot_count
+                @inbounds if st.bot_alive[j] == Int32(1) && _is_hostile_teams(st.mode_id, st.player_team, st.bot_team[j])
                     dx = st.bot_x[j] - ix; dz = st.bot_z[j] - iz
                     if (dx * dx + dz * dz) <= 81.0
                         cnt += Int32(1)
@@ -1440,15 +3160,13 @@ function _detonate_strike_blast!(st::SnapSimState, blast_idx::Int32)::Nothing
     _push_tracer!(st, bx, 28.0, bz, bx, by + 0.2, bz, 0.85, Int32(3))
     st.ev_strike_impact = blast_idx
 
-    # Damage all sky-exposed bots within 7.8m blast radius (sheltered targets survive!)
     b = Int32(1)
-    while b <= SNAP_NUM_BOTS
-        @inbounds if st.bot_alive[b] == Int32(1)
+    while b <= st.active_bot_count
+        @inbounds if st.bot_alive[b] == Int32(1) && _is_hostile_teams(st.mode_id, st.player_team, st.bot_team[b])
             ex = st.bot_x[b]; ey = st.bot_y[b]; ez = st.bot_z[b]
             dx = ex - bx; dz = ez - bz
             hd = sqrt(dx * dx + dz * dz)
             if hd < 7.8
-                # Sky-occlusion raycast straight up from bot head
                 t_sky = world_raycast(st, ex, ey + 1.55, ez, 0.0, 1.0, 0.0, 26.0)
                 if t_sky >= 25.5
                     dmg = (1.0 - hd / 7.8) * 180.0 + 45.0
@@ -1458,7 +3176,7 @@ function _detonate_strike_blast!(st::SnapSimState, blast_idx::Int32)::Nothing
                         rem = st.bot_hp[b]
                     end
                     if rem <= 0.0
-                        _award_player_kill!(st, b, false)
+                        _award_player_kill!(st, b, false, WEAP_STRIKE)
                     end
                 end
             end
@@ -1466,7 +3184,6 @@ function _detonate_strike_blast!(st::SnapSimState, blast_idx::Int32)::Nothing
         b += Int32(1)
     end
 
-    # Camera punch & sky-occluded danger-close self splash for player
     if st.mode == Int32(1) && st.hp > 0.0 && st.respawn_timer <= 0.0
         pdx = st.px - bx; pdz = st.pz - bz
         phd = sqrt(pdx * pdx + pdz * pdz)
@@ -1478,20 +3195,83 @@ function _detonate_strike_blast!(st::SnapSimState, blast_idx::Int32)::Nothing
             t_sky_p = world_raycast(st, st.px, st.py + st.eye_h, st.pz, 0.0, 1.0, 0.0, 26.0)
             if t_sky_p >= 25.5
                 sdmg = (1.0 - phd / 4.5) * 65.0
-                st.hp -= sdmg
-                st.regen_delay = 5.0
-                st.hurt_flash = 0.65
-                st.ev_hurt = Int32(1)
-                if st.hp <= 0.0
-                    st.hp = 0.0; st.deaths += Int32(1); st.streak = Int32(0)
-                    st.respawn_timer = 1.8; st.ev_player_died = Int32(1)
-                end
+                _damage_player!(st, sdmg, bx, bz, Int32(0), WEAP_STRIKE, false)
             end
         end
     end
     return nothing
 end
 
+function _call_harrier!(st::SnapSimState)::Nothing
+    st.streak_harrier_ready = Int32(0)
+    st.harrier_timer = 22.0f0
+    st.harrier_y = 16.5
+    st.harrier_fire_t = 0.45f0
+    st.ev_streak = Int32(6)
+    return nothing
+end
+
+function _tick_harrier!(st::SnapSimState, dt::Float64)::Nothing
+    if st.harrier_timer <= 0.0f0
+        return nothing
+    end
+    dt32 = Float32(dt)
+    st.harrier_timer = st.harrier_timer > dt32 ? st.harrier_timer - dt32 : 0.0f0
+    st.harrier_angle += 0.55 * dt
+    st.harrier_x = cos(st.harrier_angle) * 9.5
+    st.harrier_y = 16.5
+    st.harrier_z = sin(st.harrier_angle) * 9.5
+    st.harrier_yaw = snap_wrap_angle(atan(-sin(st.harrier_angle), -cos(st.harrier_angle)))
+
+    if st.harrier_fire_t > 0.0f0
+        st.harrier_fire_t = st.harrier_fire_t > dt32 ? st.harrier_fire_t - dt32 : 0.0f0
+    end
+
+    # Acquire closest sky-exposed hostile bot
+    best_b = Int32(-1)
+    best_d2 = 1.0e12
+    hx = st.harrier_x; hy = st.harrier_y; hz = st.harrier_z
+    b = Int32(1)
+    while b <= st.active_bot_count
+        @inbounds if st.bot_alive[b] == Int32(1) && _is_hostile_teams(st.mode_id, st.player_team, st.bot_team[b])
+            bx = st.bot_x[b]; by = st.bot_y[b]; bz = st.bot_z[b]
+            d2 = (bx - hx) * (bx - hx) + (bz - hz) * (bz - hz)
+            if d2 < best_d2 && _has_los(st, hx, hy - 0.6, hz, bx, by + 1.35, bz)
+                best_d2 = d2
+                best_b = b
+            end
+        end
+        b += Int32(1)
+    end
+
+    if best_b > Int32(0)
+        @inbounds begin
+            tx = st.bot_x[best_b]; ty = st.bot_y[best_b] + 1.1; tz = st.bot_z[best_b]
+        end
+        st.harrier_yaw = atan(tx - hx, -(tz - hz))
+        if st.harrier_fire_t <= 0.0f0
+            st.harrier_fire_t = 0.42f0
+            st.ev_harrier_shot = Int32(1)
+            st.harrier_tx = tx; st.harrier_ty = ty; st.harrier_tz = tz
+            _push_tracer!(st, hx, hy - 0.5, hz, tx, ty, tz, 0.24, Int32(3))
+            @inbounds begin
+                st.bot_hp[best_b] -= 55.0
+                st.bot_hit_flash[best_b] = 0.20
+                rem = st.bot_hp[best_b]
+            end
+            if rem <= 0.0
+                _award_player_kill!(st, best_b, false, WEAP_HARRIER)
+            else
+                st.hit_timer = 0.16; st.hit_kind = Int32(1); st.ev_hit = Int32(1)
+            end
+        end
+    end
+    return nothing
+end
+
+# =============================================================================
+# RADIAL EXPANDING SONAR UAV (100% ROTATION-INVARIANT AT ANY CAMERA YAW)
+# =============================================================================
 function _tick_uav_radar!(st::SnapSimState, dt::Float64)::Nothing
     prev_phase = st.uav_sweep_phase
     wrapped = false
@@ -1506,14 +3286,16 @@ function _tick_uav_radar!(st::SnapSimState, dt::Float64)::Nothing
         st.uav_sweep_phase = 0.0
     end
 
+    px = st.px; pz = st.pz
     b = Int32(1)
     while b <= SNAP_NUM_BOTS
         @inbounds begin
             st.bot_fire_ping[b] = st.bot_fire_ping[b] > dt ? st.bot_fire_ping[b] - dt : 0.0
             st.bot_uav_age[b] = st.bot_uav_age[b] < 99.0 ? st.bot_uav_age[b] + dt : 99.0
-            if uav_active && st.bot_alive[b] == Int32(1)
-                bx_norm = snap_clamp((st.bot_x[b] + 20.0) / 40.0, 0.0, 0.9999)
-                crossed = wrapped ? (bx_norm >= prev_phase || bx_norm <= st.uav_sweep_phase) : (bx_norm >= prev_phase && bx_norm <= st.uav_sweep_phase)
+            if uav_active && b <= st.active_bot_count && st.bot_alive[b] == Int32(1)
+                dist_xz = sqrt((st.bot_x[b] - px) * (st.bot_x[b] - px) + (st.bot_z[b] - pz) * (st.bot_z[b] - pz))
+                r_norm = snap_clamp(dist_xz / IW4_UAV_SONAR_RANGE, 0.0, 0.9999)
+                crossed = wrapped ? (r_norm >= prev_phase || r_norm <= st.uav_sweep_phase) : (r_norm >= prev_phase && r_norm <= st.uav_sweep_phase)
                 if crossed
                     st.bot_uav_x[b] = st.bot_x[b]
                     st.bot_uav_y[b] = st.bot_y[b]
@@ -1527,12 +3309,123 @@ function _tick_uav_radar!(st::SnapSimState, dt::Float64)::Nothing
     return nothing
 end
 
+# =============================================================================
+# DOMINATION FLAGS (3 FLAGS A/B/C, CAPTURE PROGRESS -1..+1, +1 SCORE PER 2.5s)
+# =============================================================================
+function _tick_domination!(st::SnapSimState, dt::Float64)::Nothing
+    if st.mode_id != MODE_DOM || st.mode != Int32(1) || st.kc_active == Int32(1)
+        return nothing
+    end
+    dt32 = Float32(dt)
+    f = Int32(1)
+    while f <= SNAP_NUM_FLAGS
+        @inbounds begin
+            fx = st.flag_x[f]; fy = st.flag_y[f]; fz = st.flag_z[f]
+            owner = st.flag_owner[f]
+            prog  = st.flag_prog[f]
+        end
+        cnt_a = Int32(0)
+        cnt_b = Int32(0)
+
+        if st.hp > 0.0 && st.respawn_timer <= 0.0
+            d2 = (st.px - fx) * (st.px - fx) + (st.pz - fz) * (st.pz - fz)
+            if d2 <= 10.24 && snap_abs(st.py - fy) < 2.2
+                if st.player_team == Int32(1); cnt_a += Int32(1); else; cnt_b += Int32(1); end
+            end
+        end
+
+        b = Int32(1)
+        while b <= st.active_bot_count
+            @inbounds if st.bot_alive[b] == Int32(1)
+                d2 = (st.bot_x[b] - fx) * (st.bot_x[b] - fx) + (st.bot_z[b] - fz) * (st.bot_z[b] - fz)
+                if d2 <= 10.24 && snap_abs(st.bot_y[b] - fy) < 2.2
+                    if st.bot_team[b] == Int32(1); cnt_a += Int32(1); else; cnt_b += Int32(1); end
+                end
+            end
+            b += Int32(1)
+        end
+
+        r = Int32(1)
+        while r <= MAX_REMOTES
+            @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0
+                d2 = (st.rem_x[r] - fx) * (st.rem_x[r] - fx) + (st.rem_z[r] - fz) * (st.rem_z[r] - fz)
+                if d2 <= 10.24 && snap_abs(st.rem_y[r] - fy) < 2.2
+                    if st.rem_team[r] == Int32(1); cnt_a += Int32(1); else; cnt_b += Int32(1); end
+                end
+            end
+            r += Int32(1)
+        end
+
+        if cnt_a > Int32(0) && cnt_b == Int32(0)
+            rate = 0.25f0 * (1.0f0 + 0.35f0 * Float32(cnt_a - Int32(1))) * dt32
+            prog += rate
+            if prog >= 1.0f0
+                prog = 1.0f0
+                owner = Int32(1)
+            elseif owner == Int32(2) && prog >= 0.0f0
+                owner = Int32(0)
+            end
+        elseif cnt_b > Int32(0) && cnt_a == Int32(0)
+            rate = 0.25f0 * (1.0f0 + 0.35f0 * Float32(cnt_b - Int32(1))) * dt32
+            prog -= rate
+            if prog <= -1.0f0
+                prog = -1.0f0
+                owner = Int32(2)
+            elseif owner == Int32(1) && prog <= 0.0f0
+                owner = Int32(0)
+            end
+        elseif cnt_a == Int32(0) && cnt_b == Int32(0)
+            # Slowly stabilize toward current owner state
+            target_p = owner == Int32(1) ? 1.0f0 : (owner == Int32(2) ? -1.0f0 : 0.0f0)
+            step_p = 0.08f0 * dt32
+            if prog < target_p
+                prog = prog + step_p > target_p ? target_p : prog + step_p
+            elseif prog > target_p
+                prog = prog - step_p < target_p ? target_p : prog - step_p
+            end
+        end
+
+        @inbounds begin
+            st.flag_owner[f] = owner
+            st.flag_prog[f]  = prog
+        end
+        f += Int32(1)
+    end
+
+    st.dom_score_accum += dt
+    while st.dom_score_accum >= 2.5
+        st.dom_score_accum -= 2.5
+        fi = Int32(1)
+        while fi <= SNAP_NUM_FLAGS
+            @inbounds ow = st.flag_owner[fi]
+            if ow == Int32(1)
+                st.team_score_a += Int32(1)
+            elseif ow == Int32(2)
+                st.team_score_b += Int32(1)
+            end
+            fi += Int32(1)
+        end
+        if st.team_score_a >= st.score_limit || st.team_score_b >= st.score_limit
+            _trigger_final_killcam!(st, Int32(0), Int32(1), st.weapon)
+            break
+        end
+    end
+    return nothing
+end
+
+# =============================================================================
+# SMART TACTICAL BOT AI (FLOYD-WARSHALL, 125-DEG FOV, HEARING, LOADOUTS, SHELTER)
+# =============================================================================
 function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
     can_shoot_player = (st.mode == Int32(1) && st.hp > 0.0 && st.respawn_timer <= 0.0)
     plr_col_h = st.stance == STANCE_PRONE ? PLR_PRONE_H : (st.stance == STANCE_CROUCH ? PLR_CROUCH_H : PLR_STAND_H)
+    plr_hspd = sqrt(st.vx * st.vx + st.vz * st.vz)
+    plr_audible = can_shoot_player && st.grounded == Int32(1) && st.perk3 != Int32(1) && plr_hspd > 1.2
+    plr_hear_r = st.sprinting == Int32(1) ? 9.5 : 5.5
+    strike_active = (st.strike_timer > 0.0 || st.strike_blasts_left > Int32(0))
 
     b = Int32(1)
-    while b <= SNAP_NUM_BOTS
+    while b <= st.active_bot_count
         @inbounds alive = st.bot_alive[b]
         if alive == Int32(0)
             @inbounds begin
@@ -1547,8 +3440,19 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
 
         @inbounds begin
             bx = st.bot_x[b]; by = st.bot_y[b]; bz = st.bot_z[b]
+            bteam = st.bot_team[b]
+            bw = st.bot_weap[b]
             st.bot_hit_flash[b] = st.bot_hit_flash[b] > dt ? st.bot_hit_flash[b] - dt : 0.0
             st.bot_fire_cd[b] = st.bot_fire_cd[b] > dt ? st.bot_fire_cd[b] - dt : 0.0
+            st.bot_stun_t[b] = st.bot_stun_t[b] > dt ? st.bot_stun_t[b] - dt : 0.0
+            st.bot_alert_t[b] = st.bot_alert_t[b] > dt ? st.bot_alert_t[b] - dt : 0.0
+            if st.bot_reload_t[b] > 0.0
+                st.bot_reload_t[b] -= dt
+                if st.bot_reload_t[b] <= 0.0
+                    st.bot_reload_t[b] = 0.0
+                    st.bot_ammo[b] = _bot_weapon_mag(bw)
+                end
+            end
             st.bot_strafe_t[b] -= dt
             if st.bot_strafe_t[b] <= 0.0
                 u, nr = snap_rand01(st.rng); st.rng = nr
@@ -1556,50 +3460,77 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                 st.bot_strafe_t[b] = 0.7 + u * 1.1
             end
             prev_tgt = st.bot_target[b]
+            cur_yaw = st.bot_yaw[b]
+            stunned = st.bot_stun_t[b] > 0.0
         end
 
-        # Evaluate ALL alive FFA targets (0 = player, 1..SNAP_NUM_BOTS = other alive bots)
+        # Footstep hearing check (disabled if player has Ninja perk3 == 1!)
+        if plr_audible && _is_hostile_teams(st.mode_id, bteam, st.player_team)
+            hdx = st.px - bx; hdz = st.pz - bz
+            if (hdx * hdx + hdz * hdz) <= (plr_hear_r * plr_hear_r)
+                @inbounds begin
+                    st.bot_alert_t[b] = 1.6
+                    st.bot_alert_x[b] = st.px
+                    st.bot_alert_z[b] = st.pz
+                end
+            end
+        end
+
+        # Evaluate hostile targets within 125-degree forward FOV cone (dot > 0.45) OR already engaged/alerted/very close
+        bfwd_x = sin(cur_yaw); bfwd_z = -cos(cur_yaw)
+        @inbounds alerted = st.bot_alert_t[b] > 0.0
         best_tgt = Int32(-1)
         best_score = 1.0e9
         best_tx = 0.0; best_ty = 0.0; best_tz = 0.0
         best_dist = 999.0
 
         # Candidate 0: Player
-        if can_shoot_player
+        if can_shoot_player && _is_hostile_teams(st.mode_id, bteam, st.player_team)
             to_x = st.px - bx
             to_y = (st.py + st.eye_h - 0.14) - (by + 1.44)
             to_z = st.pz - bz
             d = sqrt(to_x * to_x + to_y * to_y + to_z * to_z)
             if d > 0.25 && d < 36.0
-                invd = 1.0 / d
-                tw = world_raycast(st, bx, by + 1.44, bz, to_x * invd, to_y * invd, to_z * invd, d)
-                if tw >= d - 0.45
-                    sc = prev_tgt == Int32(0) ? (d - 2.0) : d
-                    if sc < best_score
-                        best_score = sc; best_tgt = Int32(0)
-                        best_tx = to_x; best_ty = to_y; best_tz = to_z; best_dist = d
+                hd = sqrt(to_x * to_x + to_z * to_z)
+                fdot = hd > 0.01 ? ((bfwd_x * to_x + bfwd_z * to_z) / hd) : 1.0
+                in_fov = (fdot > 0.45) || (prev_tgt == Int32(0)) || (d < 2.2) || alerted
+                if in_fov
+                    invd = 1.0 / d
+                    tw = world_raycast(st, bx, by + 1.44, bz, to_x * invd, to_y * invd, to_z * invd, d)
+                    if tw >= d - 0.45
+                        sc = prev_tgt == Int32(0) ? (d - 2.0) : d
+                        if sc < best_score
+                            best_score = sc; best_tgt = Int32(0)
+                            best_tx = to_x; best_ty = to_y; best_tz = to_z; best_dist = d
+                        end
                     end
                 end
             end
         end
 
-        # Candidates 1..SNAP_NUM_BOTS: Other alive FFA bots
+        # Candidates 1..active_bot_count: Hostile bots
         k = Int32(1)
-        while k <= SNAP_NUM_BOTS
+        while k <= st.active_bot_count
             if k != b
-                @inbounds if st.bot_alive[k] == Int32(1)
+                @inbounds if st.bot_alive[k] == Int32(1) && _is_hostile_teams(st.mode_id, bteam, st.bot_team[k])
                     to_x = st.bot_x[k] - bx
                     to_y = (st.bot_y[k] + 1.22) - (by + 1.44)
                     to_z = st.bot_z[k] - bz
                     d = sqrt(to_x * to_x + to_y * to_y + to_z * to_z)
                     if d > 0.25 && d < 36.0
-                        invd = 1.0 / d
-                        tw = world_raycast(st, bx, by + 1.44, bz, to_x * invd, to_y * invd, to_z * invd, d)
-                        if tw >= d - 0.45
-                            sc = prev_tgt == k ? (d - 2.0) : d
-                            if sc < best_score
-                                best_score = sc; best_tgt = k
-                                best_tx = to_x; best_ty = to_y; best_tz = to_z; best_dist = d
+                        hd = sqrt(to_x * to_x + to_z * to_z)
+                        fdot = hd > 0.01 ? ((bfwd_x * to_x + bfwd_z * to_z) / hd) : 1.0
+                        @inbounds fired_recently = st.bot_fire_ping[k] > 0.5
+                        in_fov = (fdot > 0.45) || (prev_tgt == k) || (d < 3.0) || fired_recently
+                        if in_fov
+                            invd = 1.0 / d
+                            tw = world_raycast(st, bx, by + 1.44, bz, to_x * invd, to_y * invd, to_z * invd, d)
+                            if tw >= d - 0.45
+                                sc = prev_tgt == k ? (d - 2.0) : d
+                                if sc < best_score
+                                    best_score = sc; best_tgt = k
+                                    best_tx = to_x; best_ty = to_y; best_tz = to_z; best_dist = d
+                                end
                             end
                         end
                     end
@@ -1610,23 +3541,57 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
 
         @inbounds st.bot_target[b] = best_tgt
 
-        # Gunfire awareness: when player fires loud weapon, nearby idle bots hunt toward player's nearest waypoint
-        if st.ev_shot > Int32(0) && best_tgt < Int32(0) && st.bot_on_ladder[b] == Int32(0)
+        # Tactical Goal Selection via Floyd-Warshall shortest paths:
+        # Priority 1: Seek indoor airstrike shelter when airstrike is inbound!
+        if strike_active && st.bot_on_ladder[b] == Int32(0)
+            t_sky_b = world_raycast(st, bx, by + 1.55, bz, 0.0, 1.0, 0.0, 26.0)
+            if t_sky_b >= 25.5
+                cur_w = _nearest_wp(st, bx, by, bz)
+                sw = _nearest_sheltered_wp(st, cur_w)
+                if sw >= Int32(1)
+                    @inbounds begin
+                        st.bot_goal_wp[b] = sw
+                        st.bot_wp[b] = nav_next_hop(st, cur_w, sw)
+                    end
+                end
+            end
+        elseif st.ev_shot > Int32(0) && best_tgt < Int32(0) && st.bot_on_ladder[b] == Int32(0) && _is_hostile_teams(st.mode_id, bteam, st.player_team)
+            # Priority 2: Gunfire awareness via Floyd-Warshall multi-hop path
             pdx = st.px - bx; pdz = st.pz - bz
             if (pdx * pdx + pdz * pdz) < 676.0
-                best_w = st.bot_wp[b]; best_d2 = 1.0e9
-                w = Int32(1)
-                while w <= SNAP_NUM_WPS
-                    @inbounds begin
-                        wdx = st.wp_x[w] - st.px; wdy = st.wp_y[w] - st.py; wdz = st.wp_z[w] - st.pz
-                        d2 = wdx * wdx + wdy * wdy * 2.5 + wdz * wdz
-                        if d2 < best_d2 && d2 > 3.0
-                            best_d2 = d2; best_w = w
-                        end
-                    end
-                    w += Int32(1)
+                cur_w = _nearest_wp(st, bx, by, bz)
+                goal_w = _nearest_wp(st, st.px, st.py, st.pz)
+                @inbounds begin
+                    st.bot_goal_wp[b] = goal_w
+                    st.bot_wp[b] = nav_next_hop(st, cur_w, goal_w)
+                    st.bot_alert_t[b] = 2.0
+                    st.bot_alert_x[b] = st.px
+                    st.bot_alert_z[b] = st.pz
                 end
-                @inbounds st.bot_wp[b] = best_w
+            end
+        elseif st.mode_id == MODE_DOM && best_tgt < Int32(0) && st.bot_on_ladder[b] == Int32(0)
+            # Priority 3: Domination objective capture pathing via Floyd-Warshall
+            @inbounds cur_goal = st.bot_goal_wp[b]
+            best_f = Int32(0); best_fd2 = 1.0e12
+            fi = Int32(1)
+            while fi <= SNAP_NUM_FLAGS
+                @inbounds if st.flag_owner[fi] != bteam
+                    fd2 = (st.flag_x[fi] - bx) * (st.flag_x[fi] - bx) + (st.flag_z[fi] - bz) * (st.flag_z[fi] - bz)
+                    if fd2 < best_fd2
+                        best_fd2 = fd2; best_f = fi
+                    end
+                end
+                fi += Int32(1)
+            end
+            if best_f >= Int32(1)
+                @inbounds fw = _nearest_wp(st, st.flag_x[best_f], st.flag_y[best_f], st.flag_z[best_f])
+                if fw != cur_goal
+                    cur_w = _nearest_wp(st, bx, by, bz)
+                    @inbounds begin
+                        st.bot_goal_wp[b] = fw
+                        st.bot_wp[b] = nav_next_hop(st, cur_w, fw)
+                    end
+                end
             end
         end
 
@@ -1636,7 +3601,7 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
             wlad = st.wp_ladder[wp]
         end
 
-        # Ladder navigation for bots climbing up/down central tower!
+        # Ladder navigation for bots climbing up/down central tower (Oil Yard)
         need_ladder = (wlad > Int32(0) && snap_abs(wty - by) > 1.2)
         if need_ladder || st.bot_on_ladder[b] == Int32(1)
             lad_x = wlad == Int32(2) ? 3.56 : 0.0
@@ -1644,9 +3609,8 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
             ldx = lad_x - bx; ldz = lad_z - bz
             ld = sqrt(ldx * ldx + ldz * ldz)
             if st.bot_on_ladder[b] == Int32(0) && ld > 0.65
-                # Walk toward ladder column first
                 invl = 1.0 / ld
-                spd = IW4_G_SPEED * 0.90
+                spd = IW4_G_SPEED * (stunned ? 0.30 : 0.90)
                 nx, ny, nz = _move_horizontal_step(st, bx, by, bz, ldx * invl * spd * dt, ldz * invl * spd * dt, PLR_RADIUS, PLR_STAND_H)
                 fl = _floor_height_under(st, nx, ny, nz, PLR_RADIUS, IW4_STEP_SIZE)
                 @inbounds begin
@@ -1658,28 +3622,34 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                     st.bot_anim[b] += spd * dt * 3.1
                 end
             else
-                # Climb vertically along the ladder!
                 @inbounds st.bot_on_ladder[b] = Int32(1)
                 dir_y = wty > by ? 1.0 : -1.0
-                ny = by + dir_y * 3.65 * dt
+                climb_spd = stunned ? 1.4 : 3.65
+                ny = by + dir_y * climb_spd * dt
                 nx = snap_lerp(bx, lad_x, snap_clamp(10.0 * dt, 0.0, 1.0))
                 nz = snap_lerp(bz, lad_z, snap_clamp(10.0 * dt, 0.0, 1.0))
                 reached = (dir_y > 0.0 && ny >= wty - 0.10) || (dir_y < 0.0 && ny <= wty + 0.10)
                 if reached
-                    # Step cleanly onto target deck/ground waypoint
                     nx = wtx; ny = wty; nz = wtz
                     @inbounds begin
                         st.bot_on_ladder[b] = Int32(0)
                         st.bot_vy[b] = 0.0
                         prev_w = st.bot_prev_wp[b]
                         st.bot_prev_wp[b] = wp
-                        st.bot_wp[b] = _pick_next_nav_wp(st, wp, prev_w)
+                        gwp = st.bot_goal_wp[b]
+                        if gwp >= Int32(1) && gwp != wp
+                            st.bot_wp[b] = nav_next_hop(st, wp, gwp)
+                        else
+                            nwp = _pick_next_nav_wp(st, wp, prev_w)
+                            st.bot_wp[b] = nwp
+                            st.bot_goal_wp[b] = nwp
+                        end
                     end
                 end
                 @inbounds begin
                     st.bot_x[b] = nx; st.bot_y[b] = ny; st.bot_z[b] = nz
                     st.bot_vy[b] = 0.0
-                    st.bot_anim[b] += 3.65 * dt * 2.4
+                    st.bot_anim[b] += climb_spd * dt * 2.4
                 end
             end
             b += Int32(1)
@@ -1687,29 +3657,37 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
         end
 
         move_dx = 0.0; move_dz = 0.0
+        spd_mult = stunned ? 0.30 : 1.0
+        turn_mult = stunned ? 0.25 : 1.0
+
         if best_tgt >= Int32(0)
             target_yaw = atan(best_tx, -best_tz)
-            @inbounds cur_yaw = st.bot_yaw[b]
             dyaw_b = snap_wrap_angle(target_yaw - cur_yaw)
-            max_turn = 9.5 * dt
+            max_turn = 9.5 * turn_mult * dt
             @inbounds st.bot_yaw[b] = cur_yaw + snap_clamp(dyaw_b, -max_turn, max_turn)
             @inbounds sdir = st.bot_strafe[b]
             rx = cos(target_yaw); rz = sin(target_yaw)
             fx = sin(target_yaw); fz = -cos(target_yaw)
             push_f = best_dist > 15.0 ? 0.58 : (best_dist < 6.5 ? -0.48 : 0.0)
-            spd = IW4_G_SPEED * 0.80
+            spd = IW4_G_SPEED * 0.80 * spd_mult
             move_dx = (rx * sdir * 0.88 + fx * push_f) * spd * dt
             move_dz = (rz * sdir * 0.88 + fz * push_f) * spd * dt
 
             @inbounds st.bot_react[b] -= dt
-            @inbounds if st.bot_react[b] <= 0.0 && st.bot_fire_cd[b] <= 0.0
-                st.bot_fire_cd[b] = 0.26
+            @inbounds if st.bot_react[b] <= 0.0 && st.bot_fire_cd[b] <= 0.0 && st.bot_reload_t[b] <= 0.0
+                # Distinct bot loadout fire rate, damage, accuracy & magazine reload!
+                fire_cd_w = bw == WEAP_SNIPER ? 1.15 : (bw == WEAP_SMG ? 0.21 : 0.24)
+                if stunned; fire_cd_w *= 1.8; end
+                st.bot_fire_cd[b] = fire_cd_w
                 st.bot_fire_ping[b] = 1.8
                 st.ev_bot_shot = b
+                st.bot_ammo[b] -= Int32(1)
+                if st.bot_ammo[b] <= Int32(0)
+                    st.bot_reload_t[b] = bw == WEAP_SNIPER ? 2.8 : (bw == WEAP_SMG ? 2.2 : 2.0)
+                end
 
-                # Fire REAL world_raycast shot with realistic spread
                 u1, r1 = snap_rand01(st.rng); u2, r2 = snap_rand01(r1); u3, r3 = snap_rand01(r2); st.rng = r3
-                inacc = 0.055
+                inacc = (bw == WEAP_SNIPER ? 0.028 : (bw == WEAP_SMG ? 0.062 : 0.052)) * (stunned ? 2.6 : 1.0)
                 invd = 1.0 / best_dist
                 raw_x = best_tx * invd + (u1 - 0.5) * inacc
                 raw_y = best_ty * invd + (u2 - 0.5) * inacc * 0.65
@@ -1720,9 +3698,9 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                 ox = bx; oy = by + 1.38; oz = bz
                 wall_t = world_raycast(st, ox, oy, oz, bdx, bdy, bdz, 60.0)
                 hit_t = wall_t
-                hit_ent = Int32(-1) # 0 = player, 1..N = bot
+                hit_ent = Int32(-1)
 
-                if can_shoot_player
+                if can_shoot_player && _is_hostile_teams(st.mode_id, bteam, st.player_team)
                     tp = ray_aabb_t(ox, oy, oz, bdx, bdy, bdz, st.px, st.py + plr_col_h * 0.5, st.pz, PLR_RADIUS * 1.05, plr_col_h * 0.5, PLR_RADIUS * 1.05, hit_t)
                     if tp >= 0.0 && tp < hit_t
                         hit_t = tp; hit_ent = Int32(0)
@@ -1730,9 +3708,9 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                 end
 
                 v = Int32(1)
-                while v <= SNAP_NUM_BOTS
+                while v <= st.active_bot_count
                     if v != b
-                        @inbounds if st.bot_alive[v] == Int32(1)
+                        @inbounds if st.bot_alive[v] == Int32(1) && _is_hostile_teams(st.mode_id, bteam, st.bot_team[v])
                             tb = ray_aabb_t(ox, oy, oz, bdx, bdy, bdz, st.bot_x[v], st.bot_y[v] + 0.88, st.bot_z[v], 0.38, 0.88, 0.38, hit_t)
                             if tb >= 0.0 && tb < hit_t
                                 hit_t = tb; hit_ent = v
@@ -1745,24 +3723,12 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                 _push_tracer!(st, ox, oy, oz, ox + bdx * hit_t, oy + bdy * hit_t, oz + bdz * hit_t, 0.11, Int32(2))
 
                 if hit_ent == Int32(0)
-                    st.hp -= 15.0
-                    st.regen_delay = 5.0
-                    st.hurt_flash = 0.55
-                    ang_to_bot = atan(bx - st.px, -(bz - st.pz))
-                    st.hurt_dir = snap_wrap_angle(ang_to_bot - st.yaw)
-                    st.ev_hurt = Int32(1)
-                    if st.hp <= 0.0
-                        st.hp = 0.0; st.deaths += Int32(1); st.streak = Int32(0)
-                        st.respawn_timer = 1.8; st.ev_player_died = Int32(1)
-                        @inbounds st.bot_kills[b] += Int32(1)
-                        st.bot_kill_killer = b; st.bot_kill_victim = Int32(0)
-                        @inbounds if st.bot_kills[b] >= st.score_limit
-                            st.mode = Int32(2)
-                        end
-                    end
+                    pdmg = bw == WEAP_SNIPER ? 52.0 : (bw == WEAP_SMG ? 17.0 : 15.0)
+                    _damage_player!(st, pdmg, bx, bz, b, bw, true)
                 elseif hit_ent >= Int32(1)
+                    bdmg = bw == WEAP_SNIPER ? 75.0 : (bw == WEAP_SMG ? 26.0 : 24.0)
                     @inbounds begin
-                        st.bot_hp[hit_ent] -= 24.0
+                        st.bot_hp[hit_ent] -= bdmg
                         st.bot_hit_flash[hit_ent] = 0.16
                         rem_hp = st.bot_hp[hit_ent]
                     end
@@ -1772,14 +3738,25 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                             st.bot_respawn[hit_ent] = 2.6
                             st.bot_deaths[hit_ent] += Int32(1)
                             st.bot_on_ladder[hit_ent] = Int32(0)
+                            st.bot_stun_t[hit_ent] = 0.0
                             st.bot_kills[b] += Int32(1)
                             bkills = st.bot_kills[b]
                         end
                         st.bot_kill_killer = b
                         st.bot_kill_victim = hit_ent
-                        if bkills >= st.score_limit
-                            st.mode = Int32(2)
+                        _push_killfeed!(st, b, hit_ent, bw, Int32(0))
+                        if st.mode_id == MODE_TDM
+                            if bteam == Int32(1); st.team_score_a += Int32(1); else; st.team_score_b += Int32(1); end
+                            if st.team_score_a >= st.score_limit || st.team_score_b >= st.score_limit
+                                _trigger_final_killcam!(st, b, hit_ent, bw)
+                            end
+                        elseif st.mode_id == MODE_FFA || st.mode_id == MODE_1V1
+                            if bkills >= st.score_limit
+                                _trigger_final_killcam!(st, b, hit_ent, bw)
+                            end
                         end
+                    else
+                        _alert_bot_from_damage!(st, hit_ent, bx, bz)
                     end
                 end
             end
@@ -1788,33 +3765,49 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
             dx = wtx - bx; dz = wtz - bz
             dist = sqrt(dx * dx + dz * dz)
             if dist < 1.35 && snap_abs(wty - by) < 1.0
-                @inbounds prev_w = st.bot_prev_wp[b]
-                nwp = _pick_next_nav_wp(st, wp, prev_w)
                 @inbounds begin
+                    prev_w = st.bot_prev_wp[b]
+                    gwp = st.bot_goal_wp[b]
                     st.bot_prev_wp[b] = wp
-                    st.bot_wp[b] = nwp
                     st.bot_stuck_t[b] = 0.0
+                end
+                if gwp >= Int32(1) && gwp != wp
+                    nwp = nav_next_hop(st, wp, gwp)
+                    @inbounds st.bot_wp[b] = nwp
+                else
+                    nwp = _pick_next_nav_wp(st, wp, prev_w)
+                    @inbounds begin
+                        st.bot_wp[b] = nwp
+                        st.bot_goal_wp[b] = nwp
+                    end
                 end
             elseif dist > 0.01
                 invd = 1.0 / dist
-                spd = IW4_G_SPEED * 0.90
+                spd = IW4_G_SPEED * 0.90 * spd_mult
                 move_dx = dx * invd * spd * dt
                 move_dz = dz * invd * spd * dt
-                want_y = atan(dx, -dz)
-                @inbounds cur_y = st.bot_yaw[b]
-                @inbounds st.bot_yaw[b] = cur_y + snap_clamp(snap_wrap_angle(want_y - cur_y), -7.5 * dt, 7.5 * dt)
+                if alerted
+                    @inbounds want_y = atan(st.bot_alert_x[b] - bx, -(st.bot_alert_z[b] - bz))
+                    @inbounds st.bot_yaw[b] = cur_yaw + snap_clamp(snap_wrap_angle(want_y - cur_yaw), -11.0 * turn_mult * dt, 11.0 * turn_mult * dt)
+                else
+                    want_y = atan(dx, -dz)
+                    @inbounds st.bot_yaw[b] = cur_yaw + snap_clamp(snap_wrap_angle(want_y - cur_yaw), -7.5 * turn_mult * dt, 7.5 * turn_mult * dt)
+                end
+            elseif alerted
+                @inbounds want_y = atan(st.bot_alert_x[b] - bx, -(st.bot_alert_z[b] - bz))
+                @inbounds st.bot_yaw[b] = cur_yaw + snap_clamp(snap_wrap_angle(want_y - cur_yaw), -11.0 * turn_mult * dt, 11.0 * turn_mult * dt)
             end
         end
 
-        # Bot-to-bot separation steering so bots never clump on top of each other
+        # Bot-to-bot separation steering
         sep_x = 0.0; sep_z = 0.0
         s = Int32(1)
-        while s <= SNAP_NUM_BOTS
+        while s <= st.active_bot_count
             if s != b
                 @inbounds if st.bot_alive[s] == Int32(1) && snap_abs(st.bot_y[s] - by) < 1.5
                     sdx = bx - st.bot_x[s]; sdz = bz - st.bot_z[s]
                     sd2 = sdx * sdx + sdz * sdz
-                    if sd2 < 2.7225 # 1.65^2
+                    if sd2 < 2.7225
                         if sd2 > 1.0e-5
                             sd = sqrt(sd2)
                             push = ((1.65 - sd) / 1.65) * 2.6 * dt
@@ -1835,11 +3828,10 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
 
         nx, ny, nz = _move_horizontal_step(st, bx, by, bz, move_dx, move_dz, PLR_RADIUS, PLR_STAND_H)
         moved2 = (nx - bx) * (nx - bx) + (nz - bz) * (nz - bz)
-        if best_tgt < Int32(0) && moved2 < 1.0e-5
+        if best_tgt < Int32(0) && !stunned && moved2 < 1.0e-5
             @inbounds st.bot_stuck_t[b] += dt
             @inbounds if st.bot_stuck_t[b] > 0.35
                 st.bot_stuck_t[b] = 0.0
-                # Pick nearest reachable ground waypoint or random neighbor to unstick
                 nwp = _pick_next_nav_wp(st, wp, Int32(0))
                 if nwp == wp
                     u, nr = snap_rand01(st.rng); st.rng = nr
@@ -1847,6 +3839,7 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                     if nwp > Int32(16); nwp = Int32(16); end
                 end
                 st.bot_wp[b] = nwp
+                st.bot_goal_wp[b] = nwp
             end
         else
             @inbounds st.bot_stuck_t[b] = 0.0
@@ -1869,8 +3862,9 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
     return nothing
 end
 
-# Main pure-Julia WasmGC simulation step with exact IW4 physics
-# btn_stance: 0 = stand, 1 = crouch, 2 = prone
+# =============================================================================
+# MAIN PURE-JULIA WASMGC SIMULATION TICK (14-ARG COMPATIBLE + 15-ARG FULL SANDBOX)
+# =============================================================================
 function snap_tick!(
     st::SnapSimState,
     dt_raw::Float64,
@@ -1886,16 +3880,29 @@ function snap_tick!(
     btn_reload::Int32,
     req_weapon::Int32,
     req_streak::Int32,
+    btn_extra::Int32,
 )::Nothing
     ensure_snap_buffers!(st)
     dt = snap_clamp(dt_raw, 0.001, 0.05)
+    dt32 = Float32(dt)
     st.sim_time += dt
 
+    # Reset per-tick one-shot events
     st.ev_shot = Int32(0); st.ev_hit = Int32(0); st.ev_reload = Int32(0)
     st.ev_hurt = Int32(0); st.ev_streak = Int32(0); st.ev_kill_bot = Int32(-1)
     st.ev_player_died = Int32(0); st.ev_footstep = Int32(0); st.ev_medal = Int32(0)
     st.ev_strike_launch = Int32(0); st.ev_strike_impact = Int32(0)
     st.ev_bot_shot = Int32(0); st.bot_kill_killer = Int32(-1); st.bot_kill_victim = Int32(-1)
+    st.ev_melee = Int32(0); st.ev_frag_boom = Int32(0); st.ev_stun_boom = Int32(0)
+    st.ev_wallbang = Int32(0); st.ev_harrier_shot = Int32(0)
+    st.ev_kf_count = Int32(0)
+    st.ev_hit_remote_idx = Int32(-1); st.ev_hit_remote_dmg = 0.0; st.ev_hit_remote_head = Int32(0)
+
+    # Final Killcam playback takes over smoothly before Victory screen
+    if st.kc_active == Int32(1)
+        _tick_killcam!(st, dt)
+        return nothing
+    end
 
     st.hit_timer    = st.hit_timer    > dt ? st.hit_timer    - dt : 0.0
     st.hurt_flash   = st.hurt_flash   > dt ? st.hurt_flash   - dt : 0.0
@@ -1903,12 +3910,33 @@ function snap_tick!(
     st.uav_timer    = st.uav_timer    > dt ? st.uav_timer    - dt : 0.0
     st.land_slow    = st.land_slow    > dt ? st.land_slow    - dt : 0.0
     st.sprint_out   = st.sprint_out   > dt ? st.sprint_out   - dt : 0.0
+    st.melee_timer     = st.melee_timer     > dt32 ? st.melee_timer     - dt32 : 0.0f0
+    st.melee_lunge_t   = st.melee_lunge_t   > dt32 ? st.melee_lunge_t   - dt32 : 0.0f0
+    st.player_stun_t   = st.player_stun_t   > dt32 ? st.player_stun_t   - dt32 : 0.0f0
+    st.weap_swap_timer = st.weap_swap_timer > dt32 ? st.weap_swap_timer - dt32 : 0.0f0
 
     rec_decay = exp(-weap_centerspeed(st.weapon) * dt)
     st.recoil_pitch = st.recoil_pitch * rec_decay
     st.recoil_yaw   = st.recoil_yaw   * rec_decay
     st.recoil_kick  = st.recoil_kick  * exp(-18.0 * dt)
     st.fall_punch   = st.fall_punch   * exp(-10.0 * dt)
+    flinch_dec = exp(-18.0 * dt)
+    st.flinch_pitch = st.flinch_pitch * flinch_dec
+    st.flinch_yaw   = st.flinch_yaw   * flinch_dec
+
+    # Decay remote player visual flash timers
+    ri = Int32(1)
+    while ri <= MAX_REMOTES
+        @inbounds begin
+            if st.rem_fire_t[ri] > 0.0
+                st.rem_fire_t[ri] = st.rem_fire_t[ri] > dt ? st.rem_fire_t[ri] - dt : 0.0
+            end
+            if st.rem_hit_t[ri] > 0.0
+                st.rem_hit_t[ri] = st.rem_hit_t[ri] > dt ? st.rem_hit_t[ri] - dt : 0.0
+            end
+        end
+        ri += Int32(1)
+    end
 
     # Delayed Precision Airstrike countdown & staggered 3-blast detonation
     if st.strike_timer > 0.0
@@ -1929,6 +3957,9 @@ function snap_tick!(
         end
     end
 
+    _tick_harrier!(st, dt)
+    _tick_grenades!(st, dt)
+
     ti = Int32(1)
     while ti <= SNAP_MAX_TRACERS
         @inbounds if st.tr_ttl[ti] > 0.0
@@ -1939,6 +3970,7 @@ function snap_tick!(
 
     _tick_bots!(st, dt)
     _tick_uav_radar!(st, dt)
+    _tick_domination!(st, dt)
 
     if st.mode != Int32(1)
         ang = st.sim_time * 0.18
@@ -1980,24 +4012,41 @@ function snap_tick!(
         end
     end
 
-    # Killstreaks
+    # Edge-triggered extended sandbox actions
+    new_extra = btn_extra & (~st.prev_extra)
+    st.prev_extra = btn_extra
+
+    # Killstreaks (1=UAV, 2=Airstrike, 3 or BTN_EXTRA_HARRIER=Harrier)
     if req_streak == Int32(1) && st.uav_ready == Int32(1)
         st.uav_ready = Int32(0); st.uav_timer = 26.0; st.uav_sweep_phase = 0.0; st.ev_streak = Int32(2)
     elseif req_streak == Int32(2) && st.strike_ready == Int32(1)
         _call_precision_strike!(st)
+    elseif (req_streak == Int32(3) || (new_extra & BTN_EXTRA_HARRIER) != Int32(0)) && st.streak_harrier_ready == Int32(1)
+        _call_harrier!(st)
     end
 
-    # Weapon switching
-    if req_weapon >= Int32(0) && req_weapon <= Int32(2) && req_weapon != st.weapon
-        st.weapon = req_weapon
-        st.reload_timer = 0.0; st.switch_timer = 0.22; st.ads = 0.0; st.fire_cd = 0.16
-        st.sway_yaw = 0.0; st.sway_pitch = 0.0
+    # Weapon switching & class loadout swap integrity
+    if (new_extra & BTN_EXTRA_SWAP) != Int32(0)
+        snap_swap_weapon!(st, Int32(0))
+    elseif req_weapon >= WEAP_CARBINE && req_weapon <= WEAP_DEAGLE && req_weapon != st.weapon
+        equip_weapon!(st, req_weapon)
     end
     if st.switch_timer > 0.0
         st.switch_timer = st.switch_timer > dt ? st.switch_timer - dt : 0.0
     end
 
-    # Stance & Overhead Clearance resolution (prevents clipping ceilings in crawlspace)
+    # Melee Tactical Knife & Grenades
+    if (new_extra & BTN_EXTRA_MELEE) != Int32(0) && st.melee_timer <= 0.0f0 && st.mantle_t <= 0.0 && st.on_ladder == Int32(0)
+        _do_player_melee!(st)
+    end
+    if (new_extra & BTN_EXTRA_FRAG) != Int32(0) && st.mantle_t <= 0.0 && st.on_ladder == Int32(0)
+        _throw_frag!(st)
+    end
+    if (new_extra & BTN_EXTRA_STUN) != Int32(0) && st.mantle_t <= 0.0 && st.on_ladder == Int32(0)
+        _throw_stun!(st)
+    end
+
+    # Stance & Overhead Clearance resolution
     want_stance = btn_stance
     if want_stance == STANCE_STAND && _has_overhead_ceiling(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
         want_stance = _has_overhead_ceiling(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_CROUCH_H) ? STANCE_PRONE : STANCE_CROUCH
@@ -2006,13 +4055,17 @@ function snap_tick!(
     end
     st.stance = want_stance
 
-    want_ads = (btn_ads == Int32(1) && st.reload_timer <= 0.0 && st.switch_timer <= 0.0 && st.mantle_t <= 0.0)
+    want_ads = (btn_ads == Int32(1) && st.reload_timer <= 0.0 && st.switch_timer <= 0.0 && st.weap_swap_timer <= 0.0f0 && st.mantle_t <= 0.0)
     can_start_sprint = (st.perk1 == Int32(1)) || (st.sprinting == Int32(1) ? st.sprint_rem > 0.0 : st.sprint_rem >= IW4_SPRINT_MIN_TIME)
     can_stand_here = !_has_overhead_ceiling(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
     want_sprint = (btn_sprint == Int32(1) && move_f > 0.35 && !want_ads && btn_fire == Int32(0) && can_start_sprint && can_stand_here && st.mantle_t <= 0.0 && (st.grounded == Int32(1) || st.sprinting == Int32(1)))
     if want_sprint
         st.stance = STANCE_STAND
         st.sprinting = Int32(1)
+        # Authentic MW2 sprint-cancels-reload!
+        if st.reload_timer > 0.0
+            st.reload_timer = 0.0
+        end
         if st.perk1 != Int32(1)
             st.sprint_rem = st.sprint_rem > dt ? st.sprint_rem - dt : 0.0
         end
@@ -2024,7 +4077,7 @@ function snap_tick!(
         st.sprint_rem = snap_clamp(st.sprint_rem + dt * 0.95, 0.0, IW4_SPRINT_TIME)
     end
 
-    # ADS interpolation (exact IW4 ADS time + Sleight of Hand Pro 0.5x)
+    # ADS interpolation
     prev_ads = st.ads
     ads_rate = 1.0 / weap_ads_time(st.weapon, st.perk1)
     if want_ads
@@ -2034,7 +4087,7 @@ function snap_tick!(
         st.ads = snap_clamp(st.ads - ads_rate * 1.15 * dt, 0.0, 1.0)
     end
 
-    # Authoritative IW4 Sniper Figure-8 Idle Sway & Hold Breath (Shift/btn_sprint while ADS > 0.5)
+    # Authoritative IW4 Sniper Figure-8 Idle Sway & Hold Breath
     if st.breath_cooldown > 0.0
         st.breath_cooldown = st.breath_cooldown > dt ? st.breath_cooldown - dt : 0.0
     end
@@ -2043,7 +4096,7 @@ function snap_tick!(
         st.breath_timer -= dt
         if st.breath_timer <= 0.0
             st.breath_timer = 0.0
-            st.breath_cooldown = 2.4 # Exhausted gasp penalty!
+            st.breath_cooldown = 2.4
         end
     else
         regen_rate = st.breath_cooldown > 0.0 ? 0.65 : 1.15
@@ -2066,12 +4119,12 @@ function snap_tick!(
         st.sway_pitch *= sway_dec
     end
 
-    # Framerate-independent exponential eye height interpolation
+    # Eye height & collision height
     target_eye = st.stance == STANCE_PRONE ? PLR_PRONE_EYE : (st.stance == STANCE_CROUCH ? PLR_CROUCH_EYE : PLR_STAND_EYE)
     st.eye_h = snap_lerp(st.eye_h, target_eye, 1.0 - exp(-16.0 * dt))
     col_h = st.stance == STANCE_PRONE ? PLR_PRONE_H : (st.stance == STANCE_CROUCH ? PLR_CROUCH_H : PLR_STAND_H)
 
-    # Exact IW4 directional speed scaling (forward 1.0, strafe 0.8, back 0.7, sprint strafe 0.667)
+    # Exact IW4 directional speed scaling
     mf = snap_clamp(move_f, -1.0, 1.0)
     mr = snap_clamp(move_r, -1.0, 1.0)
     in_len = sqrt(mf * mf + mr * mr)
@@ -2081,7 +4134,7 @@ function snap_tick!(
     dir_r = mr * (st.sprinting == Int32(1) ? IW4_SPRINT_STRAFE_SCALE : IW4_STRAFE_SCALE)
 
     base_spd = IW4_G_SPEED * weap_mobility(st.weapon)
-    if st.perk2 == Int32(1); base_spd *= 1.07; end # Lightweight (+7%)
+    if st.perk2 == Int32(1); base_spd *= 1.07; end
     if st.sprinting == Int32(1)
         base_spd *= IW4_SPRINT_SCALE
     elseif st.stance == STANCE_CROUCH
@@ -2095,13 +4148,16 @@ function snap_tick!(
     if st.land_slow > 0.0
         base_spd *= 0.80
     end
+    if st.player_stun_t > 0.0f0
+        base_spd *= 0.45
+    end
 
     fx = sin(st.yaw); fz = -cos(st.yaw)
     rx = cos(st.yaw); rz = sin(st.yaw)
     wish_vx = (fx * dir_f + rx * dir_r) * base_spd
     wish_vz = (fz * dir_f + rz * dir_r) * base_spd
 
-    # 110ms jump input buffer so chaining hops across crates/pipes never drops
+    # 110ms jump input buffer
     jump_pressed = (btn_jump == Int32(1) && st.prev_jump == Int32(0))
     if jump_pressed
         st.jump_buf_t = 0.11
@@ -2114,7 +4170,7 @@ function snap_tick!(
 
     nx = st.px; ny = st.py; nz = st.pz
 
-    # Discrete Timed Mantle State (smooth 0.24s ledge climb with verified destination clearance)
+    # Discrete Timed Mantle State
     if st.mantle_t > 0.0
         st.mantle_t = st.mantle_t > dt ? st.mantle_t - dt : 0.0
         dur = st.mantle_dur > 0.01 ? st.mantle_dur : 0.24
@@ -2135,43 +4191,45 @@ function snap_tick!(
             st.grounded = Int32(0)
         end
     else
-        # Fluid IW4 / Quake PM_Friction + PM_Accelerate (12.5 ground accel, 2.8 air control)
-        if st.grounded == Int32(1)
-            st.coyote_t = 0.11
-            st.air_peak_y = st.py
-            st.jump_fatigue = st.jump_fatigue > (dt / 0.8) ? st.jump_fatigue - (dt / 0.8) : 0.0
-            spd = sqrt(st.vx * st.vx + st.vz * st.vz)
-            if spd > 1.0e-5
-                control = spd < IW4_STOPSPEED ? IW4_STOPSPEED : spd
-                drop = control * IW4_FRICTION * dt
-                new_spd = spd - drop
-                if new_spd < 0.0; new_spd = 0.0; end
-                scale = new_spd / spd
-                st.vx *= scale; st.vz *= scale
-            end
-            wish_spd = sqrt(wish_vx * wish_vx + wish_vz * wish_vz)
-            if wish_spd > 1.0e-5
-                wx = wish_vx / wish_spd; wz = wish_vz / wish_spd
-                cur_spd = st.vx * wx + st.vz * wz
-                add_spd = wish_spd - cur_spd
-                if add_spd > 0.0
-                    acc_spd = 12.5 * dt * wish_spd
-                    if acc_spd > add_spd; acc_spd = add_spd; end
-                    st.vx += acc_spd * wx; st.vz += acc_spd * wz
+        # Fluid IW4 / Quake PM_Friction + PM_Accelerate (skipped during active knife lunge burst)
+        if st.melee_lunge_t <= 0.0f0
+            if st.grounded == Int32(1)
+                st.coyote_t = 0.11
+                st.air_peak_y = st.py
+                st.jump_fatigue = st.jump_fatigue > (dt / 0.8) ? st.jump_fatigue - (dt / 0.8) : 0.0
+                spd = sqrt(st.vx * st.vx + st.vz * st.vz)
+                if spd > 1.0e-5
+                    control = spd < IW4_STOPSPEED ? IW4_STOPSPEED : spd
+                    drop = control * IW4_FRICTION * dt
+                    new_spd = spd - drop
+                    if new_spd < 0.0; new_spd = 0.0; end
+                    scale = new_spd / spd
+                    st.vx *= scale; st.vz *= scale
                 end
-            end
-        else
-            st.coyote_t = st.coyote_t > dt ? st.coyote_t - dt : 0.0
-            if st.py > st.air_peak_y; st.air_peak_y = st.py; end
-            wish_spd = sqrt(wish_vx * wish_vx + wish_vz * wish_vz)
-            if wish_spd > 1.0e-5
-                wx = wish_vx / wish_spd; wz = wish_vz / wish_spd
-                cur_spd = st.vx * wx + st.vz * wz
-                add_spd = wish_spd - cur_spd
-                if add_spd > 0.0
-                    acc_spd = 2.8 * dt * wish_spd
-                    if acc_spd > add_spd; acc_spd = add_spd; end
-                    st.vx += acc_spd * wx; st.vz += acc_spd * wz
+                wish_spd = sqrt(wish_vx * wish_vx + wish_vz * wish_vz)
+                if wish_spd > 1.0e-5
+                    wx = wish_vx / wish_spd; wz = wish_vz / wish_spd
+                    cur_spd = st.vx * wx + st.vz * wz
+                    add_spd = wish_spd - cur_spd
+                    if add_spd > 0.0
+                        acc_spd = 12.5 * dt * wish_spd
+                        if acc_spd > add_spd; acc_spd = add_spd; end
+                        st.vx += acc_spd * wx; st.vz += acc_spd * wz
+                    end
+                end
+            else
+                st.coyote_t = st.coyote_t > dt ? st.coyote_t - dt : 0.0
+                if st.py > st.air_peak_y; st.air_peak_y = st.py; end
+                wish_spd = sqrt(wish_vx * wish_vx + wish_vz * wish_vz)
+                if wish_spd > 1.0e-5
+                    wx = wish_vx / wish_spd; wz = wish_vz / wish_spd
+                    cur_spd = st.vx * wx + st.vz * wz
+                    add_spd = wish_spd - cur_spd
+                    if add_spd > 0.0
+                        acc_spd = 2.8 * dt * wish_spd
+                        if acc_spd > add_spd; acc_spd = add_spd; end
+                        st.vx += acc_spd * wx; st.vz += acc_spd * wz
+                    end
                 end
             end
         end
@@ -2191,7 +4249,62 @@ function snap_tick!(
             end
         end
 
-        # Top-entry ladder climb-down detection when walking toward top edge of a ladder
+        # Player-vs-Bot & Player-vs-Remote cylinder collision pushout (r = 0.62m)
+        min_r = 0.62
+        min_r2 = min_r * min_r
+        cb = Int32(1)
+        while cb <= st.active_bot_count
+            @inbounds if st.bot_alive[cb] == Int32(1) && snap_abs(st.bot_y[cb] - ny) < 1.65
+                cdx = nx - st.bot_x[cb]; cdz = nz - st.bot_z[cb]
+                cd2 = cdx * cdx + cdz * cdz
+                if cd2 < min_r2
+                    if cd2 > 1.0e-8
+                        cd = sqrt(cd2)
+                        push = min_r - cd
+                        pdx = cdx / cd; pdz = cdz / cd
+                    else
+                        pdx = 1.0; pdz = 0.0; push = min_r
+                    end
+                    cand_x = nx + pdx * push; cand_z = nz + pdz * push
+                    if !_collides_world(st, cand_x, ny, cand_z, PLR_RADIUS, col_h)
+                        nx = cand_x; nz = cand_z
+                    else
+                        @inbounds begin
+                            bcx = st.bot_x[cb] - pdx * push
+                            bcz = st.bot_z[cb] - pdz * push
+                            if !_collides_world(st, bcx, st.bot_y[cb], bcz, PLR_RADIUS, PLR_STAND_H)
+                                st.bot_x[cb] = bcx; st.bot_z[cb] = bcz
+                            end
+                        end
+                    end
+                end
+            end
+            cb += Int32(1)
+        end
+
+        cr = Int32(1)
+        while cr <= MAX_REMOTES
+            @inbounds if st.rem_active[cr] == Int32(1) && st.rem_hp[cr] > 0.0 && snap_abs(st.rem_y[cr] - ny) < 1.65
+                cdx = nx - st.rem_x[cr]; cdz = nz - st.rem_z[cr]
+                cd2 = cdx * cdx + cdz * cdz
+                if cd2 < min_r2
+                    if cd2 > 1.0e-8
+                        cd = sqrt(cd2)
+                        push = min_r - cd
+                        pdx = cdx / cd; pdz = cdz / cd
+                    else
+                        pdx = 1.0; pdz = 0.0; push = min_r
+                    end
+                    cand_x = nx + pdx * push; cand_z = nz + pdz * push
+                    if !_collides_world(st, cand_x, ny, cand_z, PLR_RADIUS, col_h)
+                        nx = cand_x; nz = cand_z
+                    end
+                end
+            end
+            cr += Int32(1)
+        end
+
+        # Top-entry ladder climb-down detection
         top_entry_li = Int32(-1)
         if st.on_ladder == Int32(0) && st.grounded == Int32(1) && btn_jump == Int32(0) && st.stance == STANCE_STAND
             top_entry_li = _find_top_entry_ladder(st, nx, ny, nz, PLR_RADIUS, wish_vx, wish_vz)
@@ -2225,7 +4338,6 @@ function snap_tick!(
             st.sprinting = Int32(0)
             st.vx = 0.0; st.vz = 0.0
 
-            # Climbing direction: facing away from deck or looking sharply down inverts W into climb-down!
             facing_out = (fx * enx + fz * enz) < -0.35
             climb_sign = (facing_out || st.pitch < -0.35) ? -1.0 : 1.0
             climb_v = mf * 3.85 * climb_sign
@@ -2233,7 +4345,6 @@ function snap_tick!(
             ny += climb_v * dt
             st.air_peak_y = ny
 
-            # Validated top dismount along ladder exit normal with +/- lateral offset checks
             if ny >= lad_top - 0.18 && climb_v > 0.0
                 lat_x = -enz; lat_z = enx
                 dismounted = false
@@ -2275,7 +4386,6 @@ function snap_tick!(
             was_on_ladder = st.on_ladder
             st.on_ladder = Int32(0)
 
-            # Check Discrete Timed Mantle trigger BEFORE jumping if facing a climbable low ledge (0.45m..1.35m)
             started_mantle = false
             if (btn_jump == Int32(1) || st.jump_buf_t > 0.0) && st.stance != STANCE_PRONE && mf > 0.15 && st.vy > -3.5
                 pi = Int32(0)
@@ -2315,7 +4425,6 @@ function snap_tick!(
 
                 st.vy -= IW4_GRAVITY * dt
                 next_y = ny + st.vy * dt
-                # Ceiling collision check (prevents bonking through crawlspace / container roofs)
                 if st.vy > 0.0 && _collides_world(st, nx, next_y, nz, PLR_RADIUS, col_h)
                     st.vy = 0.0
                 else
@@ -2323,7 +4432,6 @@ function snap_tick!(
                 end
                 if ny > st.air_peak_y; st.air_peak_y = ny; end
 
-                # Exact IW4 18-inch (0.4572m) downhill step-down tolerance so running down pipes never bounces!
                 fl = _floor_height_under(st, nx, ny, nz, PLR_RADIUS, IW4_STEP_SIZE)
                 if was_grounded == Int32(1) && !did_jump && st.vy <= 0.0 && ny > fl && (ny - fl) <= IW4_STEP_SIZE
                     ny = fl; st.vy = 0.0; st.grounded = Int32(1)
@@ -2338,10 +4446,8 @@ function snap_tick!(
                             lp = snap_clamp((drop - 1.8) * 0.045, 0.0, 0.22)
                             if lp > st.fall_punch; st.fall_punch = lp; end
                         end
-                        # Exact IW4 fall damage: linear from 3.25m to 100 dmg at 7.62m
                         if drop > IW4_FALL_MIN_H
                             raw_dmg = ((drop - IW4_FALL_MIN_H) / (IW4_FALL_MAX_H - IW4_FALL_MIN_H)) * 100.0
-                            # Safe perk handling: Lightweight (perk2==1) or Marathon (perk1==1) mitigates fall damage
                             if st.perk2 == Int32(1)
                                 raw_dmg = raw_dmg * 0.50
                                 if raw_dmg > 60.0; raw_dmg = 60.0; end
@@ -2349,16 +4455,9 @@ function snap_tick!(
                                 raw_dmg = raw_dmg * 0.70
                             end
                             if raw_dmg >= 1.0
-                                st.hp -= raw_dmg
-                                st.regen_delay = 5.0
-                                st.hurt_flash = snap_clamp(0.35 + raw_dmg * 0.005, 0.35, 0.85)
                                 fp = snap_clamp(0.08 + raw_dmg * 0.0022, 0.08, 0.28)
                                 if fp > st.fall_punch; st.fall_punch = fp; end
-                                st.ev_hurt = Int32(1)
-                                if st.hp <= 0.0
-                                    st.hp = 0.0; st.deaths += Int32(1); st.streak = Int32(0)
-                                    st.respawn_timer = 1.8; st.ev_player_died = Int32(1)
-                                end
+                                _damage_player!(st, raw_dmg, nx, nz, Int32(0), WEAP_FALL, false)
                             end
                         end
                     end
@@ -2379,7 +4478,7 @@ function snap_tick!(
         step_dist = st.sprinting == Int32(1) ? 2.0 : 1.7
         if st.step_accum >= step_dist
             st.step_accum = 0.0
-            if st.perk3 != Int32(1) # Ninja silences footsteps!
+            if st.perk3 != Int32(1)
                 st.ev_footstep = Int32(1)
             end
         end
@@ -2387,7 +4486,7 @@ function snap_tick!(
 
     st.px = nx; st.py = ny; st.pz = nz
 
-    # Reload
+    # Reload (can be cancelled by sprinting!)
     widx = Int(st.weapon) + 1
     if st.reload_timer > 0.0
         st.reload_timer -= dt
@@ -2401,7 +4500,7 @@ function snap_tick!(
                 st.ammo_res[widx] -= take
             end
         end
-    elseif btn_reload == Int32(1)
+    elseif btn_reload == Int32(1) && st.sprinting == Int32(0)
         cap = weap_mag_cap(st.weapon)
         @inbounds if st.ammo_mag[widx] < cap && st.ammo_res[widx] > Int32(0)
             st.reload_dur = weap_reload_time(st.weapon, st.perk1)
@@ -2413,14 +4512,43 @@ function snap_tick!(
     if st.fire_cd > 0.0
         st.fire_cd = st.fire_cd > dt ? st.fire_cd - dt : 0.0
     end
-    can_fire = (st.fire_cd <= 0.0 && st.reload_timer <= 0.0 && st.switch_timer <= 0.0 && st.sprint_out <= 0.0 && st.on_ladder == Int32(0) && st.mantle_t <= 0.0)
+    can_fire = (st.fire_cd <= 0.0 && st.reload_timer <= 0.0 && st.switch_timer <= 0.0 && st.weap_swap_timer <= 0.0f0 && st.sprint_out <= 0.0 && st.on_ladder == Int32(0) && st.mantle_t <= 0.0)
     if btn_fire == Int32(1) && can_fire
         if weap_is_auto(st.weapon) || st.prev_fire == Int32(0)
             _fire_player_weapon!(st)
         end
     end
     st.prev_fire = btn_fire
+
+    # Record circular killcam buffer frame while match is active
+    if st.mode == Int32(1) && st.kc_active == Int32(0)
+        _record_killcam_frame!(st)
+    end
     return nothing
+end
+
+# 14-argument backwards-compatible wrapper (zero allocations, WasmTarget-safe)
+function snap_tick!(
+    st::SnapSimState,
+    dt_raw::Float64,
+    move_f::Float64,
+    move_r::Float64,
+    look_dyaw::Float64,
+    look_dpitch::Float64,
+    btn_jump::Int32,
+    btn_stance::Int32,
+    btn_sprint::Int32,
+    btn_fire::Int32,
+    btn_ads::Int32,
+    btn_reload::Int32,
+    req_weapon::Int32,
+    req_streak::Int32,
+)::Nothing
+    return snap_tick!(
+        st, dt_raw, move_f, move_r, look_dyaw, look_dpitch,
+        btn_jump, btn_stance, btn_sprint, btn_fire, btn_ads, btn_reload,
+        req_weapon, req_streak, Int32(0),
+    )
 end
 
 function snap_aim_assist_pull(st::SnapSimState, strength::Float64)::Tuple{Float64, Float64}
@@ -2430,8 +4558,8 @@ function snap_aim_assist_pull(st::SnapSimState, strength::Float64)::Tuple{Float6
     ox = st.px; oy = st.py + st.eye_h; oz = st.pz
     best_ang = 0.14; pull_yaw = 0.0; pull_pitch = 0.0
     b = Int32(1)
-    while b <= SNAP_NUM_BOTS
-        @inbounds if st.bot_alive[b] == Int32(1)
+    while b <= st.active_bot_count
+        @inbounds if st.bot_alive[b] == Int32(1) && _is_hostile_teams(st.mode_id, st.player_team, st.bot_team[b])
             tx = st.bot_x[b] - ox; ty = (st.bot_y[b] + 1.15) - oy; tz = st.bot_z[b] - oz
             d = sqrt(tx * tx + ty * ty + tz * tz)
             if d > 0.5 && d < 35.0

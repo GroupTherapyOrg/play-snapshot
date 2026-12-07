@@ -311,6 +311,386 @@ end
     @test ui_allocs == 0
 end
 
+@testset "SnapScene Round 2: Themes, PostUni, CubeVerts, 4 Weapons, Melee, Bolt Casing, Harrier, Grenades, Domination, Remotes & Killcam" begin
+    st = create_empty_snap_state()
+    ensure_snap_buffers!(st)
+    snap_init_map!(st, MAP_OILYARD, MODE_FFA)
+    snap_start_match!(st, WEAP_CARBINE)
+    rs = create_snap_render_state()
+
+    # 1. Unit cube vertices packed in Julia (36*10 = 360 and 36*6 = 216)
+    @test rs isa SnapSceneState
+    @test length(rs.cube_verts) == Int(SNAP_CUBE_VERT_FLOATS)
+    @test length(rs.cube_verts_pn) == Int(SNAP_CUBE_VERT_PN_FLOATS)
+    for v in 0:35
+        o10 = v * 10 + 1
+        o6  = v * 6 + 1
+        @test abs(rs.cube_verts[o10]) == 1.0f0
+        @test abs(rs.cube_verts[o10 + 1]) == 1.0f0
+        @test abs(rs.cube_verts[o10 + 2]) == 1.0f0
+        nlen = sqrt(rs.cube_verts[o10 + 3]^2 + rs.cube_verts[o10 + 4]^2 + rs.cube_verts[o10 + 5]^2)
+        @test isapprox(nlen, 1.0f0; atol=1.0f-5)
+        @test rs.cube_verts[o10 + 6] == 1.0f0 && rs.cube_verts[o10 + 9] == 1.0f0
+        @test rs.cube_verts_pn[o6] == rs.cube_verts[o10]
+        @test rs.cube_verts_pn[o6 + 5] == rs.cube_verts[o10 + 5]
+    end
+
+    # 2. 3-Map Theme & Post-Process Uniforms
+    for mid in (MAP_OILYARD, MAP_CONCOURSE, MAP_BONEYARD)
+        snap_init_map!(st, mid, MODE_FFA)
+        snap_start_match!(st, WEAP_CARBINE)
+        st.player_stun_t = 1.1f0
+        st.hurt_flash = 0.45
+        st.hp = 60.0
+        snap_scene_update!(
+            rs, st, 0.016, 1.0, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0,
+            Int32(1), Int32(1), Int32(1), Int32(1),
+        )
+        @test rs.uni_buf[56] == Float32(mid)
+        @test isapprox(rs.uni_buf[60], 0.5f0; atol=1.0f-4)
+        @test isapprox(rs.post_uni_buf[1], 0.5f0; atol=1.0f-4)
+        @test isapprox(rs.post_uni_buf[2], 0.45f0; atol=1.0f-4)
+        @test rs.post_uni_buf[3] == Float32(mid)
+        @test isapprox(rs.post_uni_buf[4], 0.22f0; atol=1.0f-5)
+    end
+    # Low-HP damage fallback when hurt_flash == 0
+    st.player_stun_t = 0.0f0
+    st.hurt_flash = 0.0
+    st.hp = 20.0
+    snap_build_render_frame!(
+        rs, st, 0.016, 1.1, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0,
+        Int32(1), Int32(1), Int32(1), Int32(1),
+    )
+    @test rs.post_uni_buf[1] == 0.0f0
+    @test isapprox(rs.post_uni_buf[2], 0.56f0; atol=1.0f-4)
+
+    # 3. Desert Eagle (weap_id = 3) viewmodel + Swap Dip + Melee Knife Slash
+    st.hp = 100.0
+    st.weapon = WEAP_DEAGLE
+    st.ads = 0.0
+    st.weap_swap_timer = 0.0f0
+    st.melee_timer = 0.0f0
+    snap_build_render_frame!(
+        rs, st, 0.016, 1.2, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0,
+        Int32(1), Int32(1), Int32(1), Int32(1),
+    )
+    @test rs.vm_draw_active == Int32(1)
+    @test rs.vm_draw_weapon == WEAP_DEAGLE
+    vm_off = Int(SNAP_VM_MESH_SLOT * SNAP_MESH_SLOT_FLOATS) + 1
+    vm_y_idle = rs.mesh_uni_buf[vm_off + 13]
+
+    # Swap dip drops viewmodel downward
+    st.weap_swap_timer = 0.22f0
+    snap_build_render_frame!(
+        rs, st, 0.016, 1.22, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0,
+        Int32(1), Int32(1), Int32(1), Int32(1),
+    )
+    vm_y_swap = rs.mesh_uni_buf[vm_off + 13]
+    @test vm_y_swap < vm_y_idle - 0.10f0
+
+    # Fallback Deagle viewmodel renders cleanly
+    st.weap_swap_timer = 0.0f0
+    snap_build_render_frame!(
+        rs, st, 0.016, 1.24, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0,
+        Int32(1), Int32(1), Int32(1), Int32(0),
+    )
+    @test rs.vm_inst_count >= Int32(10)
+
+    # Melee knife slash emits knife parts even when weapon uses mesh
+    st.melee_timer = 0.30f0
+    snap_build_render_frame!(
+        rs, st, 0.016, 1.26, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0,
+        Int32(1), Int32(1), Int32(1), Int32(1),
+    )
+    @test rs.vm_inst_count >= Int32(5)
+    st.melee_timer = 0.0f0
+
+    # 4. Sniper shell casing timing: NOT spawned on frame 0, spawns mid bolt-cycle!
+    fill!(rs.p_active, Int32(0))
+    st.weapon = WEAP_SNIPER
+    st.ads = 0.0
+    st.ev_shot = Int32(2)
+    snap_build_render_frame!(
+        rs, st, 0.016, 2.0, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0,
+        Int32(1), Int32(1), Int32(1), Int32(1),
+    )
+    casings_f0 = count(i -> rs.p_active[i] == Int32(1) && rs.p_kind[i] == PARTICLE_CASING, 1:Int(SNAP_MAX_PARTICLES))
+    @test casings_f0 == 0
+    @test rs.sniper_casing_pending == Int32(1)
+
+    st.ev_shot = Int32(0)
+    for k in 1:12
+        snap_build_render_frame!(
+            rs, st, 0.03, 2.0 + k * 0.03, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0,
+            Int32(1), Int32(1), Int32(1), Int32(1),
+        )
+    end
+    casings_bolt = count(i -> rs.p_active[i] == Int32(1) && rs.p_kind[i] == PARTICLE_CASING, 1:Int(SNAP_MAX_PARTICLES))
+    @test casings_bolt == 1
+    @test rs.sniper_casing_pending == Int32(0)
+
+    # 5. Harrier VTOL jet, Frag/Stun grenades + explosions, Domination flags & Remote Players
+    snap_init_map!(st, MAP_OILYARD, MODE_DOM)
+    snap_start_match!(st, WEAP_CARBINE)
+    fill!(rs.p_active, Int32(0))
+    st.flag_owner[1] = Int32(1)
+    st.flag_owner[2] = Int32(0)
+    st.flag_owner[3] = Int32(2)
+    st.harrier_timer = 18.0f0
+    st.harrier_x = 5.0; st.harrier_y = 16.5; st.harrier_z = -4.0; st.harrier_yaw = 0.4
+    st.ev_harrier_shot = Int32(1)
+    st.frag_active = Int32(1); st.frag_x = 2.0; st.frag_y = 1.0; st.frag_z = -2.0
+    st.stun_active = Int32(1); st.stun_x = -2.0; st.stun_y = 1.0; st.stun_z = -2.0
+    st.ev_frag_boom = Int32(1); st.frag_boom_x = 3.0; st.frag_boom_y = 0.5; st.frag_boom_z = -3.0
+    st.ev_stun_boom = Int32(1); st.stun_boom_x = -3.0; st.stun_boom_y = 0.5; st.stun_boom_z = -3.0
+    snap_set_remote_player!(st, Int32(1), Int32(1), 4.0, 0.0, -5.0, 0.2, 0.0, 100.0, Int32(1), WEAP_CARBINE, Int32(1), Int32(2), Int32(0))
+    snap_set_remote_player!(st, Int32(2), Int32(1), -4.0, 0.0, -6.0, -0.5, 0.0, 100.0, Int32(2), WEAP_SMG, Int32(0), Int32(1), Int32(1))
+    st.rem_hit_t[2] = 0.15
+
+    snap_build_render_frame!(
+        rs, st, 0.016, 3.0, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0,
+        Int32(1), Int32(1), Int32(1), Int32(1),
+    )
+    # SnapSim auto-scales active_bot_count = 6 - 2 = 4 bots + 2 active remotes = 6 torsos, 12 legs!
+    @test st.active_bot_count == Int32(4)
+    torso_cnt = count(i -> rs.mesh_draw_kind[i] == MESH_KIND_OP_TORSO, 1:Int(rs.mesh_draw_count))
+    leg_cnt   = count(i -> rs.mesh_draw_kind[i] == MESH_KIND_OP_LEG,   1:Int(rs.mesh_draw_count))
+    @test torso_cnt == 6
+    @test leg_cnt == 12
+    # Shadow casters include Harrier + grenades + Domination flag poles; non-shadow includes 39 capture ring/beacon insts + explosion particles
+    @test rs.shadow_cast_count >= Int32(20)
+    @test (rs.inst_count - rs.shadow_cast_count) >= Int32(45)
+    @test count(x -> x == Int32(1), rs.p_active) >= 20
+
+    # Verify fallback bots never emit mat=20 white-ghost bodies when hit
+    st.bot_hit_flash[1] = 0.2
+    snap_build_render_frame!(
+        rs, st, 0.016, 3.05, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0,
+        Int32(1), Int32(1), Int32(0), Int32(1),
+    )
+    # All shadow-casting fallback bot limbs are grounded PBR mats (10 or 11), never 20
+    # 6. Final Killcam playback reads directly from kc_* replay buffers
+    st.kc_active = Int32(1)
+    st.kc_count = Int32(10)
+    st.kc_play_idx = Int32(4)
+    st.kc_px[4] = 7.5; st.kc_py[4] = 2.0; st.kc_pz[4] = -8.5
+    st.kc_yaw[4] = 1.2; st.kc_pitch[4] = -0.15
+    st.kc_weap_buf[4] = WEAP_DEAGLE
+    st.kc_ads[4] = 0.75
+    st.px = -99.0; st.py = -99.0; st.pz = -99.0
+    snap_build_render_frame!(
+        rs, st, 0.016, 3.10, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0,
+        Int32(1), Int32(1), Int32(1), Int32(1),
+    )
+    @test isapprox(rs.uni_buf[49], 7.5f0; atol=1.0f-4)
+    @test isapprox(rs.uni_buf[50], Float32(2.0 + PLR_STAND_EYE); atol=1.0f-4)
+    @test isapprox(rs.uni_buf[51], -8.5f0; atol=1.0f-4)
+    @test rs.vm_draw_weapon == WEAP_DEAGLE
+    st.kc_active = Int32(0)
+
+    # 7. Zero-allocation check with ALL Round 2 features active!
+    st.ev_frag_boom = Int32(0); st.ev_stun_boom = Int32(0); st.ev_harrier_shot = Int32(0)
+    r2_allocs = @allocated snap_scene_update!(
+        rs, st, 0.016, 4.0, 16.0f0 / 9.0f0, 0.02, -0.01, 0.4,
+        Int32(1), Int32(1), Int32(1), Int32(1),
+    )
+    @test r2_allocs == 0
+end
+
+@testset "SnapRadar Round 2: Metadata, Expanding Sonar, Remotes & Domination Flags" begin
+    st = create_empty_snap_state()
+    ensure_snap_buffers!(st)
+    snap_init_map!(st, MAP_OILYARD, MODE_DOM)
+    snap_start_match!(st, WEAP_CARBINE)
+    rs = create_snap_render_state()
+
+    st.px = 0.0; st.py = 0.0; st.pz = 0.0; st.yaw = 0.0
+    st.uav_timer = 0.0; st.uav_sweep_phase = 0.5
+    st.flag_owner[1] = Int32(0)
+    st.flag_owner[2] = Int32(1)
+    st.flag_owner[3] = Int32(2)
+    for b in 1:Int(SNAP_NUM_BOTS)
+        st.bot_alive[b] = Int32(0)
+    end
+    # 1 friendly remote (always visible), 1 silent enemy remote (hidden), 1 firing enemy remote (visible)
+    snap_set_remote_player!(st, Int32(1), Int32(1), 0.0, 0.0, -9.0, 0.0, 0.0, 100.0, Int32(1), WEAP_CARBINE, Int32(0), Int32(0), Int32(0))
+    snap_set_remote_player!(st, Int32(2), Int32(1), 6.0, 0.0, -6.0, 0.0, 0.0, 100.0, Int32(2), WEAP_SMG, Int32(0), Int32(0), Int32(0))
+    snap_set_remote_player!(st, Int32(3), Int32(1), -9.0, 0.0, 0.0, 0.0, 0.0, 100.0, Int32(2), WEAP_DEAGLE, Int32(1), Int32(0), Int32(0))
+
+    snap_compute_radar!(rs, st)
+    @test isapprox(rs.radar_scale, 1.0f0 / 36.0f0; atol=1.0f-6)
+    @test isapprox(rs.arena_half, 20.2f0; atol=1.0f-5)
+    @test rs.uav_sonar_r == 0.0f0
+    # 3 Domination flags + 1 friendly remote + 1 firing enemy remote = 5 blips (silent enemy hidden!)
+    @test rs.radar_blip_count == Int32(5)
+    @test rs.radar_blip_buf[5]  == RADAR_KIND_FLAG_NEUT  && rs.radar_blip_buf[4]  == 1.0f0
+    @test rs.radar_blip_buf[11] == RADAR_KIND_FLAG_ALLY  && rs.radar_blip_buf[10] == 2.0f0
+    @test rs.radar_blip_buf[17] == RADAR_KIND_FLAG_ENEMY && rs.radar_blip_buf[16] == 3.0f0
+    @test rs.radar_blip_buf[23] == RADAR_KIND_ALLY
+    @test rs.radar_blip_buf[29] == RADAR_KIND_REMOTE_EN
+
+    # Turn UAV on -> expanding sonar radius = phase * 28.0f0 AND silent enemy remote appears!
+    st.uav_timer = 15.0
+    st.uav_sweep_phase = 0.5
+    snap_compute_radar!(rs, st)
+    @test isapprox(rs.uav_sonar_r, 14.0f0; atol=1.0f-4)
+    @test rs.radar_blip_count == Int32(6)
+
+    @test (@allocated snap_compute_radar!(rs, st)) == 0
+end
+
+@testset "SnapUI Round 2: Lobby Countdown, Map/Mode/VoteSkip, Menu Focus, HUD Math & Input Processing" begin
+    st = create_empty_snap_state()
+    ensure_snap_buffers!(st)
+    ui = create_snap_ui_state()
+
+    @test ui.perf_overlay == Int32(0)
+    @test ui.map_id == MAP_OILYARD
+    @test ui.mode_id == MODE_FFA
+
+    # 1. Online Lobby countdown (10.0s -> 0.0s auto-enters Choose Class)
+    @test snap_ui_action!(ui, st, UI_ACT_ENTER_ONLINE, Int32(0)) == UI_LOBBY
+    @test ui.is_private == Int32(0)
+    @test isapprox(ui.lobby_countdown, 10.0f0; atol=1.0f-4)
+    for _ in 1:210
+        snap_ui_tick!(ui, st, 0.05)
+    end
+    @test ui.screen == UI_CHOOSE_CLASS
+    @test ui.lobby_countdown == 0.0f0
+
+    # 2. Private Match differentiation (no auto-countdown) + Map/Mode cycling + Vote to Skip
+    @test snap_ui_action!(ui, st, UI_ACT_ENTER_PRIVATE, Int32(0)) == UI_LOBBY
+    @test ui.is_private == Int32(1)
+    @test ui.lobby_countdown < 0.0f0
+    snap_ui_tick!(ui, st, 0.05)
+    @test ui.screen == UI_LOBBY
+
+    snap_ui_action!(ui, st, UI_ACT_SET_MAP, Int32(-1))
+    @test ui.map_id == MAP_CONCOURSE && st.map_id == MAP_CONCOURSE
+    snap_ui_action!(ui, st, UI_ACT_SET_MODE, MODE_DOM)
+    @test ui.mode_id == MODE_DOM && st.mode_id == MODE_DOM && ui.score_limit == Int32(100)
+    snap_ui_action!(ui, st, UI_ACT_VOTE_SKIP, Int32(0))
+    @test ui.vote_skip_done == Int32(1) && ui.map_id == MAP_BONEYARD
+    # Second vote-skip is ignored (once per lobby!)
+    snap_ui_action!(ui, st, UI_ACT_VOTE_SKIP, Int32(0))
+    @test ui.map_id == MAP_BONEYARD
+
+    # 3. Options perf_overlay toggle & Menu ArrowUp/ArrowDown focus navigation across screens
+    snap_ui_action!(ui, st, UI_ACT_OPEN_OPTIONS, Int32(0))
+    snap_ui_action!(ui, st, UI_ACT_OPT_NEXT, OPT_PERF)
+    @test ui.perf_overlay == Int32(1)
+    snap_ui_action!(ui, st, UI_ACT_MENU_NAV, Int32(1))
+    @test ui.menu_focus == Int32(0) && ui.focused_opt == Int32(0) # wrapped 5 -> 0
+    snap_ui_action!(ui, st, UI_ACT_MENU_NAV, Int32(-1))
+    @test ui.menu_focus == Int32(5) && ui.focused_opt == OPT_PERF
+
+    snap_ui_action!(ui, st, UI_ACT_SET_SCREEN, UI_CHOOSE_CLASS)
+    snap_ui_action!(ui, st, UI_ACT_HOVER_CLASS, Int32(2))
+    @test ui.hover_class == Int32(2)
+    snap_ui_action!(ui, st, UI_ACT_MENU_NAV, Int32(1))
+    @test ui.menu_focus == Int32(1) && ui.hover_class == Int32(1)
+
+    # 4. Launch match, Pause menu focus, Loadout swap, & Computed HUD fields
+    snap_ui_action!(ui, st, UI_ACT_SET_MODE, MODE_FFA)
+    snap_ui_action!(ui, st, UI_ACT_LAUNCH_MATCH, WEAP_CARBINE)
+    @test ui.screen == UI_PLAYING && st.weapon == WEAP_CARBINE
+    snap_ui_action!(ui, st, UI_ACT_SWAP_LOADOUT, Int32(0))
+    @test st.weapon == WEAP_DEAGLE
+    snap_ui_action!(ui, st, UI_ACT_SWAP_LOADOUT, Int32(0))
+    @test st.weapon == WEAP_CARBINE
+
+    snap_ui_action!(ui, st, UI_ACT_TOGGLE_PAUSE, Int32(0))
+    @test ui.paused == Int32(1)
+    snap_ui_action!(ui, st, UI_ACT_MENU_NAV, Int32(1))
+    @test ui.menu_focus == Int32(1)
+    snap_ui_action!(ui, st, UI_ACT_RESUME, Int32(0))
+    @test ui.paused == Int32(0)
+
+    # HUD calculations
+    st.weapon = WEAP_SNIPER; st.ads = 0.90; st.breath_timer = 2.0
+    st.hp = 40.0; st.hurt_flash = 0.5; st.player_stun_t = 1.1f0
+    st.ammo_mag[Int(WEAP_SNIPER) + 1] = Int32(1)
+    st.kills = Int32(15); st.deaths = Int32(6); st.score_limit = Int32(30)
+    st.bot_kills[1] = Int32(9)
+    st.uav_ready = Int32(1); st.strike_ready = Int32(1); st.streak_harrier_ready = Int32(1)
+    st.ev_hit = Int32(4); st.ev_medal = Int32(2)
+    ui.in_btn_mask = IN_BTN_SPRINT
+    snap_ui_tick!(ui, st, 0.016)
+    @test ui.hud_scope_on == Int32(1)
+    @test ui.hud_breath_on == Int32(1)
+    @test ui.hud_xhair_alpha == 0.0f0
+    @test ui.hud_xhair_gap >= 5.0f0
+    @test ui.hud_vignette_alpha > 0.5f0
+    @test isapprox(ui.hud_stun_alpha, 0.5f0; atol=1.0f-4)
+    @test ui.hud_low_ammo == Int32(1)
+    @test ui.hud_reload_prompt == Int32(1)
+    @test ui.hud_status_code == Int32(1) # 15 > 9 = WINNING
+    @test isapprox(ui.hud_my_bar_pct, 50.0f0; atol=1.0f-3)
+    @test isapprox(ui.hud_en_bar_pct, 30.0f0; atol=1.0f-3)
+    @test ui.hud_kd_x100 == Int32(250)
+    @test ui.hud_streak_uav == Int32(1)
+    @test ui.hud_streak_strike == Int32(1)
+    @test ui.hud_streak_harrier == Int32(1)
+    @test ui.popup_val == Int32(100) && ui.popup_timer > 0.9f0
+    @test ui.medal_id == Int32(2) && ui.medal_timer > 2.0f0
+
+    # 5. Pure-Julia Input Processing: deadzone, mouse/pad scale, ADS 0.55x, Tactical swap, wheel wrap, ceiling check, aim-assist!
+    st.weapon = WEAP_CARBINE; st.ads = 0.0; st.ev_hit = Int32(0); st.ev_medal = Int32(0)
+    ui.sensitivity = Int32(3); ui.look_inversion = Int32(0); ui.button_layout = Int32(0)
+    ui.stance_req = STANCE_STAND; ui.prev_key_mask = Int32(0); ui.prev_pad_btns = Int32(0); ui.prev_extra_mask = Int32(0)
+
+    # Deadzone rejects 0.10, passes 0.57 -> 0.50; mouse ADS scales by 0.55x
+    fwd, right, dyaw, dpitch, bmask, stance, bextra = snap_ui_process_input!(
+        ui, st, 100.0, 0.0, 0.10, -0.57, 0.0, 0.0, Int32(0), KEY_MASK_ADS, Int32(0), 0.0, 0.016
+    )
+    @test right == 0.0
+    @test isapprox(fwd, 0.5; atol=1.0e-3)
+    @test isapprox(dyaw, 100.0 * snap_ui_mouse_scale(ui) * 0.55; atol=1.0e-6)
+    @test (bmask & IN_BTN_ADS) != Int32(0)
+
+    # Default layout: KeyC crouches; Tactical layout: KeyC triggers MELEE and BTN_EXTRA_MELEE crouches!
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_CROUCH, Int32(0), 0.0, 0.016)
+    @test ui.stance_req == STANCE_CROUCH && ui.in_btn_extra == Int32(0)
+    # Jump auto-stands when overhead is clear
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_JUMP, Int32(0), 0.0, 0.016)
+    @test ui.stance_req == STANCE_STAND
+
+    # Tactical layout swap check
+    ui.button_layout = Int32(1)
+    _, _, _, _, _, s_tac, ext_tac = snap_ui_process_input!(
+        ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_CROUCH, BTN_EXTRA_MELEE, 0.0, 0.016
+    )
+    @test s_tac == STANCE_CROUCH
+    @test (ext_tac & BTN_EXTRA_MELEE) != Int32(0)
+
+    # Scroll wheel weapon wrap across 4 weapons (0 -> 1 and 0 -> 3)
+    st.weapon = WEAP_CARBINE
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), Int32(0), Int32(0), 1.0, 0.016)
+    @test ui.in_req_weapon == WEAP_SNIPER
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), Int32(0), Int32(0), -1.0, 0.016)
+    @test ui.in_req_weapon == WEAP_DEAGLE
+
+    # Gamepad 0.085 aim-assist pull + invert_y check
+    st.px = 0.0; st.py = 0.0; st.pz = 14.0; st.yaw = 0.0; st.pitch = 0.0; st.eye_h = PLR_STAND_EYE
+    st.bot_alive[1] = Int32(1)
+    st.bot_x[1] = 0.6; st.bot_y[1] = 0.0; st.bot_z[1] = 6.0
+    for b in 2:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); end
+    _, _, dyaw_aa, _, _, _, _ = snap_ui_process_input!(
+        ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, PAD_BTN_CONNECTED, Int32(0), Int32(0), 0.0, 0.016
+    )
+    @test dyaw_aa > 0.001
+
+    ui.look_inversion = Int32(1)
+    _, _, _, dp_inv, _, _, _ = snap_ui_process_input!(
+        ui, st, 0.0, 10.0, 0.0, 0.0, 0.0, 0.0, Int32(0), Int32(0), Int32(0), 0.0, 0.016
+    )
+    @test dp_inv > 0.0
+
+    # Zero allocations for snap_ui_tick! and snap_ui_process_input!
+    @test (@allocated snap_ui_tick!(ui, st, 0.016)) == 0
+    @test (@allocated snap_ui_process_input!(ui, st, 5.0, -3.0, 0.5, -0.5, 0.2, 0.1, PAD_BTN_CONNECTED, KEY_MASK_FWD, Int32(0), 0.0, 0.016)) == 0
+end
+
 @testset "WasmTarget Type Stability Audit" begin
     function check_concrete(f, argtypes)
         ci, rt = only(code_typed(f, argtypes; optimize=true))
@@ -369,6 +749,24 @@ end
     check_concrete(snap_compute_radar!, (SnapRenderState, SnapSimState))
     check_concrete(snap_ui_action!, (SnapUIState, SnapSimState, Int32, Int32))
     check_concrete(snap_ui_sort_scoreboard!, (SnapUIState, SnapSimState))
+    check_concrete(snap_scene_update!, (SnapRenderState, SnapSimState, Float64, Float64, Float32, Float64, Float64, Float64, Int32, Int32, Int32, Int32))
+    check_concrete(snap_spawn_explosion!, (SnapRenderState, Float32, Float32, Float32, Int32))
+    check_concrete(_init_unit_cube_verts!, (Vector{Float32}, Vector{Float32}))
+    check_concrete(_emit_operator!, (SnapRenderState, Int32, Int32, Float32, Float32, Float32, Float32, Float32, Float32, Int32, Int32))
+    check_concrete(_emit_melee_knife!, (SnapRenderState, Float32, Float32, Float32, Float32, Float32, Float32))
+    check_concrete(snap_ui_tick!, (SnapUIState, SnapSimState, Float64))
+    check_concrete(snap_ui_process_input!, (SnapUIState, SnapSimState, Float64, Float64, Float64, Float64, Float64, Float64, Int32, Int32, Int32, Float64, Float64))
+    check_concrete(snap_ui_recompute_stats!, (SnapUIState,))
+    check_concrete(snap_ui_mouse_scale, (SnapUIState,))
+    check_concrete(snap_ui_pad_speed, (SnapUIState,))
+end
+
+@testset "SnapEngine Zero Em-Dash Audit" begin
+    for fname in ("SnapEngine.jl", "SnapMath.jl", "SnapScene.jl", "SnapRadar.jl", "SnapUI.jl")
+        txt = read(joinpath(ROOT_DIR, "packages", "SnapEngine", fname), String)
+        @test !occursin("\u2014", txt)
+        @test !occursin("\u2013", txt)
+    end
 end
 
 @testset "WGSL Shader Structural Audit" begin

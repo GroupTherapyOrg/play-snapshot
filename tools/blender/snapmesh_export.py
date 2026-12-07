@@ -16,9 +16,10 @@ Binary format (.snapmesh v1):
     norm[3] : smooth/beveled unit normal
     col[3]  : RGB albedo * baked BVH contact ambient occlusion & weathering
     matId   : material ID (1=sand, 2=concrete, 3=rust/red, 4=hazard, 5=steel, 6=olive, 8=blue,
-                           10=gunmetal, 11=cloth/polymer, 12=brass/chrome, 13=optic glass,
-                           14=wood/timber, 15=painted drum/pipe steel, 20=emissive)
-  Indices (icount * 4 bytes, uint32)
+                           10=gunmetal, 11=cloth/ripstop, 12=brass/chrome, 13=optic glass,
+                           14=wood/timber, 15=painted drum/pipe steel, 16=matte tactical polymer,
+                           20=emissive)
+  Indices (icount * 4 bytes, uint32, welded indexed triangles)
 """
 
 import math
@@ -105,7 +106,8 @@ class SnapMeshBuilder:
             mat = Matrix.Rotation(rz, 4, 'Z') @ Matrix.Rotation(ry, 4, 'Y') @ Matrix.Rotation(rx, 4, 'X')
             bmesh.ops.transform(bm, matrix=mat, verts=bm.verts)
         bmesh.ops.translate(bm, vec=Vector(center), verts=bm.verts)
-        self._finalize_bm(bm, color, mat_id, smooth_deg)
+        eff_smooth = max(smooth_deg, 52.0) if bevel > 0.0 else smooth_deg
+        self._finalize_bm(bm, color, mat_id, eff_smooth)
 
     def add_subsurf_box(self, center, half_size, color, mat_id=11, levels=2, rot_xyz=(0.0, 0.0, 0.0),
                         crease_amp=0.0, crease_freq=10.0, smooth_deg=85.0):
@@ -445,15 +447,31 @@ class SnapMeshBuilder:
 
         verts_out = []
         indices_out = []
+        weld_map = {}
+        raw_vcount = 0
         terrain_tri_ranges = []
+        terrain_vert_indices = set()
+
+        # Position quantization: 0.5mm for weapons/operators, 2mm for world geometry
+        w_pos_q = 500.0 if self.world_ao_mode else 2000.0
 
         for (bm, color_or_fn, mat_id, is_terrain) in prepared:
-            base_idx = len(verts_out)
             is_fn = callable(color_or_fn)
             is_emissive = mat_id >= 19.5
+            local_to_welded = [0] * len(bm.verts)
+            mat_key = int(round(mat_id * 10.0))
 
-            for v in bm.verts:
-                n = v.normal
+            for vi, v in enumerate(bm.verts):
+                raw_vcount += 1
+                # Face-area-weighted vertex normal: keeps flat faces planar on welded beveled boxes
+                # while preserving smooth shading on curved organic lofts, cylinders, and terrain
+                if v.link_faces:
+                    wn = Vector((0.0, 0.0, 0.0))
+                    for lf in v.link_faces:
+                        wn += lf.normal * max(1e-8, lf.calc_area())
+                    n = wn.normalized() if wn.length > 1e-8 else v.normal
+                else:
+                    n = v.normal
                 if n.length < 1e-6:
                     n = Vector((0.0, 1.0, 0.0))
                 else:
@@ -528,14 +546,41 @@ class SnapMeshBuilder:
                         w_n = noise.noise(v.co * 8.5 + Vector((2.3, 1.1, 4.7)))
                         ao = min(1.08, max(0.34, ray_ao * (0.88 + 0.14 * h_t) * up_ao * (0.96 + 0.06 * w_n)))
 
-                verts_out.append((
-                    v.co.x, v.co.y, -v.co.z,
-                    n.x, n.y, -n.z,
-                    min(1.0, max(0.0, r0 * ao)),
-                    min(1.0, max(0.0, g0 * ao)),
-                    min(1.0, max(0.0, b0 * ao)),
-                    mat_id,
-                ))
+                ex_x = v.co.x
+                ex_y = v.co.y
+                ex_z = -v.co.z
+                ex_nx = n.x
+                ex_ny = n.y
+                ex_nz = -n.z
+                ex_r = min(1.0, max(0.0, r0 * ao))
+                ex_g = min(1.0, max(0.0, g0 * ao))
+                ex_b = min(1.0, max(0.0, b0 * ao))
+
+                wkey = (
+                    int(round(ex_x * w_pos_q)),
+                    int(round(ex_y * w_pos_q)),
+                    int(round(ex_z * w_pos_q)),
+                    int(round(ex_nx * 200.0)),
+                    int(round(ex_ny * 200.0)),
+                    int(round(ex_nz * 200.0)),
+                    int(round(ex_r * 255.0)),
+                    int(round(ex_g * 255.0)),
+                    int(round(ex_b * 255.0)),
+                    mat_key,
+                )
+                widx = weld_map.get(wkey)
+                if widx is None:
+                    widx = len(verts_out)
+                    weld_map[wkey] = widx
+                    verts_out.append((
+                        ex_x, ex_y, ex_z,
+                        ex_nx, ex_ny, ex_nz,
+                        ex_r, ex_g, ex_b,
+                        mat_id,
+                    ))
+                local_to_welded[vi] = widx
+                if is_terrain:
+                    terrain_vert_indices.add(widx)
 
             tri_start = len(indices_out)
             for f in bm.faces:
@@ -545,30 +590,33 @@ class SnapMeshBuilder:
                 v0, v1, v2 = f.verts[0].co, f.verts[1].co, f.verts[2].co
                 cross = (v1 - v0).cross(v2 - v0)
                 if cross.dot(f.normal) < 0.0:
-                    indices_out.extend((base_idx + i0, base_idx + i1, base_idx + i2))
+                    w0, w1, w2 = local_to_welded[i0], local_to_welded[i1], local_to_welded[i2]
                 else:
-                    indices_out.extend((base_idx + i0, base_idx + i2, base_idx + i1))
+                    w0, w1, w2 = local_to_welded[i0], local_to_welded[i2], local_to_welded[i1]
+                if w0 != w1 and w1 != w2 and w2 != w0:
+                    indices_out.extend((w0, w1, w2))
             tri_end = len(indices_out)
             if is_terrain:
                 terrain_tri_ranges.append((tri_start, tri_end))
 
             bm.free()
 
-        # 3. Hard export-time terrain normal & height assertions
+        # 3. Hard export-time terrain normal & height assertions (100% of inner playable floor tris ny > 0.9!)
         if verify_inner_terrain:
             in_verts = [
-                vt for vt in verts_out
-                if abs(vt[9] - 1.0) < 0.01 and abs(vt[0]) < 16.0 and abs(vt[2]) < 16.0
+                verts_out[vi] for vi in terrain_vert_indices
+                if abs(verts_out[vi][0]) < 19.6 and abs(verts_out[vi][2]) < 19.6
             ]
-            if len(in_verts) < 500:
+            if len(in_verts) < 100:
                 raise AssertionError(f"Inner terrain vertex count too small: {len(in_verts)}")
-            v_up = sum(1 for vt in in_verts if vt[4] > 0.2)
+            v_up = sum(1 for vt in in_verts if vt[4] > 0.9)
             v_up_ratio = v_up / float(len(in_verts))
             y_min_in = min(vt[1] for vt in in_verts)
             y_max_in = max(vt[1] for vt in in_verts)
 
             t_total = 0
             t_up = 0
+            min_ny = 1.0
             for (ts, te) in terrain_tri_ranges:
                 for k in range(ts, te, 3):
                     a = verts_out[indices_out[k]]
@@ -576,7 +624,7 @@ class SnapMeshBuilder:
                     c_v = verts_out[indices_out[k + 2]]
                     cx = (a[0] + b_v[0] + c_v[0]) / 3.0
                     cz = (a[2] + b_v[2] + c_v[2]) / 3.0
-                    if abs(cx) < 16.0 and abs(cz) < 16.0:
+                    if abs(cx) < 19.6 and abs(cz) < 19.6:
                         t_total += 1
                         e1x, e1y, e1z = b_v[0] - a[0], b_v[1] - a[1], b_v[2] - a[2]
                         e2x, e2y, e2z = c_v[0] - a[0], c_v[1] - a[1], c_v[2] - a[2]
@@ -584,18 +632,21 @@ class SnapMeshBuilder:
                         gy = e1z * e2x - e1x * e2z
                         gz = e1x * e2y - e1y * e2x
                         gl = math.sqrt(gx * gx + gy * gy + gz * gz)
-                        if gl > 1e-9 and (gy / gl) > 0.2:
+                        ny_g = (gy / gl) if gl > 1e-9 else 0.0
+                        if ny_g < min_ny:
+                            min_ny = ny_g
+                        if ny_g > 0.9:
                             t_up += 1
             t_up_ratio = t_up / float(max(1, t_total))
             print(
-                f"[SnapMesh Verify] Inner terrain (|x|,|z|<16): {len(in_verts)} verts "
-                f"({v_up_ratio * 100.0:.2f}% ny>0.2), {t_total} tris ({t_up_ratio * 100.0:.2f}% geom ny>0.2), "
-                f"Y in [{y_min_in:.4f}, {y_max_in:.4f}]"
+                f"[SnapMesh Verify] Inner floor (|x|,|z|<19.6): {len(in_verts)} verts "
+                f"({v_up_ratio * 100.0:.2f}% ny>0.9), {t_total} tris ({t_up_ratio * 100.0:.2f}% geom ny>0.9, "
+                f"min_ny={min_ny:.4f}), Y in [{y_min_in:.4f}, {y_max_in:.4f}]"
             )
-            assert v_up_ratio >= 0.99, f"FAILED inner terrain vertex normal check: {v_up_ratio:.4f} < 0.99"
-            assert t_up_ratio >= 0.99, f"FAILED inner terrain triangle winding check: {t_up_ratio:.4f} < 0.99"
+            assert v_up_ratio == 1.0, f"FAILED inner floor vertex normal check: {v_up_ratio:.4f} < 1.0"
+            assert t_up_ratio == 1.0, f"FAILED inner floor triangle ny>0.9 check: {t_up_ratio:.4f} < 1.0 (min_ny={min_ny:.4f})"
             assert y_min_in >= -0.25 and y_max_in <= 0.45, (
-                f"FAILED inner terrain height range: [{y_min_in:.4f}, {y_max_in:.4f}] outside [-0.25, +0.45]"
+                f"FAILED inner floor height range: [{y_min_in:.4f}, {y_max_in:.4f}] outside [-0.25, +0.45]"
             )
 
         if verify_exterior_terrain:
@@ -631,8 +682,9 @@ class SnapMeshBuilder:
 
         dt = time.perf_counter() - t0
         size_kb = (16 + vcount * 40 + icount * 4) / 1024.0
+        weld_pct = (1.0 - vcount / float(max(1, raw_vcount))) * 100.0
         print(
-            f"[SnapMesh] Exported {out_path}: {vcount} verts, {icount // 3} tris "
-            f"({size_kb:.1f} KB, BVH AO evals={ray_evals}, {dt:.2f}s)"
+            f"[SnapMesh] Exported {out_path}: {vcount} verts (welded -{weld_pct:.1f}% from {raw_vcount}), "
+            f"{icount // 3} tris ({size_kb:.1f} KB, BVH AO evals={ray_evals}, {dt:.2f}s)"
         )
         return vcount, icount // 3

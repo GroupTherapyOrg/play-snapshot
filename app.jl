@@ -17,6 +17,9 @@ include("packages/SnapEngine/SnapEngine.jl")
 include("packages/SnapWebGPU/SnapWebGPU.jl")
 register_snap_host_extension!()
 
+include("src/Multiplayer.jl")
+init_multiplayer!(; start_ticker = !isempty(ARGS) && (ARGS[1] == "dev" || ARGS[1] == "run"))
+
 const BASE_PATH = String(rstrip(get(ENV, "SNAPSHOT_BASE_PATH", ""), '/'))
 const ASSET_PREFIX = isempty(BASE_PATH) ? "" : BASE_PATH
 
@@ -42,6 +45,14 @@ app = App(
     dark_mode = false,
     prism_languages = String[],
     head_extra = HEAD_EXTRA,
+    api_routes = [
+        "/api/rooms" => Dict(
+            "GET" => (req, params) -> Therapy.json_response(
+                mp_rooms_summary();
+                headers = ["Cache-Control" => "no-store"],
+            ),
+        ),
+    ],
 )
 
 Therapy.dynamicfiles(app, "static", "")

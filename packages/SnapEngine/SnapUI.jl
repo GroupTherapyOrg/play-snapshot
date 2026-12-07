@@ -1,4 +1,5 @@
-# SnapUI.jl (SnapEngine) - Pure-Julia MW2 Menu, Options, Create-a-Class, Pause & Scoreboard State Machine
+# SnapUI.jl (SnapEngine) - Pure-Julia MW2 Menu, Lobby, Options, Create-a-Class,
+# Pause, Scoreboard, Input Scaling/Deadzone/Aim-Assist, and Computed HUD State Machine.
 # Zero allocations, statically typed, WasmTarget-safe.
 
 # Screen enum
@@ -17,30 +18,88 @@ const OPT_BUTTON_LAYOUT = Int32(1)
 const OPT_INVERSION     = Int32(2)
 const OPT_VIBRATION     = Int32(3)
 const OPT_VOLUME        = Int32(4)
+const OPT_PERF          = Int32(5)
 
 # Action IDs for snap_ui_action!
-const UI_ACT_SET_SCREEN     = Int32(1)
-const UI_ACT_BACK           = Int32(2)
-const UI_ACT_OPEN_CLASS     = Int32(3)
-const UI_ACT_OPEN_OPTIONS   = Int32(4)
-const UI_ACT_SET_WEAPON     = Int32(5)
-const UI_ACT_SET_PERK1      = Int32(6)
-const UI_ACT_SET_PERK2      = Int32(7)
-const UI_ACT_SET_PERK3      = Int32(8)
-const UI_ACT_OPT_NEXT       = Int32(9)
-const UI_ACT_OPT_PREV       = Int32(10)
-const UI_ACT_OPT_FOCUS      = Int32(11)
-const UI_ACT_LAUNCH_MATCH   = Int32(12)
-const UI_ACT_LAUNCH_SNIPER  = Int32(13)
-const UI_ACT_TOGGLE_PAUSE   = Int32(14)
-const UI_ACT_RESUME         = Int32(15)
-const UI_ACT_POINTER_LOCK   = Int32(16)
-const UI_ACT_CHANGE_CLASS   = Int32(17)
-const UI_ACT_LEAVE_TO_LOBBY = Int32(18)
-const UI_ACT_PAUSE_OPTIONS  = Int32(19)
-const UI_ACT_SELECT_ROSTER  = Int32(20)
-const UI_ACT_SET_SCOREBOARD = Int32(21)
-const UI_ACT_SYNC_MATCH_END = Int32(22)
+const UI_ACT_SET_SCREEN       = Int32(1)
+const UI_ACT_BACK             = Int32(2)
+const UI_ACT_OPEN_CLASS       = Int32(3)
+const UI_ACT_OPEN_OPTIONS     = Int32(4)
+const UI_ACT_SET_WEAPON       = Int32(5)
+const UI_ACT_SET_PERK1        = Int32(6)
+const UI_ACT_SET_PERK2        = Int32(7)
+const UI_ACT_SET_PERK3        = Int32(8)
+const UI_ACT_OPT_NEXT         = Int32(9)
+const UI_ACT_OPT_PREV         = Int32(10)
+const UI_ACT_OPT_FOCUS        = Int32(11)
+const UI_ACT_LAUNCH_MATCH     = Int32(12)
+const UI_ACT_LAUNCH_SNIPER    = Int32(13)
+const UI_ACT_TOGGLE_PAUSE     = Int32(14)
+const UI_ACT_RESUME           = Int32(15)
+const UI_ACT_POINTER_LOCK     = Int32(16)
+const UI_ACT_CHANGE_CLASS     = Int32(17)
+const UI_ACT_LEAVE_TO_LOBBY   = Int32(18)
+const UI_ACT_PAUSE_OPTIONS    = Int32(19)
+const UI_ACT_SELECT_ROSTER    = Int32(20)
+const UI_ACT_SET_SCOREBOARD   = Int32(21)
+const UI_ACT_SYNC_MATCH_END   = Int32(22)
+const UI_ACT_ENTER_ONLINE     = Int32(23)
+const UI_ACT_ENTER_PRIVATE    = Int32(24)
+const UI_ACT_SET_MAP          = Int32(25)
+const UI_ACT_SET_MODE         = Int32(26)
+const UI_ACT_VOTE_SKIP        = Int32(27)
+const UI_ACT_MENU_NAV         = Int32(28)
+const UI_ACT_MENU_FOCUS       = Int32(29)
+const UI_ACT_HOVER_CLASS      = Int32(30)
+const UI_ACT_SWAP_LOADOUT     = Int32(31)
+const UI_ACT_SET_BOT_COUNT    = Int32(32)
+const UI_ACT_SET_SCORE_LIMIT  = Int32(33)
+const UI_ACT_SET_PERF_OVERLAY = Int32(34)
+
+# Raw keyboard/mouse bitmask for snap_ui_process_input! key_mask
+const KEY_MASK_FWD     = Int32(1 << 0)
+const KEY_MASK_BACK    = Int32(1 << 1)
+const KEY_MASK_LEFT    = Int32(1 << 2)
+const KEY_MASK_RIGHT   = Int32(1 << 3)
+const KEY_MASK_JUMP    = Int32(1 << 4)
+const KEY_MASK_SPRINT  = Int32(1 << 5)
+const KEY_MASK_CROUCH  = Int32(1 << 6)
+const KEY_MASK_PRONE   = Int32(1 << 7)
+const KEY_MASK_FIRE    = Int32(1 << 8)
+const KEY_MASK_ADS     = Int32(1 << 9)
+const KEY_MASK_RELOAD  = Int32(1 << 10)
+const KEY_MASK_WEAP1   = Int32(1 << 11)
+const KEY_MASK_WEAP2   = Int32(1 << 12)
+const KEY_MASK_WEAP3   = Int32(1 << 13)
+const KEY_MASK_WEAP4   = Int32(1 << 14)
+const KEY_MASK_STREAK1 = Int32(1 << 15)
+const KEY_MASK_STREAK2 = Int32(1 << 16)
+const KEY_MASK_STREAK3 = Int32(1 << 17)
+
+# Standard W3C Gamepad button bitmask for snap_ui_process_input! pad_btns
+const PAD_BTN_A         = Int32(1 << 0)
+const PAD_BTN_B         = Int32(1 << 1)
+const PAD_BTN_X         = Int32(1 << 2)
+const PAD_BTN_Y         = Int32(1 << 3)
+const PAD_BTN_LB        = Int32(1 << 4)
+const PAD_BTN_RB        = Int32(1 << 5)
+const PAD_BTN_LT        = Int32(1 << 6)
+const PAD_BTN_RT        = Int32(1 << 7)
+const PAD_BTN_START     = Int32(1 << 9)
+const PAD_BTN_L3        = Int32(1 << 10)
+const PAD_BTN_R3        = Int32(1 << 11)
+const PAD_BTN_DPAD_UP   = Int32(1 << 12)
+const PAD_BTN_DPAD_DOWN = Int32(1 << 13)
+const PAD_BTN_DPAD_LEFT = Int32(1 << 14)
+const PAD_BTN_DPAD_RGHT = Int32(1 << 15)
+const PAD_BTN_CONNECTED = Int32(1 << 16)
+
+# Processed button bitmask returned by snap_ui_process_input!
+const IN_BTN_JUMP   = Int32(1 << 0)
+const IN_BTN_SPRINT = Int32(1 << 1)
+const IN_BTN_FIRE   = Int32(1 << 2)
+const IN_BTN_ADS    = Int32(1 << 3)
+const IN_BTN_RELOAD = Int32(1 << 4)
 
 mutable struct SnapUIState
     screen::Int32
@@ -81,10 +140,88 @@ mutable struct SnapUIState
     # Sorted scoreboard order (len 7: 0=player, 1..6=bots) + scratch score buffer
     sb_order::Vector{Int32}
     sb_scores::Vector{Int32}
+
+    # Round 2: Lobby, Map/Mode, Options Perf, Menu Focus, Hover Class, Timers & Stance
+    map_id::Int32
+    mode_id::Int32
+    is_private::Int32
+    score_limit::Int32
+    bot_count::Int32
+    lobby_countdown::Float32
+    vote_skip_done::Int32
+    perf_overlay::Int32
+    menu_focus::Int32
+    hover_class::Int32
+    popup_timer::Float32
+    popup_val::Int32
+    medal_timer::Float32
+    medal_id::Int32
+    stance_req::Int32
+
+    # Round 2: Computed HUD outputs packed for linear memory (zero HUD math in JS!)
+    hud_xhair_gap::Float32
+    hud_xhair_alpha::Float32
+    hud_scope_on::Int32
+    hud_breath_on::Int32
+    hud_vignette_alpha::Float32
+    hud_stun_alpha::Float32
+    hud_low_ammo::Int32
+    hud_status_code::Int32
+    hud_my_bar_pct::Float32
+    hud_en_bar_pct::Float32
+    hud_kd_x100::Int32
+    hud_streak_uav::Int32
+    hud_streak_strike::Int32
+    hud_streak_harrier::Int32
+    hud_killcam_on::Int32
+    hud_reload_prompt::Int32
+
+    # Round 2: Processed gameplay input outputs (zero input math in JS!)
+    in_fwd::Float64
+    in_right::Float64
+    in_dyaw::Float64
+    in_dpitch::Float64
+    in_btn_mask::Int32
+    in_stance::Int32
+    in_req_weapon::Int32
+    in_req_streak::Int32
+    in_btn_extra::Int32
+    in_pad_active::Int32
+    prev_key_mask::Int32
+    prev_pad_btns::Int32
+    prev_extra_mask::Int32
 end
 
 @inline function _clamp_i32(x::Int32, lo::Int32, hi::Int32)::Int32
     return x < lo ? lo : (x > hi ? hi : x)
+end
+
+@inline function _pad_deadzone(v::Float64)::Float64
+    av = v < 0.0 ? -v : v
+    if av < 0.14
+        return 0.0
+    end
+    return (v - (v > 0.0 ? 0.14 : -0.14)) / 0.86
+end
+
+@inline function _menu_item_count(ui::SnapUIState)::Int32
+    scr = ui.screen
+    if scr == UI_MAIN
+        return Int32(5)
+    elseif scr == UI_LOBBY
+        return ui.is_private == Int32(1) ? Int32(7) : Int32(5)
+    elseif scr == UI_CLASS
+        return Int32(5)
+    elseif scr == UI_OPTIONS
+        return Int32(6)
+    elseif scr == UI_CHOOSE_CLASS
+        return Int32(5)
+    elseif scr == UI_PLAYING && ui.paused == Int32(1)
+        return Int32(4)
+    elseif scr == UI_VICTORY
+        return Int32(2)
+    end
+    return Int32(1)
 end
 
 function snap_ui_recompute_stats!(ui::SnapUIState)::Nothing
@@ -101,6 +238,12 @@ function snap_ui_recompute_stats!(ui::SnapUIState)::Nothing
         ui.stat_acc = Int32(70)
         ui.stat_mob = Int32(94)
         ui.stat_rof = Int32(68)
+    elseif w == WEAP_DEAGLE
+        ui.stat_dmg = Int32(78)
+        ui.stat_rng = Int32(56)
+        ui.stat_acc = Int32(72)
+        ui.stat_mob = Int32(100)
+        ui.stat_rof = Int32(48)
     else
         ui.stat_dmg = Int32(52)
         ui.stat_rng = Int32(74)
@@ -134,6 +277,17 @@ function create_snap_ui_state()::SnapUIState
         Int32(52), Int32(74), Int32(78), Int32(76), Int32(82),
         Int32(18), Int32(0), Int32(8), Int32(0), Int32(6),
         sb_ord, sb_sc,
+        # Round 2 Lobby, Map/Mode, Perf, Focus, Timers, Stance
+        MAP_OILYARD, MODE_FFA, Int32(0), Int32(30), SNAP_NUM_BOTS,
+        10.0f0, Int32(0), Int32(0), Int32(0), Int32(0),
+        0.0f0, Int32(0), 0.0f0, Int32(0), STANCE_STAND,
+        # Round 2 Computed HUD outputs
+        18.0f0, 1.0f0, Int32(0), Int32(0), 0.0f0, 0.0f0,
+        Int32(0), Int32(0), 0.0f0, 0.0f0, Int32(0),
+        Int32(0), Int32(0), Int32(0), Int32(0), Int32(0),
+        # Round 2 Processed gameplay inputs
+        0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(-1), Int32(0), Int32(0), Int32(0),
+        Int32(0), Int32(0), Int32(0),
     )
     snap_ui_recompute_stats!(ui)
     return ui
@@ -178,18 +332,61 @@ end
 end
 
 function _step_option!(ui::SnapUIState, opt_id::Int32, dir::Int32)::Nothing
-    ui.focused_opt = _clamp_i32(opt_id, OPT_SENSITIVITY, OPT_VOLUME)
-    if opt_id == OPT_SENSITIVITY
+    fopt = _clamp_i32(opt_id, OPT_SENSITIVITY, OPT_PERF)
+    ui.focused_opt = fopt
+    ui.menu_focus  = fopt
+    if fopt == OPT_SENSITIVITY
         ui.sensitivity = _clamp_i32(ui.sensitivity + dir, Int32(1), Int32(10))
-    elseif opt_id == OPT_BUTTON_LAYOUT
+    elseif fopt == OPT_BUTTON_LAYOUT
         ui.button_layout = ui.button_layout == Int32(0) ? Int32(1) : Int32(0)
-    elseif opt_id == OPT_INVERSION
+    elseif fopt == OPT_INVERSION
         ui.look_inversion = ui.look_inversion == Int32(0) ? Int32(1) : Int32(0)
-    elseif opt_id == OPT_VIBRATION
+    elseif fopt == OPT_VIBRATION
         ui.vibration = ui.vibration == Int32(0) ? Int32(1) : Int32(0)
-    elseif opt_id == OPT_VOLUME
+    elseif fopt == OPT_VOLUME
         ui.volume = _clamp_i32(ui.volume + dir, Int32(0), Int32(10))
+    elseif fopt == OPT_PERF
+        ui.perf_overlay = ui.perf_overlay == Int32(0) ? Int32(1) : Int32(0)
     end
+    return nothing
+end
+
+function _apply_private_match_rules!(ui::SnapUIState, st::SnapSimState)::Nothing
+    if ui.is_private == Int32(1)
+        st.score_limit = _clamp_i32(ui.score_limit, Int32(5), Int32(200))
+        bc = _clamp_i32(ui.bot_count, Int32(0), SNAP_NUM_BOTS)
+        st.active_bot_count = bc
+        b = bc + Int32(1)
+        while b <= SNAP_NUM_BOTS
+            @inbounds st.bot_alive[b] = Int32(0)
+            b += Int32(1)
+        end
+    end
+    return nothing
+end
+
+function _launch_match_common!(ui::SnapUIState, st::SnapSimState)::Nothing
+    if st.map_id != ui.map_id || st.mode_id != ui.mode_id
+        snap_init_map!(st, ui.map_id, ui.mode_id)
+    end
+    snap_set_loadout!(st, ui.weapon, ui.perk1, ui.perk2, ui.perk3)
+    snap_ui_recompute_stats!(ui)
+    snap_start_match!(st, ui.weapon)
+    _apply_private_match_rules!(ui, st)
+    ui.screen = UI_PLAYING
+    ui.paused = Int32(0)
+    ui.had_pointer_lock = Int32(0)
+    ui.scoreboard_open = Int32(0)
+    ui.menu_focus = Int32(0)
+    ui.stance_req = STANCE_STAND
+    ui.in_stance = STANCE_STAND
+    ui.popup_timer = 0.0f0
+    ui.popup_val = Int32(0)
+    ui.medal_timer = 0.0f0
+    ui.medal_id = Int32(0)
+    ui.prev_key_mask = Int32(0)
+    ui.prev_pad_btns = Int32(0)
+    ui.prev_extra_mask = Int32(0)
     return nothing
 end
 
@@ -197,16 +394,23 @@ function snap_ui_action!(ui::SnapUIState, st::SnapSimState, act_id::Int32, arg::
     if act_id == UI_ACT_SET_SCREEN
         next_s = _clamp_i32(arg, UI_TITLE, UI_VICTORY)
         ui.screen = next_s
+        ui.menu_focus = Int32(0)
         if next_s != UI_PLAYING
             ui.paused = Int32(0)
             ui.scoreboard_open = Int32(0)
         end
-        if next_s == UI_CLASS
+        if next_s == UI_LOBBY
+            ui.lobby_countdown = ui.is_private == Int32(1) ? -1.0f0 : 10.0f0
+            ui.vote_skip_done = Int32(0)
+        elseif next_s == UI_CLASS
             snap_ui_recompute_stats!(ui)
+        elseif next_s == UI_OPTIONS
+            ui.menu_focus = ui.focused_opt
         elseif next_s == UI_VICTORY
             snap_ui_sort_scoreboard!(ui, st)
         end
     elseif act_id == UI_ACT_BACK
+        ui.menu_focus = Int32(0)
         if ui.screen == UI_OPTIONS
             ret = ui.prev_screen
             ui.screen = ret
@@ -219,20 +423,24 @@ function snap_ui_action!(ui::SnapUIState, st::SnapSimState, act_id::Int32, arg::
             ui.screen = UI_MAIN
         elseif ui.screen == UI_CHOOSE_CLASS
             ui.screen = UI_LOBBY
+            ui.lobby_countdown = ui.is_private == Int32(1) ? -1.0f0 : 10.0f0
         elseif ui.screen == UI_PLAYING && st.mode == Int32(1)
             ui.paused = ui.paused == Int32(0) ? Int32(1) : Int32(0)
         end
     elseif act_id == UI_ACT_OPEN_CLASS
         ui.prev_screen = ui.screen
         ui.screen = UI_CLASS
+        ui.menu_focus = Int32(0)
         snap_ui_recompute_stats!(ui)
     elseif act_id == UI_ACT_OPEN_OPTIONS
         ui.prev_screen = ui.screen
         ui.screen = UI_OPTIONS
+        ui.menu_focus = ui.focused_opt
     elseif act_id == UI_ACT_PAUSE_OPTIONS
         ui.prev_screen = UI_PLAYING
         ui.paused = Int32(1)
         ui.screen = UI_OPTIONS
+        ui.menu_focus = ui.focused_opt
     elseif act_id == UI_ACT_SET_WEAPON
         ui.weapon = _clamp_i32(arg, Int32(0), Int32(2))
         snap_set_loadout!(st, ui.weapon, ui.perk1, ui.perk2, ui.perk3)
@@ -254,43 +462,35 @@ function snap_ui_action!(ui::SnapUIState, st::SnapSimState, act_id::Int32, arg::
     elseif act_id == UI_ACT_OPT_PREV
         _step_option!(ui, arg, Int32(-1))
     elseif act_id == UI_ACT_OPT_FOCUS
-        ui.focused_opt = _clamp_i32(arg, OPT_SENSITIVITY, OPT_VOLUME)
+        fopt = _clamp_i32(arg, OPT_SENSITIVITY, OPT_PERF)
+        ui.focused_opt = fopt
+        ui.menu_focus  = fopt
     elseif act_id == UI_ACT_LAUNCH_MATCH
         if arg >= Int32(0) && arg <= Int32(2)
             ui.weapon = arg
         end
-        snap_set_loadout!(st, ui.weapon, ui.perk1, ui.perk2, ui.perk3)
-        snap_ui_recompute_stats!(ui)
-        snap_start_match!(st, ui.weapon)
-        ui.screen = UI_PLAYING
-        ui.paused = Int32(0)
-        ui.had_pointer_lock = Int32(0)
-        ui.scoreboard_open = Int32(0)
+        _launch_match_common!(ui, st)
     elseif act_id == UI_ACT_LAUNCH_SNIPER
         ui.perk1 = Int32(0)
         ui.weapon = WEAP_SNIPER
-        snap_set_loadout!(st, ui.weapon, ui.perk1, ui.perk2, ui.perk3)
-        snap_ui_recompute_stats!(ui)
-        snap_start_match!(st, ui.weapon)
-        ui.screen = UI_PLAYING
-        ui.paused = Int32(0)
-        ui.had_pointer_lock = Int32(0)
-        ui.scoreboard_open = Int32(0)
+        _launch_match_common!(ui, st)
     elseif act_id == UI_ACT_TOGGLE_PAUSE
         if ui.screen == UI_PLAYING && st.mode == Int32(1)
             ui.paused = ui.paused == Int32(0) ? Int32(1) : Int32(0)
+            ui.menu_focus = Int32(0)
         end
     elseif act_id == UI_ACT_RESUME
         ui.paused = Int32(0)
+        ui.menu_focus = Int32(0)
     elseif act_id == UI_ACT_POINTER_LOCK
         if arg != Int32(0)
             ui.had_pointer_lock = Int32(1)
             ui.paused = Int32(0)
         else
             # Only auto-pause on pointer-lock exit if pointer lock was previously acquired.
-            # Prevents headless / non-pointer-lock environments from ever getting trapped in Pause.
             if ui.screen == UI_PLAYING && st.mode == Int32(1) && ui.had_pointer_lock == Int32(1)
                 ui.paused = Int32(1)
+                ui.menu_focus = Int32(0)
             end
         end
     elseif act_id == UI_ACT_CHANGE_CLASS
@@ -298,12 +498,16 @@ function snap_ui_action!(ui::SnapUIState, st::SnapSimState, act_id::Int32, arg::
         ui.had_pointer_lock = Int32(0)
         ui.scoreboard_open = Int32(0)
         ui.screen = UI_CHOOSE_CLASS
+        ui.menu_focus = Int32(0)
     elseif act_id == UI_ACT_LEAVE_TO_LOBBY
         st.mode = Int32(0)
         ui.paused = Int32(0)
         ui.had_pointer_lock = Int32(0)
         ui.scoreboard_open = Int32(0)
         ui.screen = UI_LOBBY
+        ui.menu_focus = Int32(0)
+        ui.lobby_countdown = ui.is_private == Int32(1) ? -1.0f0 : 10.0f0
+        ui.vote_skip_done = Int32(0)
     elseif act_id == UI_ACT_SELECT_ROSTER
         ui.selected_roster = _clamp_i32(arg, Int32(0), Int32(6))
     elseif act_id == UI_ACT_SET_SCOREBOARD
@@ -312,13 +516,415 @@ function snap_ui_action!(ui::SnapUIState, st::SnapSimState, act_id::Int32, arg::
             snap_ui_sort_scoreboard!(ui, st)
         end
     elseif act_id == UI_ACT_SYNC_MATCH_END
-        if ui.screen == UI_PLAYING && st.mode == Int32(2)
+        if ui.screen == UI_PLAYING && st.mode == Int32(2) && st.kc_active == Int32(0)
             ui.screen = UI_VICTORY
             ui.paused = Int32(0)
             ui.scoreboard_open = Int32(0)
+            ui.menu_focus = Int32(0)
             snap_ui_sort_scoreboard!(ui, st)
+        end
+    elseif act_id == UI_ACT_ENTER_ONLINE
+        ui.is_private = Int32(0)
+        ui.screen = UI_LOBBY
+        ui.menu_focus = Int32(0)
+        ui.lobby_countdown = 10.0f0
+        ui.vote_skip_done = Int32(0)
+        ui.score_limit = mode_default_score_limit(ui.mode_id)
+        ui.bot_count = ui.mode_id == MODE_1V1 ? Int32(1) : SNAP_NUM_BOTS
+        snap_init_map!(st, ui.map_id, ui.mode_id)
+    elseif act_id == UI_ACT_ENTER_PRIVATE
+        ui.is_private = Int32(1)
+        ui.screen = UI_LOBBY
+        ui.menu_focus = Int32(0)
+        ui.lobby_countdown = -1.0f0
+        ui.vote_skip_done = Int32(0)
+        snap_init_map!(st, ui.map_id, ui.mode_id)
+        _apply_private_match_rules!(ui, st)
+    elseif act_id == UI_ACT_SET_MAP
+        new_m = arg < Int32(0) ? ((ui.map_id + Int32(1)) % Int32(3)) : _clamp_i32(arg, MAP_OILYARD, MAP_BONEYARD)
+        ui.map_id = new_m
+        snap_init_map!(st, ui.map_id, ui.mode_id)
+        _apply_private_match_rules!(ui, st)
+    elseif act_id == UI_ACT_SET_MODE
+        new_g = arg < Int32(0) ? ((ui.mode_id + Int32(1)) % Int32(4)) : _clamp_i32(arg, MODE_FFA, MODE_1V1)
+        ui.mode_id = new_g
+        ui.score_limit = mode_default_score_limit(new_g)
+        ui.bot_count = new_g == MODE_1V1 ? Int32(1) : SNAP_NUM_BOTS
+        snap_init_map!(st, ui.map_id, ui.mode_id)
+        _apply_private_match_rules!(ui, st)
+    elseif act_id == UI_ACT_VOTE_SKIP
+        if ui.vote_skip_done == Int32(0)
+            ui.vote_skip_done = Int32(1)
+            ui.map_id = (ui.map_id + Int32(1)) % Int32(3)
+            snap_init_map!(st, ui.map_id, ui.mode_id)
+            if ui.is_private == Int32(0)
+                ui.lobby_countdown = 10.0f0
+            end
+        end
+    elseif act_id == UI_ACT_MENU_NAV
+        cnt = _menu_item_count(ui)
+        dir = arg >= Int32(0) ? Int32(1) : Int32(-1)
+        nf = mod(ui.menu_focus + dir, cnt)
+        ui.menu_focus = nf
+        if ui.screen == UI_OPTIONS
+            ui.focused_opt = _clamp_i32(nf, OPT_SENSITIVITY, OPT_PERF)
+        elseif ui.screen == UI_CHOOSE_CLASS && nf <= Int32(3)
+            ui.hover_class = nf
+        end
+    elseif act_id == UI_ACT_MENU_FOCUS
+        cnt = _menu_item_count(ui)
+        nf = _clamp_i32(arg, Int32(0), cnt - Int32(1))
+        ui.menu_focus = nf
+        if ui.screen == UI_OPTIONS
+            ui.focused_opt = _clamp_i32(nf, OPT_SENSITIVITY, OPT_PERF)
+        elseif ui.screen == UI_CHOOSE_CLASS && nf <= Int32(3)
+            ui.hover_class = nf
+        end
+    elseif act_id == UI_ACT_HOVER_CLASS
+        ui.hover_class = _clamp_i32(arg, Int32(0), Int32(3))
+    elseif act_id == UI_ACT_SWAP_LOADOUT
+        snap_swap_weapon!(st, arg)
+    elseif act_id == UI_ACT_SET_BOT_COUNT
+        bc = arg < Int32(0) ? ((ui.bot_count + Int32(1)) % (SNAP_NUM_BOTS + Int32(1))) : _clamp_i32(arg, Int32(0), SNAP_NUM_BOTS)
+        ui.bot_count = bc
+        st.active_bot_count = bc
+    elseif act_id == UI_ACT_SET_SCORE_LIMIT
+        sl = _clamp_i32(arg, Int32(5), Int32(200))
+        ui.score_limit = sl
+        st.score_limit = sl
+    elseif act_id == UI_ACT_SET_PERF_OVERLAY
+        if arg < Int32(0)
+            ui.perf_overlay = ui.perf_overlay == Int32(0) ? Int32(1) : Int32(0)
+        else
+            ui.perf_overlay = arg != Int32(0) ? Int32(1) : Int32(0)
         end
     end
 
     return ui.screen
+end
+
+function snap_ui_tick!(ui::SnapUIState, st::SnapSimState, dt::Float64)::Nothing
+    fdt = snap_clamp32(Float32(dt), 0.001f0, 0.05f0)
+
+    # 1. Online Lobby countdown (10.0s -> 0.0s, auto-enters Choose Class at 0!)
+    if ui.screen == UI_LOBBY && ui.is_private == Int32(0) && ui.lobby_countdown > 0.0f0
+        nc = ui.lobby_countdown - fdt
+        if nc <= 0.0f0
+            ui.lobby_countdown = 0.0f0
+            ui.screen = UI_CHOOSE_CLASS
+            ui.menu_focus = Int32(0)
+        else
+            ui.lobby_countdown = nc
+        end
+    end
+
+    # 2. Match end transition (after Final Killcam finishes and st.mode becomes 2)
+    if ui.screen == UI_PLAYING && st.mode == Int32(2) && st.kc_active == Int32(0)
+        ui.screen = UI_VICTORY
+        ui.paused = Int32(0)
+        ui.scoreboard_open = Int32(0)
+        ui.menu_focus = Int32(0)
+        snap_ui_sort_scoreboard!(ui, st)
+    end
+
+    # 3. Popup & Medal timers (triggered from SnapSim one-shot events, decayed in Julia)
+    if st.ev_hit >= Int32(3)
+        ui.popup_timer = 1.05f0
+        ui.popup_val = st.ev_hit == Int32(4) ? Int32(100) : Int32(50)
+    elseif ui.popup_timer > 0.0f0
+        ui.popup_timer = ui.popup_timer > fdt ? ui.popup_timer - fdt : 0.0f0
+        if ui.popup_timer <= 0.0f0
+            ui.popup_val = Int32(0)
+        end
+    end
+
+    if st.ev_medal > Int32(0)
+        ui.medal_timer = 2.2f0
+        ui.medal_id = st.ev_medal
+    elseif st.ev_streak > Int32(0)
+        ui.medal_timer = 2.2f0
+        ui.medal_id = Int32(10) + st.ev_streak
+    elseif ui.medal_timer > 0.0f0
+        ui.medal_timer = ui.medal_timer > fdt ? ui.medal_timer - fdt : 0.0f0
+        if ui.medal_timer <= 0.0f0
+            ui.medal_id = Int32(0)
+        end
+    end
+
+    # Keep stance_req reset on death/respawn
+    if st.respawn_timer > 0.0 || st.mode != Int32(1)
+        ui.stance_req = STANCE_STAND
+    end
+
+    # 4. Compute ALL HUD fields strictly in Julia (zero HUD formulas in JS!)
+    ads32 = Float32(st.ads)
+    rk32  = Float32(st.recoil_kick)
+    scoped = (st.weapon == WEAP_SNIPER && ads32 > 0.82f0)
+
+    ui.hud_scope_on = scoped ? Int32(1) : Int32(0)
+    holding_shift = (ui.in_btn_mask & IN_BTN_SPRINT) != Int32(0)
+    ui.hud_breath_on = (scoped && holding_shift && st.breath_timer > 0.05) ? Int32(1) : Int32(0)
+
+    raw_gap = 9.0f0 + (1.0f0 - ads32) * 9.0f0 + rk32 * 14.0f0 +
+        (st.sprinting == Int32(1) ? 10.0f0 : 0.0f0) - Float32(st.stance) * 2.0f0
+    ui.hud_xhair_gap   = snap_max32(5.0f0, floor(raw_gap + 0.5f0))
+    ui.hud_xhair_alpha = scoped ? 0.0f0 : snap_max32(0.0f0, 1.0f0 - ads32 * 1.15f0)
+
+    hp_vig = snap_max32(0.0f0, (75.0f0 - Float32(st.hp)) / 75.0f0) * 0.78f0
+    hurt_vig = Float32(st.hurt_flash) * 1.15f0
+    ui.hud_vignette_alpha = snap_min32(0.92f0, snap_max32(hp_vig, hurt_vig))
+    ui.hud_stun_alpha = snap_clamp32(st.player_stun_t / 2.2f0, 0.0f0, 1.0f0)
+
+    widx = Int(st.weapon) + 1
+    mag = (widx >= 1 && widx <= length(st.ammo_mag)) ? (@inbounds st.ammo_mag[widx]) : Int32(0)
+    res = (widx >= 1 && widx <= length(st.ammo_res)) ? (@inbounds st.ammo_res[widx]) : Int32(0)
+    mcap = weap_mag_cap(st.weapon)
+    low_t = unsafe_trunc(Int32, floor(Float32(mcap) * 0.2f0))
+    if low_t < Int32(2)
+        low_t = Int32(2)
+    end
+    ui.hud_low_ammo = mag <= low_t ? Int32(1) : Int32(0)
+    ui.hud_reload_prompt = (mag <= low_t && res > Int32(0) && st.reload_timer <= 0.0 && st.respawn_timer <= 0.0) ? Int32(1) : Int32(0)
+
+    # Match status & bars (FFA, 1v1, TDM, Domination)
+    slim = st.score_limit > Int32(0) ? Float32(st.score_limit) : 30.0f0
+    my_sc = Int32(0)
+    en_sc = Int32(0)
+    if st.mode_id == MODE_TDM || st.mode_id == MODE_DOM
+        my_sc = st.player_team == Int32(1) ? st.team_score_a : st.team_score_b
+        en_sc = st.player_team == Int32(1) ? st.team_score_b : st.team_score_a
+    else
+        my_sc = st.kills
+        bot_lim = st.active_bot_count < Int32(0) ? Int32(0) : (st.active_bot_count > SNAP_NUM_BOTS ? SNAP_NUM_BOTS : st.active_bot_count)
+        b = Int32(1)
+        while b <= bot_lim
+            @inbounds bk = st.bot_kills[b]
+            if bk > en_sc
+                en_sc = bk
+            end
+            b += Int32(1)
+        end
+        r = Int32(1)
+        while r <= MAX_REMOTES
+            @inbounds if st.rem_active[r] == Int32(1) && st.rem_kills[r] > en_sc
+                en_sc = st.rem_kills[r]
+            end
+            r += Int32(1)
+        end
+    end
+    ui.hud_status_code = my_sc > en_sc ? Int32(1) : (my_sc < en_sc ? Int32(-1) : Int32(0))
+    ui.hud_my_bar_pct  = snap_clamp32((Float32(my_sc) / slim) * 100.0f0, 0.0f0, 100.0f0)
+    ui.hud_en_bar_pct  = snap_clamp32((Float32(en_sc) / slim) * 100.0f0, 0.0f0, 100.0f0)
+
+    d_safe = st.deaths > Int32(0) ? st.deaths : Int32(1)
+    ui.hud_kd_x100 = unsafe_trunc(Int32, floor(Float32(st.kills) / Float32(d_safe) * 100.0f0 + 0.5f0))
+
+    ui.hud_streak_uav     = st.uav_timer > 0.0 ? Int32(2) : (st.uav_ready == Int32(1) ? Int32(1) : Int32(0))
+    ui.hud_streak_strike  = (st.strike_timer > 0.0 || st.strike_blasts_left > Int32(0)) ? Int32(2) : (st.strike_ready == Int32(1) ? Int32(1) : Int32(0))
+    ui.hud_streak_harrier = st.harrier_timer > 0.0f0 ? Int32(2) : (st.streak_harrier_ready == Int32(1) ? Int32(1) : Int32(0))
+    ui.hud_killcam_on     = st.kc_active == Int32(1) ? Int32(1) : Int32(0)
+
+    return nothing
+end
+
+function snap_ui_process_input!(
+    ui::SnapUIState,
+    st::SnapSimState,
+    mouse_dx::Float64,
+    mouse_dy::Float64,
+    pad_lx::Float64,
+    pad_ly::Float64,
+    pad_rx::Float64,
+    pad_ry::Float64,
+    pad_btns::Int32,
+    key_mask::Int32,
+    extra_mask::Int32,
+    wheel_delta::Float64,
+    dt::Float64,
+)::Tuple{Float64, Float64, Float64, Float64, Int32, Int32, Int32}
+    fdt = snap_clamp(dt, 0.001, 0.05)
+
+    key_edge = key_mask & (~ui.prev_key_mask)
+    pad_edge = pad_btns & (~ui.prev_pad_btns)
+    ext_edge = extra_mask & (~ui.prev_extra_mask)
+    ui.prev_key_mask   = key_mask
+    ui.prev_pad_btns   = pad_btns
+    ui.prev_extra_mask = extra_mask
+
+    # Gamepad Start button toggles Pause in live match
+    if (pad_edge & PAD_BTN_START) != Int32(0) && ui.screen == UI_PLAYING && st.mode == Int32(1)
+        ui.paused = ui.paused == Int32(0) ? Int32(1) : Int32(0)
+        ui.menu_focus = Int32(0)
+    end
+
+    pad_lx_dz = _pad_deadzone(pad_lx)
+    pad_ly_dz = _pad_deadzone(pad_ly)
+    pad_rx_dz = _pad_deadzone(pad_rx)
+    pad_ry_dz = _pad_deadzone(pad_ry)
+    pad_on = ((pad_btns & PAD_BTN_CONNECTED) != Int32(0)) ||
+        (pad_lx_dz != 0.0) || (pad_ly_dz != 0.0) || (pad_rx_dz != 0.0) || (pad_ry_dz != 0.0) ||
+        (pad_btns != Int32(0))
+    ui.in_pad_active = pad_on ? Int32(1) : Int32(0)
+
+    live = (ui.screen == UI_PLAYING && ui.paused == Int32(0))
+    if !live
+        ui.in_fwd = 0.0
+        ui.in_right = 0.0
+        ui.in_dyaw = 0.0
+        ui.in_dpitch = 0.0
+        ui.in_btn_mask = Int32(0)
+        ui.in_stance = ui.stance_req
+        ui.in_req_weapon = Int32(-1)
+        ui.in_req_streak = Int32(0)
+        ui.in_btn_extra = Int32(0)
+        return (0.0, 0.0, 0.0, 0.0, Int32(0), ui.stance_req, Int32(0))
+    end
+
+    # Movement axes (keyboard + deadzoned left stick)
+    fwd = -pad_ly_dz +
+        ((key_mask & KEY_MASK_FWD) != Int32(0) ? 1.0 : 0.0) -
+        ((key_mask & KEY_MASK_BACK) != Int32(0) ? 1.0 : 0.0)
+    right = pad_lx_dz +
+        ((key_mask & KEY_MASK_RIGHT) != Int32(0) ? 1.0 : 0.0) -
+        ((key_mask & KEY_MASK_LEFT) != Int32(0) ? 1.0 : 0.0)
+    fwd   = snap_clamp(fwd, -1.0, 1.0)
+    right = snap_clamp(right, -1.0, 1.0)
+
+    # Core action buttons
+    b_jump   = ((key_mask & KEY_MASK_JUMP) != Int32(0) || (pad_btns & PAD_BTN_A) != Int32(0)) ? Int32(1) : Int32(0)
+    b_sprint = ((key_mask & KEY_MASK_SPRINT) != Int32(0) || (pad_btns & PAD_BTN_L3) != Int32(0)) ? Int32(1) : Int32(0)
+    b_fire   = ((key_mask & KEY_MASK_FIRE) != Int32(0) || (pad_btns & PAD_BTN_RT) != Int32(0)) ? Int32(1) : Int32(0)
+    b_ads    = ((key_mask & KEY_MASK_ADS) != Int32(0) || (pad_btns & PAD_BTN_LT) != Int32(0)) ? Int32(1) : Int32(0)
+    b_reload = ((key_mask & KEY_MASK_RELOAD) != Int32(0) || (pad_btns & PAD_BTN_X) != Int32(0)) ? Int32(1) : Int32(0)
+
+    btn_mask = (b_jump != Int32(0) ? IN_BTN_JUMP : Int32(0)) |
+               (b_sprint != Int32(0) ? IN_BTN_SPRINT : Int32(0)) |
+               (b_fire != Int32(0) ? IN_BTN_FIRE : Int32(0)) |
+               (b_ads != Int32(0) ? IN_BTN_ADS : Int32(0)) |
+               (b_reload != Int32(0) ? IN_BTN_RELOAD : Int32(0))
+
+    # Button layout: Default (0) vs Tactical (1) swaps Crouch and Melee on BOTH keyboard & gamepad!
+    crouch_edge = false
+    melee_edge  = false
+    if ui.button_layout == Int32(1)
+        crouch_edge = ((ext_edge & BTN_EXTRA_MELEE) != Int32(0)) || ((pad_edge & PAD_BTN_R3) != Int32(0))
+        melee_edge  = ((key_edge & KEY_MASK_CROUCH) != Int32(0)) || ((pad_edge & PAD_BTN_B) != Int32(0))
+    else
+        crouch_edge = ((key_edge & KEY_MASK_CROUCH) != Int32(0)) || ((pad_edge & PAD_BTN_B) != Int32(0))
+        melee_edge  = ((ext_edge & BTN_EXTRA_MELEE) != Int32(0)) || ((pad_edge & PAD_BTN_R3) != Int32(0))
+    end
+    prone_edge = (key_edge & KEY_MASK_PRONE) != Int32(0)
+
+    # Stance toggle + auto-stand on sprint/jump (respecting SnapSim overhead ceiling check!)
+    cur_s = ui.stance_req
+    if st.respawn_timer > 0.0
+        cur_s = STANCE_STAND
+    else
+        if crouch_edge
+            if cur_s == STANCE_CROUCH
+                if !_has_overhead_ceiling(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
+                    cur_s = STANCE_STAND
+                end
+            elseif cur_s == STANCE_PRONE
+                if !_has_overhead_ceiling(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_CROUCH_H)
+                    cur_s = STANCE_CROUCH
+                end
+            else
+                cur_s = STANCE_CROUCH
+            end
+        elseif prone_edge
+            if cur_s == STANCE_PRONE
+                if !_has_overhead_ceiling(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
+                    cur_s = STANCE_STAND
+                elseif !_has_overhead_ceiling(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_CROUCH_H)
+                    cur_s = STANCE_CROUCH
+                end
+            else
+                cur_s = STANCE_PRONE
+            end
+        end
+        if (b_jump == Int32(1) || b_sprint == Int32(1)) && cur_s != STANCE_STAND
+            if !_has_overhead_ceiling(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
+                cur_s = STANCE_STAND
+            end
+        end
+    end
+    ui.stance_req = cur_s
+
+    # Look scaling: mouse scale, pad speed, ADS 0.55x scale, invert_y, and gamepad 0.085 aim-assist
+    ads_mul = (b_ads == Int32(1) || st.ads > 0.5) ? 0.55 : 1.0
+    m_scale = snap_ui_mouse_scale(ui) * ads_mul
+    p_speed = snap_ui_pad_speed(ui) * ads_mul
+    inv_s   = ui.look_inversion == Int32(1) ? -1.0 : 1.0
+
+    dyaw   = mouse_dx * m_scale + pad_rx_dz * p_speed * fdt
+    dpitch = (-mouse_dy * m_scale - pad_ry_dz * p_speed * fdt) * inv_s
+
+    if pad_on && st.mode == Int32(1)
+        aa_yaw, aa_pitch = snap_aim_assist_pull(st, 0.085)
+        dyaw   += aa_yaw
+        dpitch += aa_pitch
+    end
+
+    # Extra combat actions (melee, frag, stun, weapon swap, Harrier) + direct weapon/wheel wrap
+    out_extra = Int32(0)
+    if melee_edge
+        out_extra |= BTN_EXTRA_MELEE
+    end
+    if ((ext_edge & BTN_EXTRA_FRAG) != Int32(0)) || ((pad_edge & PAD_BTN_RB) != Int32(0))
+        out_extra |= BTN_EXTRA_FRAG
+    end
+    if ((ext_edge & BTN_EXTRA_STUN) != Int32(0)) || ((pad_edge & PAD_BTN_LB) != Int32(0))
+        out_extra |= BTN_EXTRA_STUN
+    end
+    if ((ext_edge & BTN_EXTRA_SWAP) != Int32(0)) || ((pad_edge & PAD_BTN_Y) != Int32(0))
+        out_extra |= BTN_EXTRA_SWAP
+    end
+    if (ext_edge & BTN_EXTRA_HARRIER) != Int32(0)
+        out_extra |= BTN_EXTRA_HARRIER
+    end
+
+    req_weap = Int32(-1)
+    if (key_edge & KEY_MASK_WEAP1) != Int32(0)
+        req_weap = WEAP_CARBINE
+    elseif (key_edge & KEY_MASK_WEAP2) != Int32(0)
+        req_weap = WEAP_SNIPER
+    elseif (key_edge & KEY_MASK_WEAP3) != Int32(0)
+        req_weap = WEAP_SMG
+    elseif (key_edge & KEY_MASK_WEAP4) != Int32(0)
+        req_weap = WEAP_DEAGLE
+    elseif wheel_delta > 0.0
+        req_weap = (st.weapon + Int32(1)) % SNAP_NUM_WEAPS
+    elseif wheel_delta < 0.0
+        req_weap = (st.weapon + SNAP_NUM_WEAPS - Int32(1)) % SNAP_NUM_WEAPS
+    end
+
+    req_streak = Int32(0)
+    if (key_edge & KEY_MASK_STREAK1) != Int32(0)
+        req_streak = Int32(1)
+    elseif (key_edge & KEY_MASK_STREAK2) != Int32(0)
+        req_streak = Int32(2)
+    elseif (key_edge & KEY_MASK_STREAK3) != Int32(0)
+        out_extra |= BTN_EXTRA_HARRIER
+    elseif (pad_edge & PAD_BTN_DPAD_UP) != Int32(0)
+        if st.streak_harrier_ready == Int32(1)
+            out_extra |= BTN_EXTRA_HARRIER
+        elseif st.strike_ready == Int32(1)
+            req_streak = Int32(2)
+        elseif st.uav_ready == Int32(1)
+            req_streak = Int32(1)
+        end
+    end
+
+    ui.in_fwd        = fwd
+    ui.in_right      = right
+    ui.in_dyaw       = dyaw
+    ui.in_dpitch     = dpitch
+    ui.in_btn_mask   = btn_mask
+    ui.in_stance     = cur_s
+    ui.in_req_weapon = req_weap
+    ui.in_req_streak = req_streak
+    ui.in_btn_extra  = out_extra
+
+    return (fwd, right, dyaw, dpitch, btn_mask, cur_s, out_extra)
 end

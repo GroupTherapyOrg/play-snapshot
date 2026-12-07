@@ -409,4 +409,477 @@ end
     _check_wasm_typed(_ladder_exit_normal, (SnapSimState, Int32), Tuple{Float64, Float64})
 end
 
-println("ALL Round 1 SnapSim Physics, Gunplay, Colliders, Radar, Airstrike & Vertical FFA AI tests PASSED!")
+@testset "7. Oil Yard Round 2 Colliders, 2-Box Tanker, Unobstructed Spawn LOS & Bot Pushout" begin
+    st = create_empty_snap_state()
+    reset_sim!(st)
+    @test st.map_id == MAP_OILYARD
+    @test st.brush_count > Int32(105)
+    @test st.brush_count <= SNAP_MAX_BRUSHES
+
+    # 5 North Pipeline steel A-frame support piers solid
+    for px in (-10.0, -4.0, 2.0, 8.0, 12.6)
+        @test _collides_world(st, px, 0.0, -12.8, 0.15, 1.50)
+    end
+    # 2 NW pipe support piers & 4 Derrick steel legs solid
+    @test _collides_world(st, -15.0, 0.0, -8.6, 0.15, 0.40)
+    @test _collides_world(st, -15.0, 0.0, -10.6, 0.15, 0.90)
+    for (dx, dz) in ((-16.8, -16.6), (-13.2, -16.6), (-16.8, -13.4), (-13.2, -13.4))
+        @test _collides_world(st, dx, 2.50, dz, 0.12, 1.60)
+    end
+    # 2 Wooden pallet stacks, Generator exhaust stacks & Control Room console desk solid
+    @test _collides_world(st, -17.5, 0.0, 13.0, 0.20, 0.30)
+    @test _collides_world(st,   4.8, 0.0, 14.2, 0.20, 0.30)
+    @test _collides_world(st,  -6.8, 1.85, 10.6, 0.10, 0.50)
+    @test _collides_world(st,  -6.4, 1.85, 10.6, 0.10, 0.50)
+    @test _collides_world(st,   0.15, 0.0, 12.52, 0.20, 0.80)
+
+    # 2-Box Fuel Tanker Truck hull: solid hood up to 1.27m, clear air above hood at y=1.45m, solid cab/tank at y=1.45m!
+    @test _collides_world(st, 7.95, 0.0, 14.0, 0.20, 1.20)
+    @test world_raycast(st, 7.95, 1.45, 11.5, 0.0, 0.0, 1.0, 5.0) > 4.8 # Cleanly shoots over hood!
+    @test world_raycast(st, 10.65, 1.45, 11.5, 0.0, 0.0, 1.0, 5.0) < 2.0 # Blocked by cab/tank!
+
+    # Initial Oil Yard spawn must be collision-free AND have clear LOS >= 14m straight toward central tower!
+    @test !_collides_world(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
+    cp = cos(st.pitch)
+    fx = sin(st.yaw) * cp; fy = sin(st.pitch); fz = -cos(st.yaw) * cp
+    spawn_los = world_raycast(st, st.px, st.py + st.eye_h, st.pz, fx, fy, fz, 40.0)
+    @test spawn_los >= 14.0
+
+    # Player-vs-Bot cylinder collision pushout (r = 0.62m)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+    st.px = -9.0; st.py = 0.0; st.pz = 15.5; st.yaw = 0.0; st.pitch = 0.0
+    st.bot_alive[1] = Int32(1); st.bot_x[1] = -9.0; st.bot_y[1] = 0.0; st.bot_z[1] = 14.5
+    st.bot_fire_cd[1] = 99.0; st.bot_wp[1] = Int32(4)
+    for _ in 1:35
+        st.bot_x[1] = -9.0; st.bot_y[1] = 0.0; st.bot_z[1] = 14.5
+        snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    end
+    dist_pb = hypot(st.px - st.bot_x[1], st.pz - st.bot_z[1])
+    @test dist_pb >= 0.60
+end
+
+@testset "8. Concourse & Boneyard Maps: Geometry, Navgraphs (60 WPs) & Floyd-Warshall Paths" begin
+    # 8A. Concourse (map_id == 1, 1:1 Blender map_specs.json parity)
+    st = create_empty_snap_state()
+    snap_init_map!(st, MAP_CONCOURSE, MODE_DOM)
+    snap_start_match!(st, WEAP_CARBINE)
+    @test st.map_id == MAP_CONCOURSE
+    @test st.brush_count == Int32(87) && st.brush_count <= SNAP_MAX_BRUSHES
+    @test !_collides_world(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
+    # Initial spawn sightline unobstructed >= 20m down main terminal concourse
+    @test world_raycast(st, st.px, st.py + PLR_STAND_EYE, st.pz, sin(st.yaw), 0.0, -cos(st.yaw), 30.0) >= 20.0
+    # Mezzanine (y=3.2), Jetbridge (y=1.6), Hollow Airliner Fuselage (y=1.6) walkable & sheltered
+    @test isapprox(_floor_height_under(st, -9.0, 3.3, -13.5, PLR_RADIUS, 0.2), 3.20; atol=0.05)
+    @test isapprox(_floor_height_under(st,  6.2, 1.7,   0.0, PLR_RADIUS, 0.2), 1.60; atol=0.05)
+    @test isapprox(_floor_height_under(st, 13.6, 1.7,   0.0, PLR_RADIUS, 0.2), 1.60; atol=0.05)
+    @test !_collides_world(st,  6.2, 1.60, 0.0, PLR_RADIUS, PLR_STAND_H)
+    @test !_collides_world(st, 13.6, 1.60, 0.0, PLR_RADIUS, PLR_STAND_H)
+    @test world_raycast(st, 13.6, 2.5, 0.0, 0.0, 1.0, 0.0, 26.0) < 5.0 # Fuselage roof shelter!
+    @test isapprox(st.flag_x[1], -13.5; atol=0.01) && isapprox(st.flag_x[2], -3.5; atol=0.01) && isapprox(st.flag_x[3], 13.6; atol=0.01)
+    # All 30 Concourse waypoints collision-free, connected & Floyd-Warshall reachable from WP 1
+    for w in 1:Int(SNAP_NUM_WPS)
+        @test !_collides_world(st, st.wp_x[w], st.wp_y[w], st.wp_z[w], PLR_RADIUS, PLR_STAND_H)
+        @test st.wp_deg[w] >= Int32(1)
+        @test st.nav_next[w] >= Int32(1) # Reachable from WP 1!
+    end
+    # Verify multi-hop Floyd-Warshall path from SW Terminal (WP 25) to Fuselage Cockpit (WP 17)
+    cur = Int32(25); hops = 0
+    while cur != Int32(17) && hops < 20
+        cur = nav_next_hop(st, cur, Int32(17))
+        hops += 1
+    end
+    @test cur == Int32(17)
+    @test hops >= 5 && hops <= 12
+
+    # 8B. Boneyard (map_id == 2, 1:1 Blender map_specs.json parity)
+    snap_init_map!(st, MAP_BONEYARD, MODE_DOM)
+    snap_start_match!(st, WEAP_CARBINE)
+    @test st.map_id == MAP_BONEYARD
+    @test st.brush_count == Int32(77) && st.brush_count <= SNAP_MAX_BRUSHES
+    @test !_collides_world(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
+    # Initial spawn sightline unobstructed >= 18m across desert scrapyard
+    @test world_raycast(st, st.px, st.py + PLR_STAND_EYE, st.pz, sin(st.yaw), 0.0, -cos(st.yaw), 30.0) >= 18.0
+    # West Hangar, East Hangar, Catwalks (y=3.2), Central Hollow Walk-Through Fuselage
+    @test !_collides_world(st, -14.8, 0.0, 0.0, PLR_RADIUS, PLR_STAND_H)
+    @test !_collides_world(st,  14.8, 0.0, 0.0, PLR_RADIUS, PLR_STAND_H)
+    @test !_collides_world(st,   0.0, 0.0, 0.0, PLR_RADIUS, PLR_STAND_H)
+    @test isapprox(_floor_height_under(st, -14.2, 3.3, -6.0, PLR_RADIUS, 0.2), 3.20; atol=0.05)
+    @test isapprox(_floor_height_under(st,  14.2, 3.3,  6.0, PLR_RADIUS, 0.2), 3.20; atol=0.05)
+    @test world_raycast(st, -14.8, 1.5, 0.0, 0.0, 1.0, 0.0, 26.0) < 6.0 # West Hangar roof shelter!
+    @test world_raycast(st,   0.0, 1.5, 0.0, 0.0, 1.0, 0.0, 26.0) < 3.0 # Central Fuselage roof shelter!
+    @test isapprox(st.flag_x[1], -14.8; atol=0.01) && isapprox(st.flag_x[2], 0.0; atol=0.01) && isapprox(st.flag_x[3], 14.8; atol=0.01)
+    # All 30 Boneyard waypoints collision-free, connected & Floyd-Warshall reachable
+    for w in 1:Int(SNAP_NUM_WPS)
+        @test !_collides_world(st, st.wp_x[w], st.wp_y[w], st.wp_z[w], PLR_RADIUS, PLR_STAND_H)
+        @test st.wp_deg[w] >= Int32(1)
+        @test st.nav_next[w] >= Int32(1)
+    end
+    # Verify multi-hop Floyd-Warshall path from West Catwalk (WP 5) to East Catwalk (WP 13)
+    cur = Int32(5); hops = 0
+    while cur != Int32(13) && hops < 20
+        cur = nav_next_hop(st, cur, Int32(13))
+        hops += 1
+    end
+    @test cur == Int32(13)
+    @test hops >= 5 && hops <= 12
+end
+
+@testset "9. Multi-Mode (FFA/TDM/Dom/1v1), Domination Flags & Remote Multiplayer Slots" begin
+    st = create_empty_snap_state()
+    # Score limits & bot counts per mode
+    snap_init_map!(st, MAP_OILYARD, MODE_FFA); snap_start_match!(st, WEAP_CARBINE)
+    @test st.score_limit == Int32(30) && st.active_bot_count == Int32(6)
+    snap_init_map!(st, MAP_OILYARD, MODE_TDM); snap_start_match!(st, WEAP_CARBINE)
+    @test st.score_limit == Int32(50) && st.active_bot_count == Int32(6)
+    @test st.bot_team[1] == Int32(1) && st.bot_team[3] == Int32(2)
+    snap_init_map!(st, MAP_OILYARD, MODE_1V1); snap_start_match!(st, WEAP_CARBINE)
+    @test st.score_limit == Int32(15) && st.active_bot_count == Int32(1)
+    @test st.bot_alive[1] == Int32(1) && st.bot_alive[2] == Int32(0)
+
+    # TDM Friendly-Fire Immunity: shooting Team A bot 1 deals 0 damage; shooting Team B bot 3 kills & increments team_score_a
+    snap_init_map!(st, MAP_OILYARD, MODE_TDM)
+    snap_set_loadout!(st, WEAP_SNIPER, Int32(0), Int32(0), Int32(0))
+    snap_start_match!(st, WEAP_SNIPER)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+    st.px = -9.5; st.py = 0.0; st.pz = 14.0; st.yaw = 0.0; st.pitch = 0.0; st.ads = 1.0
+    st.bot_alive[1] = Int32(1); st.bot_x[1] = -9.5; st.bot_y[1] = 0.0; st.bot_z[1] = 8.0; st.bot_hp[1] = 100.0
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(1), Int32(1), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.bot_hp[1] == 100.0 # Friendly fire blocked!
+    st.bot_alive[1] = Int32(0); st.fire_cd = 0.0; st.prev_fire = Int32(0); st.recoil_pitch = 0.0; st.recoil_yaw = 0.0
+    st.bot_alive[3] = Int32(1); st.bot_x[3] = -9.5; st.bot_y[3] = 0.0; st.bot_z[3] = 8.0; st.bot_hp[3] = 100.0
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(1), Int32(1), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.bot_alive[3] == Int32(0)
+    @test st.team_score_a == Int32(1)
+
+    # Domination flag capture & 2.5s periodic scoring tick
+    snap_init_map!(st, MAP_BONEYARD, MODE_DOM)
+    snap_start_match!(st, WEAP_CARBINE)
+    @test st.score_limit == Int32(100)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+    # Stand player on Flag B (0, 0, 0) for 4.2s -> captures for Team A (owner == 1, prog == 1.0f0)
+    st.px = 0.0; st.py = 0.0; st.pz = 0.0
+    _step!(st, 270; dt=0.016)
+    @test st.flag_owner[2] == Int32(1)
+    @test st.flag_prog[2] == 1.0f0
+    score_before = st.team_score_a
+    _step!(st, 170; dt=0.016) # > 2.5s -> team_score_a ticks up!
+    @test st.team_score_a > score_before
+
+    # Remote Multiplayer Slots (MAX_REMOTES = 7): bot scaling + direct raycast hit detection
+    snap_init_map!(st, MAP_OILYARD, MODE_FFA)
+    snap_start_match!(st, WEAP_DEAGLE)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+    snap_set_remote_player!(st, Int32(1), Int32(1), -9.5, 0.0, 8.0, 0.0, 0.0, 100.0, Int32(2), WEAP_CARBINE, Int32(1), Int32(2), Int32(1))
+    snap_set_remote_player!(st, Int32(2), Int32(1), 15.0, 0.0, 15.0, 0.0, 0.0, 100.0, Int32(2), WEAP_SMG, Int32(0), Int32(0), Int32(0))
+    @test st.active_bot_count == Int32(4) # 6 - 2 remotes = 4 bots!
+    @test st.rem_fire_t[1] > 0.1
+    st.px = -9.5; st.py = 0.0; st.pz = 14.0; st.yaw = 0.0; st.pitch = 0.0; st.ads = 1.0; st.prev_fire = Int32(0)
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(1), Int32(1), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.ev_hit_remote_idx == Int32(1)
+    @test st.ev_hit_remote_dmg > 65.0 # Deagle headshot (50 * 1.4 * 1.4 = 98 w/ SP) or chest (50 * 1.4 = 70)
+    @test st.ev_hit_remote_head == Int32(1)
+    @test st.rem_hit_t[1] > 0.1
+end
+
+@testset "10. Desert Eagle .50 AE, Class Swap Integrity, Sprint-Cancels-Reload & 4-Slot Killfeed" begin
+    st = create_empty_snap_state()
+    snap_set_loadout!(st, WEAP_SMG, Int32(1), Int32(1), Int32(0)) # No SP, Marathon, Steady Aim
+    snap_start_match!(st, WEAP_SMG)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+
+    # Exact Desert Eagle .50 AE stats
+    @test weap_mag_cap(WEAP_DEAGLE) == Int32(7)
+    @test weap_reserve_cap(WEAP_DEAGLE) == Int32(35)
+    @test isapprox(weap_damage_zone(WEAP_DEAGLE, 5.0, Int32(2), Int32(1)), 50.0; atol=1e-6)
+    @test isapprox(weap_damage_zone(WEAP_DEAGLE, 30.0, Int32(2), Int32(1)), 35.0; atol=1e-6)
+    @test isapprox(weap_fire_interval(WEAP_DEAGLE), 60.0 / 320.0; atol=1e-6)
+    @test isapprox(weap_ads_time(WEAP_DEAGLE, Int32(1)), 0.14; atol=1e-6)
+    @test isapprox(weap_reload_time(WEAP_DEAGLE, Int32(1)), 1.55; atol=1e-6)
+    @test isapprox(weap_mobility(WEAP_DEAGLE), 1.0; atol=1e-6)
+    @test !weap_is_auto(WEAP_DEAGLE)
+
+    # Class loadout integrity: primary=UMP45, secondary=Deagle, swap toggles primary <-> secondary with 0.22s timer
+    @test st.class_primary == WEAP_SMG
+    @test st.class_secondary == WEAP_DEAGLE
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), BTN_EXTRA_SWAP)
+    @test st.weapon == WEAP_DEAGLE
+    @test st.weap_swap_timer > 0.18f0
+    # Release swap button, then press again -> returns to class_primary (UMP-45)!
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), BTN_EXTRA_SWAP)
+    @test st.weapon == WEAP_SMG
+    # Direct slot selection & equip_weapon!
+    snap_swap_weapon!(st, Int32(2))
+    @test st.weapon == WEAP_DEAGLE
+    equip_weapon!(st, WEAP_CARBINE)
+    @test st.weapon == WEAP_CARBINE && st.class_primary == WEAP_CARBINE
+
+    # Sprint cancels reload immediately!
+    st.weap_swap_timer = 0.0f0; st.switch_timer = 0.0; st.ammo_mag[1] = Int32(10)
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(1), Int32(-1), Int32(0), Int32(0))
+    @test st.reload_timer > 1.0
+    # Press forward + sprint -> reload cancelled immediately!
+    snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.sprinting == Int32(1)
+    @test st.reload_timer == 0.0
+    @test st.ammo_mag[1] == Int32(10)
+
+    # 4-slot per-tick killfeed ring captures multiple simultaneous kills cleanly
+    st.ev_kf_count = Int32(0)
+    _push_killfeed!(st, Int32(0), Int32(1), WEAP_DEAGLE, Int32(1))
+    _push_killfeed!(st, Int32(2), Int32(3), WEAP_SNIPER, Int32(0))
+    _push_killfeed!(st, Int32(4), Int32(0), WEAP_SMG, Int32(0))
+    @test st.ev_kf_count == Int32(3)
+    @test st.ev_kf_killer[1] == Int32(0) && st.ev_kf_victim[1] == Int32(1) && st.ev_kf_weap[1] == WEAP_DEAGLE && st.ev_kf_head[1] == Int32(1)
+    @test st.ev_kf_killer[2] == Int32(2) && st.ev_kf_victim[2] == Int32(3) && st.ev_kf_weap[2] == WEAP_SNIPER
+    @test st.ev_kf_killer[3] == Int32(4) && st.ev_kf_victim[3] == Int32(0) && st.ev_kf_weap[3] == WEAP_SMG
+end
+
+@testset "11. Melee Tactical Knife Lunge, Frag Grenade Bounce/Blast & Stun Disorient" begin
+    st = create_empty_snap_state()
+    snap_start_match!(st, WEAP_CARBINE)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+
+    # 11A. Melee Knife Lunge: enemy within 2.3m & 45 deg cone -> 150 dmg instant kill + lunge velocity boost
+    st.px = -9.5; st.py = 0.0; st.pz = 14.0; st.yaw = 0.0; st.pitch = 0.0
+    st.bot_alive[1] = Int32(1); st.bot_x[1] = -9.5; st.bot_y[1] = 0.0; st.bot_z[1] = 12.1; st.bot_hp[1] = 100.0
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), BTN_EXTRA_MELEE)
+    @test st.ev_melee == Int32(1)
+    @test st.melee_timer > 0.35f0
+    @test st.melee_lunge_t > 0.14f0
+    @test st.bot_alive[1] == Int32(0)
+    @test st.kills == Int32(1)
+    @test st.ev_kf_count == Int32(1) && st.ev_kf_weap[1] == WEAP_MELEE
+
+    # 11B. Frag Grenade: bounce off wall + 2.6s fuse + wall-occluded blast (exposed bot dies, sheltered bot behind concrete lives!)
+    snap_start_match!(st, WEAP_CARBINE)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+    st.px = -17.0; st.py = 0.0; st.pz = 17.5; st.yaw = -pi / 2; st.pitch = 0.0 # Face West wall (-20m) to test bounce!
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), BTN_EXTRA_FRAG)
+    @test st.frag_active == Int32(1)
+    @test st.frag_ammo == Int32(0)
+    @test st.frag_vx < -10.0
+    bounced = false
+    for _ in 1:30
+        snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+        if st.frag_vx > 0.5; bounced = true; break; end
+    end
+    @test bounced # Rebounded off West concrete wall with 0.42 restitution!
+
+    # Position grenade near Control Room south wall: Bot 1 exposed at (0.2, 0, 14.5), Bot 2 behind solid S wall inside at (0.2, 0, 11.4)
+    st.frag_x = 0.2; st.frag_y = 0.2; st.frag_z = 14.2; st.frag_vx = 0.0; st.frag_vy = 0.0; st.frag_vz = 0.0; st.frag_fuse = 0.05
+    st.bot_alive[1] = Int32(1); st.bot_x[1] = 0.2; st.bot_y[1] = 0.0; st.bot_z[1] = 15.2; st.bot_hp[1] = 100.0; st.bot_fire_cd[1] = 99.0
+    st.bot_alive[2] = Int32(1); st.bot_x[2] = 0.2; st.bot_y[2] = 0.0; st.bot_z[2] = 11.4; st.bot_hp[2] = 100.0; st.bot_fire_cd[2] = 99.0
+    saw_boom = false
+    for _ in 1:10
+        snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+        if st.ev_frag_boom == Int32(1); saw_boom = true; end
+    end
+    @test saw_boom
+    @test st.frag_active == Int32(0)
+    @test st.bot_alive[1] == Int32(0) # Exposed bot killed!
+    @test st.bot_alive[2] == Int32(1) # Wall-occluded bot survived!
+
+    # 11C. Stun Grenade: 1.1s fuse -> stuns bot for 3.5s & slows player if caught close!
+    snap_start_match!(st, WEAP_CARBINE)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+    st.px = -9.0; st.py = 0.0; st.pz = 15.0; st.yaw = 0.0; st.pitch = -0.35
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), BTN_EXTRA_STUN)
+    @test st.stun_active == Int32(1) && st.stun_ammo == Int32(1)
+    st.stun_x = -9.0; st.stun_y = 0.2; st.stun_z = 12.0; st.stun_vx = 0.0; st.stun_vy = 0.0; st.stun_vz = 0.0; st.stun_fuse = 0.04
+    st.bot_alive[1] = Int32(1); st.bot_x[1] = -9.0; st.bot_y[1] = 0.0; st.bot_z[1] = 10.0; st.bot_hp[1] = 100.0; st.bot_fire_cd[1] = 99.0
+    saw_stun = false
+    for _ in 1:10
+        snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+        if st.ev_stun_boom == Int32(1); saw_stun = true; end
+    end
+    @test saw_stun
+    @test st.bot_stun_t[1] > 3.0
+    @test st.player_stun_t > 0.5f0
+end
+
+@testset "12. Material Wallbang Penetration (0.58x) & Incoming Hit Flinch" begin
+    st = create_empty_snap_state()
+    snap_set_loadout!(st, WEAP_SNIPER, Int32(0), Int32(1), Int32(0)) # No SP: chest = 105, wallbang = 105 * 0.58 = 60.9
+    snap_start_match!(st, WEAP_SNIPER)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+
+    # Shoot through South Hollow Blue Container East wall (x=-12.85, hx=0.16 -> 0.32m thick MAT_BLUE_CORR <= 0.45m)
+    # Player outside at (-11.0, 0.0, 4.4) looking West (-pi/2) at Bot 1 inside at (-14.2, 0.0, 4.4)
+    st.px = -11.0; st.py = 0.0; st.pz = 4.4; st.yaw = -pi / 2; st.pitch = -0.05; st.ads = 1.0
+    st.bot_alive[1] = Int32(1); st.bot_x[1] = -14.2; st.bot_y[1] = 0.0; st.bot_z[1] = 4.4; st.bot_hp[1] = 100.0; st.bot_fire_cd[1] = 99.0
+    t1, t2, pen = world_raycast_pen(st, st.px, st.py + st.eye_h, st.pz, -1.0, 0.0, 0.0, 20.0)
+    @test pen == Int32(1)
+    @test t1 < 2.0 && t2 > 4.0
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(1), Int32(1), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.ev_wallbang == Int32(1)
+    @test st.bot_alive[1] == Int32(1) # 60.9 dmg -> survives 1 wallbang shot!
+    @test isapprox(st.bot_hp[1], 100.0 - 105.0 * 0.58; atol=1.5)
+
+    # Thick concrete (Control Room South wall MAT_CONC) must NOT penetrate
+    tc1, tc2, cpen = world_raycast_pen(st, 0.2, 1.2, 15.0, 0.0, 0.0, -1.0, 20.0)
+    @test cpen == Int32(0) && tc1 == tc2
+
+    # Incoming Hit Flinch: hip = 0.032 rad, Sniper ADS = 0.052 rad, decays rapidly
+    st.weapon = WEAP_CARBINE; st.ads = 0.0; st.flinch_pitch = 0.0; st.flinch_yaw = 0.0; st.hp = 100.0
+    _damage_player!(st, 15.0, 0.0, 0.0, Int32(1), WEAP_CARBINE, true)
+    @test isapprox(st.flinch_pitch, 0.032; atol=1e-6)
+    st.weapon = WEAP_SNIPER; st.ads = 1.0; st.flinch_pitch = 0.0
+    _damage_player!(st, 15.0, 0.0, 0.0, Int32(1), WEAP_CARBINE, true)
+    @test isapprox(st.flinch_pitch, 0.052; atol=1e-6)
+    _step!(st, 20)
+    @test st.flinch_pitch < 0.005
+end
+
+@testset "13. 7-Kill Harrier Streak, Rotation-Invariant Sonar UAV & Final Killcam Buffer" begin
+    st = create_empty_snap_state()
+    snap_start_match!(st, WEAP_CARBINE)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+
+    # 13A. 7-Kill Harrier Unlock & Sky-LOS Kills
+    st.streak = Int32(6); st.kills = Int32(6)
+    st.bot_alive[1] = Int32(1); st.bot_hp[1] = 10.0
+    _award_player_kill!(st, Int32(1), false, WEAP_CARBINE)
+    @test st.streak == Int32(7)
+    @test st.streak_harrier_ready == Int32(1)
+    @test st.ev_streak == Int32(5)
+    # Call Harrier via BTN_EXTRA_HARRIER; place exposed Bot 2 outside in open yard
+    st.bot_alive[2] = Int32(1); st.bot_x[2] = 6.5; st.bot_y[2] = 0.0; st.bot_z[2] = -16.8; st.bot_hp[2] = 100.0; st.bot_fire_cd[2] = 99.0
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), BTN_EXTRA_HARRIER)
+    @test st.harrier_timer > 21.0f0
+    @test isapprox(st.harrier_y, 16.5; atol=0.1)
+    kills_before = st.kills
+    saw_hshot = false
+    for _ in 1:90
+        if st.bot_alive[2] == Int32(1); st.bot_x[2] = 6.5; st.bot_y[2] = 0.0; st.bot_z[2] = -16.8; end
+        snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+        if st.ev_harrier_shot == Int32(1); saw_hshot = true; end
+    end
+    @test saw_hshot
+    @test st.kills == kills_before + Int32(1)
+    @test st.bot_alive[2] == Int32(0)
+
+    # 13B. Rotation-Invariant Radial Sonar UAV: identical sweep timing at yaw = 0 and yaw = 2.1 rad!
+    sweep_times = Float64[]
+    for test_yaw in (0.0, 2.1)
+        snap_start_match!(st, WEAP_CARBINE)
+        for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+        st.px = 0.0; st.py = 0.0; st.pz = 15.0; st.yaw = test_yaw
+        st.bot_alive[1] = Int32(1); st.bot_x[1] = 14.0; st.bot_y[1] = 0.0; st.bot_z[1] = 15.0 # exactly 14.0m away -> r_norm = 0.5
+        st.uav_ready = Int32(1)
+        snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(1), Int32(0))
+        t_el = 0.0
+        for _ in 1:150
+            st.bot_x[1] = 14.0; st.bot_z[1] = 15.0
+            snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+            t_el += 0.016
+            if st.bot_uav_age[1] < 0.05; break; end
+        end
+        push!(sweep_times, t_el)
+    end
+    @test isapprox(sweep_times[1], sweep_times[2]; atol=0.02)
+    @test isapprox(sweep_times[1], IW4_UAV_SWEEP_PERIOD * 0.5; atol=0.1)
+
+    # 13C. Final Killcam Circular Replay Buffer (KC_LEN = 240, 3.6s playback -> Victory mode == 2)
+    snap_init_map!(st, MAP_OILYARD, MODE_FFA)
+    snap_start_match!(st, WEAP_CARBINE)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+    _step!(st, 40) # Record 40 frames into killcam circular buffer
+    @test st.kc_count == Int32(40)
+    st.kills = st.score_limit - Int32(1)
+    st.bot_alive[1] = Int32(1); st.bot_hp[1] = 10.0
+    _award_player_kill!(st, Int32(1), true, WEAP_CARBINE)
+    @test st.kc_active == Int32(1)
+    @test st.mode == Int32(1) # Still in killcam before transitioning to Victory!
+    @test st.kc_killer == Int32(0) && st.kc_victim == Int32(1)
+    # Play 2.0s -> still in killcam
+    _step!(st, 125; dt=0.016)
+    @test st.kc_active == Int32(1)
+    # Finish remaining 1.8s -> transitions cleanly to Victory (mode == 2)
+    _step!(st, 120; dt=0.016)
+    @test st.kc_active == Int32(0)
+    @test st.mode == Int32(2)
+end
+
+@testset "14. Smart Bot AI (FOV, Ninja Stealth, Loadouts, Shelter) & Round 2 WasmTarget Audit" begin
+    st = create_empty_snap_state()
+    snap_init_map!(st, MAP_OILYARD, MODE_FFA)
+
+    # 14A. Distinct bot loadouts (M4, UMP-45, Intervention)
+    snap_start_match!(st, WEAP_CARBINE)
+    @test st.bot_weap[1] == WEAP_CARBINE
+    @test st.bot_weap[2] == WEAP_SMG
+    @test st.bot_weap[3] == WEAP_SNIPER
+    @test st.bot_ammo[3] == Int32(5)
+
+    # 14B. 125-deg Forward FOV Cone & Footstep Hearing vs Ninja Stealth (perk3 == 1)
+    # Place player BEHIND Bot 1 (at 6.5m distance) while Bot 1 faces North (yaw = 0)
+    # With Ninja (perk3 == 1): sprinting behind bot does NOT alert bot or let bot see player!
+    snap_set_loadout!(st, WEAP_CARBINE, Int32(1), Int32(0), Int32(1)) # Ninja!
+    snap_start_match!(st, WEAP_CARBINE)
+    for b in 2:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+    st.bot_alive[1] = Int32(1); st.bot_x[1] = -9.5; st.bot_y[1] = 0.0; st.bot_z[1] = 8.0; st.bot_yaw[1] = 0.0 # Facing North (-Z)
+    st.bot_wp[1] = Int32(12); st.bot_goal_wp[1] = Int32(12); st.bot_alert_t[1] = 0.0; st.bot_target[1] = Int32(-1)
+    st.px = -9.5; st.py = 0.0; st.pz = 14.5; st.yaw = 0.0 # Behind bot (+Z), 6.5m away
+    snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.bot_alert_t[1] == 0.0
+    @test st.bot_target[1] == Int32(-1) # Outside 125-deg FOV AND silent Ninja footsteps!
+
+    # Without Ninja (perk3 == 0): sprinting within 9.5m immediately alerts bot via footsteps!
+    st.perk3 = Int32(0)
+    st.vx = 0.0; st.vz = -6.0; st.sprinting = Int32(1)
+    snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.bot_alert_t[1] > 1.0
+
+    # 14C. Airstrike Shelter Seeking: exposed bot re-paths to nearest sheltered indoor waypoint via Floyd-Warshall!
+    snap_start_match!(st, WEAP_CARBINE)
+    for b in 2:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+    st.bot_alive[1] = Int32(1); st.bot_x[1] = 0.0; st.bot_y[1] = 0.0; st.bot_z[1] = 4.3; st.bot_wp[1] = Int32(17); st.bot_goal_wp[1] = Int32(17)
+    st.strike_timer = 2.5
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.wp_sheltered[st.bot_goal_wp[1]] == Int32(1) # Chose sheltered indoor waypoint (e.g. Control Room)!
+
+    # 14D. Round 2 Full WasmTarget Type Stability & Zero-Allocation Tick Check
+    function _check_wasm_typed2(f, sig, expect_ret)
+        ct = code_typed(f, sig)
+        @test length(ct) == 1
+        ir, ret_t = ct[1]
+        @test ret_t === expect_ret
+        bad = 0
+        for (stmt, t) in zip(ir.code, ir.ssavaluetypes)
+            stmt isa Core.GotoNode && continue
+            stmt isa Core.GotoIfNot && continue
+            stmt isa Core.ReturnNode && continue
+            if stmt isa Expr && stmt.head === :invoke
+                continue
+            end
+            if t === Any || (t isa Union)
+                bad += 1
+            end
+        end
+        @test bad == 0
+    end
+    _check_wasm_typed2(snap_tick!, (SnapSimState, Float64, Float64, Float64, Float64, Float64, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32, Int32), Nothing)
+    _check_wasm_typed2(world_raycast_pen, (SnapSimState, Float64, Float64, Float64, Float64, Float64, Float64, Float64), Tuple{Float64, Float64, Int32})
+    _check_wasm_typed2(_compute_nav_paths!, (SnapSimState,), Nothing)
+    _check_wasm_typed2(_do_player_melee!, (SnapSimState,), Nothing)
+    _check_wasm_typed2(_tick_grenades!, (SnapSimState, Float64), Nothing)
+    _check_wasm_typed2(_tick_harrier!, (SnapSimState, Float64), Nothing)
+    _check_wasm_typed2(_tick_domination!, (SnapSimState, Float64), Nothing)
+    _check_wasm_typed2(_tick_killcam!, (SnapSimState, Float64), Nothing)
+    _check_wasm_typed2(_record_killcam_frame!, (SnapSimState,), Nothing)
+    _check_wasm_typed2(_damage_player!, (SnapSimState, Float64, Float64, Float64, Int32, Int32, Bool), Nothing)
+    _check_wasm_typed2(snap_set_remote_player!, (SnapSimState, Int32, Int32, Float64, Float64, Float64, Float64, Float64, Float64, Int32, Int32, Int32, Int32, Int32), Nothing)
+    _check_wasm_typed2(snap_init_map!, (SnapSimState, Int32, Int32), Nothing)
+    _check_wasm_typed2(equip_weapon!, (SnapSimState, Int32), Nothing)
+    _check_wasm_typed2(snap_swap_weapon!, (SnapSimState, Int32), Nothing)
+
+    # Runtime zero-allocation verification inside hot tick function!
+    snap_init_map!(st, MAP_OILYARD, MODE_DOM)
+    snap_start_match!(st, WEAP_CARBINE)
+    snap_tick!(st, 0.016, 1.0, 0.0, 0.01, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    tick_allocs = @allocated snap_tick!(st, 0.016, 1.0, 0.0, 0.01, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test tick_allocs == 0
+end
+
+println("ALL Round 1 + Round 2 SnapSim Physics, 3 Maps, 4 Modes, Full MW2 Combat Sandbox, Smart Bots & WasmTarget tests PASSED!")

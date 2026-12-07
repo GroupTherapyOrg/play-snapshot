@@ -113,3 +113,476 @@ end
 end
 
 println("ALL Milestones 4 & 5 exact IW4 physics, combat & 12-zone Oil-Yard tests PASSED!")
+
+using Sockets
+using Therapy
+
+include(joinpath(@__DIR__, "..", "src", "Multiplayer.jl"))
+
+function _mp_make_mock_conn(id::String)
+    conn = Therapy.WSConnection(id, nothing, Set{String}(), Dict{String, Any}())
+    lock(Therapy._WS_LOCK) do
+        Therapy.WS_CONNECTIONS[id] = conn
+    end
+    return conn
+end
+
+function _mp_drop_mock_conn(conn::Therapy.WSConnection)
+    lock(Therapy._WS_LOCK) do
+        delete!(Therapy.WS_CONNECTIONS, conn.id)
+        for ch in collect(conn.subscriptions)
+            subs = get(Therapy.CHANNEL_SUBSCRIBERS, ch, nothing)
+            if subs !== nothing
+                delete!(subs, conn)
+                isempty(subs) && delete!(Therapy.CHANNEL_SUBSCRIBERS, ch)
+            end
+        end
+        empty!(conn.subscriptions)
+    end
+    return nothing
+end
+
+function _mp_find_free_port()
+    srv = Sockets.listen(Sockets.localhost, 0)
+    _, port = Sockets.getsockname(srv)
+    close(srv)
+    return Int(port)
+end
+
+function _mp_recv_until(ws, pred::Function; max_frames::Int = 16)
+    for _ in 1:max_frames
+        raw = Therapy.HTTP.WebSockets.receive(ws)
+        if pred(raw)
+            return raw
+        end
+    end
+    error("Did not receive expected WebSocket frame within $max_frames frames")
+end
+
+@testset "Multiplayer Binary Packet Codec (0x01, 0x10, 0x02, 0x11) Byte-Exact" begin
+    # 0x01 C->S Player Pose Update (32 bytes, little-endian)
+    pose_bytes = encode_pose_packet(
+        3, 2, MP_FLAG_FIRING | MP_FLAG_ADS | MP_FLAG_CROUCH,
+        -12.5f0, 4.25f0, 8.75f0, 1.5707964f0, -0.35f0, 82.5f0, 14, 3,
+    )
+    @test length(pose_bytes) == 32
+    @test pose_bytes[1] == PKT_C2S_POSE
+    @test pose_bytes[2] == UInt8(3)
+    @test pose_bytes[3] == UInt8(2)
+    @test pose_bytes[4] == (MP_FLAG_FIRING | MP_FLAG_ADS | MP_FLAG_CROUCH)
+    # Check raw little-endian Int16 bytes at offsets 28..29 and 30..31 (1-indexed 29..32)
+    @test pose_bytes[29] == UInt8(14) && pose_bytes[30] == UInt8(0)
+    @test pose_bytes[31] == UInt8(3)  && pose_bytes[32] == UInt8(0)
+
+    pose = decode_pose_packet(pose_bytes)
+    @test pose.slot == UInt8(3)
+    @test pose.weap == UInt8(2)
+    @test pose.flags == (MP_FLAG_FIRING | MP_FLAG_ADS | MP_FLAG_CROUCH)
+    @test pose.x == -12.5f0
+    @test pose.y == 4.25f0
+    @test pose.z == 8.75f0
+    @test isapprox(pose.yaw, 1.5707964f0; atol = 1f-6)
+    @test isapprox(pose.pitch, -0.35f0; atol = 1f-6)
+    @test pose.hp == 82.5f0
+    @test pose.kills == Int16(14)
+    @test pose.deaths == Int16(3)
+
+    # 0x10 S->C Room Snapshot (4 + 32*count bytes)
+    p1 = MPPlayer("c1", Int32(1), "ALPHA", Int32(1), Int32(5), Int32(2), true,
+        1.0f0, 2.0f0, 3.0f0, 0.5f0, -0.1f0, 100.0f0, UInt8(0), MP_FLAG_ADS, UInt64(0))
+    p2 = MPPlayer("c2", Int32(4), "BRAVO", Int32(2), Int32(9), Int32(4), false,
+        -4.5f0, 0.0f0, 11.25f0, -1.2f0, 0.25f0, 0.0f0, UInt8(1), MP_FLAG_DEAD, UInt64(0))
+    rm = MPRoom(
+        "TEST", true, "c1", Int32(2), Int32(1), Int32(50), :playing, 0.0, 0.0,
+        Set{String}(), Dict("c2" => p2, "c1" => p1), Dict(Int32(1) => "c1", Int32(4) => "c2"), UInt64(0),
+    )
+    snap_bytes = encode_snapshot_packet(rm)
+    @test length(snap_bytes) == 4 + 2 * 32
+    @test snap_bytes[1] == PKT_S2C_SNAPSHOT
+    @test snap_bytes[2] == UInt8(2)
+    @test snap_bytes[3] == UInt8(2)
+    @test snap_bytes[4] == UInt8(1)
+
+    snap = decode_snapshot_packet(snap_bytes)
+    @test snap.count == UInt8(2)
+    @test snap.map_id == UInt8(2)
+    @test snap.mode_id == UInt8(1)
+    @test length(snap.players) == 2
+    @test snap.players[1].slot == UInt8(1)
+    @test snap.players[1].team == UInt8(1)
+    @test snap.players[1].x == 1.0f0 && snap.players[1].y == 2.0f0 && snap.players[1].z == 3.0f0
+    @test snap.players[1].kills == Int16(5) && snap.players[1].deaths == Int16(2)
+    @test snap.players[2].slot == UInt8(4)
+    @test snap.players[2].team == UInt8(2)
+    @test snap.players[2].weap == UInt8(1)
+    @test snap.players[2].flags == MP_FLAG_DEAD
+    @test snap.players[2].hp == 0.0f0
+    @test snap.players[2].kills == Int16(9) && snap.players[2].deaths == Int16(4)
+
+    # 0x02 C->S Hit Claim (12 bytes)
+    hit_bytes = encode_hit_claim_packet(1, 4, MP_HIT_HEADSHOT | MP_HIT_WALLBANG, 105.0f0, 1)
+    @test length(hit_bytes) == 12
+    @test hit_bytes[1] == PKT_C2S_HIT
+    @test hit_bytes[10] == 0x00 && hit_bytes[11] == 0x00 && hit_bytes[12] == 0x00
+    hit = decode_hit_claim_packet(hit_bytes)
+    @test hit.shooter_slot == UInt8(1)
+    @test hit.target_slot == UInt8(4)
+    @test hit.flags == (MP_HIT_HEADSHOT | MP_HIT_WALLBANG)
+    @test hit.dmg == 105.0f0
+    @test hit.weap == UInt8(1)
+
+    # 0x11 S->C Damage/Kill Event (12 bytes)
+    ev_bytes = encode_hit_event_packet(1, 4, MP_HIT_HEADSHOT | MP_HIT_KILLED, 105.0f0, 0, 1, 7, 3)
+    @test length(ev_bytes) == 12
+    @test ev_bytes[1] == PKT_S2C_HIT_EV
+    ev = decode_hit_event_packet(ev_bytes)
+    @test ev.shooter_slot == UInt8(1)
+    @test ev.target_slot == UInt8(4)
+    @test ev.flags == (MP_HIT_HEADSHOT | MP_HIT_KILLED)
+    @test ev.dmg == 105.0f0
+    @test ev.new_hp == UInt8(0)
+    @test ev.weap == UInt8(1)
+    @test ev.shooter_kills == UInt8(7)
+    @test ev.target_deaths == UInt8(3)
+end
+
+@testset "Multiplayer Room Logic: Join, Slots, Teams, Vote-Skip, Private Rules & Cleanup" begin
+    reset_multiplayer!()
+    c1 = _mp_make_mock_conn("u-1")
+    c2 = _mp_make_mock_conn("u-2")
+    c3 = _mp_make_mock_conn("u-3")
+    try
+        j1 = mp_handle_join!(c1, Dict("room" => "PUBLIC", "callsign" => "ghost", "isPrivate" => false))
+        j2 = mp_handle_join!(c2, Dict("room" => "PUBLIC", "callsign" => "soap", "isPrivate" => false))
+        j3 = mp_handle_join!(c3, Dict("room" => "PUBLIC", "callsign" => "price", "isPrivate" => false))
+
+        @test j1["room"] == "PUBLIC" && j1["slot"] == 1 && j1["team"] == 1 && j1["isHost"] == true
+        @test j2["room"] == "PUBLIC" && j2["slot"] == 2 && j2["team"] == 2 && j2["isHost"] == false
+        @test j3["room"] == "PUBLIC" && j3["slot"] == 3 && j3["team"] == 1 && j3["isHost"] == false
+        @test "room:PUBLIC" in Therapy.get_subscriptions(c1)
+
+        # Vote skip majority with 3 players: needs 2 votes (2*2 >= 3)
+        mp_tick_lobbies!(4.0) # countdown 10.0 -> 6.0
+        @test MP_ROOMS["PUBLIC"].countdown == 6.0
+
+        info1 = mp_handle_vote_skip!(c1)
+        @test info1["mapId"] == 0
+        @test info1["voteSkips"] == 1
+        @test info1["voteNeeded"] == 2
+
+        # Toggle off c1 vote, then back on
+        info_off = mp_handle_vote_skip!(c1)
+        @test info_off["voteSkips"] == 0
+        mp_handle_vote_skip!(c1)
+
+        # Second vote triggers map rotation 0 -> 1, clears votes, resets countdown to 10.0
+        info2 = mp_handle_vote_skip!(c2)
+        @test info2["mapId"] == 1
+        @test info2["voteSkips"] == 0
+        @test info2["countdown"] == 10.0
+
+        # Public lobby countdown auto-starts match at 0.0
+        mp_tick_lobbies!(10.0)
+        @test MP_ROOMS["PUBLIC"].state == :playing
+
+        # Host disconnect promotes lowest remaining slot (c2, slot 2)
+        mp_handle_disconnect!(c1)
+        @test MP_ROOMS["PUBLIC"].host_conn_id == "u-2"
+        @test !haskey(MP_ROOMS["PUBLIC"].slot_to_conn, Int32(1))
+
+        # Private match creation with auto-generated 4-char uppercase code
+        c4 = _mp_make_mock_conn("u-4")
+        c5 = _mp_make_mock_conn("u-5")
+        try
+            jp = mp_handle_join!(c4, Dict("room" => "", "callsign" => "HOST", "isPrivate" => true))
+            pcode = jp["room"]
+            @test length(pcode) == 4
+            @test pcode != "PUBLIC"
+            @test jp["isHost"] == true
+            @test jp["isPrivate"] == true
+
+            jp2 = mp_handle_join!(c5, Dict("room" => pcode, "callsign" => "GUEST", "isPrivate" => true))
+            @test jp2["room"] == pcode
+            @test jp2["slot"] == 2
+            @test jp2["isHost"] == false
+
+            # Non-host set_rules rejected
+            @test mp_handle_set_rules!(c5, Dict("mapId" => 2, "modeId" => 1)) === nothing
+            @test MP_ROOMS[pcode].map_id == Int32(0)
+
+            # Host set_rules updates map, mode, and default/explicit score limit
+            rinfo = mp_handle_set_rules!(c4, Dict("mapId" => 2, "modeId" => 1))
+            @test rinfo["mapId"] == 2
+            @test rinfo["modeId"] == 1
+            @test rinfo["scoreLimit"] == 50
+
+            rinfo2 = mp_handle_set_rules!(c4, Dict("scoreLimit" => 75))
+            @test rinfo2["scoreLimit"] == 75
+
+            # Private room does not auto-start on lobby tick
+            mp_tick_lobbies!(15.0)
+            @test MP_ROOMS[pcode].state == :lobby
+
+            # Host starts private match
+            ms = mp_handle_start_match!(c4)
+            @test ms["type"] == "match_start"
+            @test ms["mapId"] == 2 && ms["modeId"] == 1 && ms["scoreLimit"] == 75
+            @test MP_ROOMS[pcode].state == :playing
+
+            # Disconnect all private players -> room deleted
+            mp_handle_disconnect!(c4)
+            mp_handle_disconnect!(c5)
+            @test !haskey(MP_ROOMS, pcode)
+        finally
+            _mp_drop_mock_conn(c4)
+            _mp_drop_mock_conn(c5)
+        end
+
+        # Clean up PUBLIC room
+        mp_handle_disconnect!(c2)
+        mp_handle_disconnect!(c3)
+        @test isempty(MP_ROOMS)
+        @test isempty(MP_CONN_ROOM)
+    finally
+        _mp_drop_mock_conn(c1)
+        _mp_drop_mock_conn(c2)
+        _mp_drop_mock_conn(c3)
+        reset_multiplayer!()
+    end
+end
+
+@testset "Multiplayer Authoritative Combat (0x01 -> 0x10, 0x02 -> 0x11)" begin
+    reset_multiplayer!()
+    c1 = _mp_make_mock_conn("c-1")
+    c2 = _mp_make_mock_conn("c-2")
+    c3 = _mp_make_mock_conn("c-3")
+    try
+        mp_handle_join!(c1, Dict("room" => "ARENA", "callsign" => "P1", "isPrivate" => true))
+        mp_handle_join!(c2, Dict("room" => "ARENA", "callsign" => "P2", "isPrivate" => true))
+        mp_handle_join!(c3, Dict("room" => "ARENA", "callsign" => "P3", "isPrivate" => true))
+        # Slots: c1=1 (team 1), c2=2 (team 2), c3=3 (team 1)
+        mp_handle_start_match!(c1)
+
+        # Pose update 0x01 -> 0x10 snapshot
+        pose1 = encode_pose_packet(1, 1, MP_FLAG_ADS, 5.0f0, 1.5f0, -3.25f0, 0.75f0, -0.1f0, 100.0f0, 0, 0)
+        snap_bytes = mp_handle_binary!(c1, pose1)
+        @test snap_bytes !== nothing
+        snap = decode_snapshot_packet(snap_bytes)
+        @test snap.count == UInt8(3)
+        @test snap.players[1].slot == UInt8(1)
+        @test snap.players[1].x == 5.0f0 && snap.players[1].y == 1.5f0 && snap.players[1].z == -3.25f0
+
+        # FFA non-lethal hit: slot 1 hits slot 2 for 40 dmg
+        ev1_bytes = mp_handle_binary!(c1, encode_hit_claim_packet(1, 2, 0, 40.0f0, 0))
+        @test ev1_bytes !== nothing
+        ev1 = decode_hit_event_packet(ev1_bytes)
+        @test ev1.shooter_slot == UInt8(1)
+        @test ev1.target_slot == UInt8(2)
+        @test ev1.new_hp == UInt8(60)
+        @test (ev1.flags & MP_HIT_KILLED) == 0x00
+        @test ev1.shooter_kills == UInt8(0)
+
+        # Stale pose with hp=100 within 500ms damage window must not erase authoritative PvP damage
+        mp_handle_binary!(c2, encode_pose_packet(2, 0, 0, 0f0, 0f0, 0f0, 0f0, 0f0, 100.0f0, 0, 0))
+        @test MP_ROOMS["ARENA"].players["c-2"].hp == 60.0f0
+
+        # Lethal headshot hit: slot 1 hits slot 2 for 70 dmg -> kill!
+        ev2_bytes = mp_handle_binary!(c1, encode_hit_claim_packet(1, 2, MP_HIT_HEADSHOT, 70.0f0, 1))
+        @test ev2_bytes !== nothing
+        ev2 = decode_hit_event_packet(ev2_bytes)
+        @test ev2.new_hp == UInt8(0)
+        @test ev2.flags == (MP_HIT_HEADSHOT | MP_HIT_KILLED)
+        @test ev2.shooter_kills == UInt8(1)
+        @test ev2.target_deaths == UInt8(1)
+        @test MP_ROOMS["ARENA"].players["c-2"].alive == false
+        @test (MP_ROOMS["ARENA"].players["c-2"].flags & MP_FLAG_DEAD) != 0x00
+
+        # Hit against already-dead player is ignored
+        @test mp_handle_binary!(c1, encode_hit_claim_packet(1, 2, 0, 50.0f0, 0)) === nothing
+        @test MP_ROOMS["ARENA"].players["c-1"].kills == Int32(1)
+
+        # Respawn slot 2 via 0x01 pose with restored HP and no dead flag
+        mp_handle_binary!(c2, encode_pose_packet(2, 0, 0, 2f0, 0f0, 2f0, 0f0, 0f0, 100.0f0, 0, 1))
+        @test MP_ROOMS["ARENA"].players["c-2"].alive == true
+        @test MP_ROOMS["ARENA"].players["c-2"].hp == 100.0f0
+
+        # Switch to TDM (modeId=1): friendly fire between c1 (team 1) and c3 (team 1) blocked!
+        mp_handle_set_rules!(c1, Dict("modeId" => 1))
+        @test mp_handle_binary!(c1, encode_hit_claim_packet(1, 3, 0, 50.0f0, 0)) === nothing
+        @test MP_ROOMS["ARENA"].players["c-3"].hp == 100.0f0
+
+        # Enemy fire between c1 (team 1) and c2 (team 2) succeeds!
+        ev_tdm = mp_handle_binary!(c1, encode_hit_claim_packet(1, 2, 0, 35.0f0, 2))
+        @test ev_tdm !== nothing
+        @test decode_hit_event_packet(ev_tdm).new_hp == UInt8(65)
+    finally
+        _mp_drop_mock_conn(c1)
+        _mp_drop_mock_conn(c2)
+        _mp_drop_mock_conn(c3)
+        reset_multiplayer!()
+    end
+end
+
+@testset "Multiplayer Live RFC 6455 WebSocket + GET /api/rooms Integration" begin
+    shutdown_multiplayer!()
+    init_multiplayer!(; start_ticker = false)
+    port = _mp_find_free_port()
+
+    api_router = Therapy.create_api_router([
+        "/api/rooms" => Dict(
+            "GET" => (req, params) -> Therapy.json_response(
+                mp_rooms_summary();
+                headers = ["Cache-Control" => "no-store"],
+            ),
+        ),
+    ])
+
+    function _test_stream_handler(stream::Therapy.HTTP.Stream)
+        if Therapy.handle_ws_upgrade(stream)
+            return
+        end
+        req = stream.message
+        resp = api_router(req)
+        Therapy.write_response(stream, resp)
+    end
+
+    server = Therapy.HTTP.listen!(_test_stream_handler, "127.0.0.1", port)
+    try
+        c1_done = Base.Event()
+        c2_joined = Base.Event()
+        c2_ready_close = Base.Event()
+        c2_closed = Base.Event()
+        c1_results = Dict{String, Any}()
+        c2_results = Dict{String, Any}()
+
+        t1 = @async Therapy.HTTP.WebSockets.open("ws://127.0.0.1:$port/ws") do ws
+            ack = Therapy.JSON.parse(String(Therapy.HTTP.WebSockets.receive(ws)))
+            @test ack["type"] == "connected"
+
+            # Join private room LIVE over Therapy's managed /ws channel_message
+            Therapy.HTTP.WebSockets.send(ws, Therapy.JSON.json(Dict(
+                "type" => "channel_message",
+                "channel" => "mp",
+                "data" => Dict("type" => "join", "room" => "LIVE", "callsign" => "ALPHA", "isPrivate" => true),
+            )))
+            joined = Therapy.JSON.parse(String(_mp_recv_until(ws, f -> !(f isa AbstractVector{UInt8}) && Therapy.JSON.parse(String(f))["type"] == "joined")))
+            c1_results["joined"] = joined
+
+            # Wait for client 2 to join and verify room_info with 2 players
+            wait(c2_joined)
+            info2 = Therapy.JSON.parse(String(_mp_recv_until(ws, f -> begin
+                f isa AbstractVector{UInt8} && return false
+                d = Therapy.JSON.parse(String(f))
+                d["type"] == "room_info" && length(d["players"]) == 2
+            end)))
+            c1_results["room_info_2"] = info2
+
+            # Host sets rules & starts match
+            Therapy.HTTP.WebSockets.send(ws, Therapy.JSON.json(Dict(
+                "type" => "channel_message",
+                "channel" => "mp",
+                "data" => Dict("type" => "set_rules", "mapId" => 1, "modeId" => 0, "scoreLimit" => 30),
+            )))
+            Therapy.HTTP.WebSockets.send(ws, Therapy.JSON.json(Dict(
+                "type" => "channel_message",
+                "channel" => "mp",
+                "data" => Dict("type" => "start_match"),
+            )))
+            ms = Therapy.JSON.parse(String(_mp_recv_until(ws, f -> !(f isa AbstractVector{UInt8}) && Therapy.JSON.parse(String(f))["type"] == "match_start")))
+            c1_results["match_start"] = ms
+
+            # Send binary 0x01 pose -> receive binary 0x10 snapshot
+            Therapy.HTTP.WebSockets.send(ws, encode_pose_packet(1, 1, MP_FLAG_ADS, 3.5f0, 0.5f0, -7.0f0, 0.25f0, 0.1f0, 100.0f0, 0, 0))
+            snap_raw = _mp_recv_until(ws, f -> f isa AbstractVector{UInt8} && !isempty(f) && f[1] == PKT_S2C_SNAPSHOT)
+            c1_results["snap"] = decode_snapshot_packet(snap_raw)
+
+            # Send binary 0x02 lethal headshot against slot 2 -> receive 0x11 kill event
+            Therapy.HTTP.WebSockets.send(ws, encode_hit_claim_packet(1, 2, MP_HIT_HEADSHOT, 105.0f0, 1))
+            ev_raw = _mp_recv_until(ws, f -> f isa AbstractVector{UInt8} && !isempty(f) && f[1] == PKT_S2C_HIT_EV)
+            c1_results["hit_ev"] = decode_hit_event_packet(ev_raw)
+
+            notify(c2_ready_close)
+            wait(c2_closed)
+
+            # Receive updated room_info after client 2 disconnects
+            info_after = Therapy.JSON.parse(String(_mp_recv_until(ws, f -> begin
+                f isa AbstractVector{UInt8} && return false
+                d = Therapy.JSON.parse(String(f))
+                d["type"] == "room_info" && length(d["players"]) == 1
+            end)))
+            c1_results["room_info_after"] = info_after
+            notify(c1_done)
+        end
+
+        # Wait until room LIVE exists before opening client 2
+        for _ in 1:40
+            haskey(MP_ROOMS, "LIVE") && break
+            sleep(0.05)
+        end
+
+        t2 = @async Therapy.HTTP.WebSockets.open("ws://127.0.0.1:$port/ws") do ws
+            ack = Therapy.JSON.parse(String(Therapy.HTTP.WebSockets.receive(ws)))
+            @test ack["type"] == "connected"
+
+            Therapy.HTTP.WebSockets.send(ws, Therapy.JSON.json(Dict(
+                "type" => "channel_message",
+                "channel" => "mp",
+                "data" => Dict("type" => "join", "room" => "LIVE", "callsign" => "BRAVO", "isPrivate" => true),
+            )))
+            joined2 = Therapy.JSON.parse(String(_mp_recv_until(ws, f -> !(f isa AbstractVector{UInt8}) && Therapy.JSON.parse(String(f))["type"] == "joined")))
+            c2_results["joined"] = joined2
+            notify(c2_joined)
+
+            # Receive 0x10 snapshot and 0x11 kill event broadcast over binary frames
+            snap_raw = _mp_recv_until(ws, f -> f isa AbstractVector{UInt8} && !isempty(f) && f[1] == PKT_S2C_SNAPSHOT)
+            c2_results["snap"] = decode_snapshot_packet(snap_raw)
+
+            ev_raw = _mp_recv_until(ws, f -> f isa AbstractVector{UInt8} && !isempty(f) && f[1] == PKT_S2C_HIT_EV)
+            c2_results["hit_ev"] = decode_hit_event_packet(ev_raw)
+
+            wait(c2_ready_close)
+        end
+
+        # Check live GET /api/rooms while both clients are connected
+        wait(c2_joined)
+        api_resp = Therapy.HTTP.get("http://127.0.0.1:$port/api/rooms")
+        @test api_resp.status == 200
+        api_json = Therapy.JSON.parse(String(api_resp.body))
+        @test api_json["status"] == "ok"
+        @test api_json["wsEndpoint"] == "/ws"
+        @test api_json["activeRooms"] == 1
+        @test api_json["activePlayers"] == 2
+
+        wait(t2)
+        notify(c2_closed)
+        wait(c1_done)
+        wait(t1)
+
+        # Wait briefly for disconnect cleanup to finish
+        for _ in 1:40
+            isempty(MP_ROOMS) && break
+            sleep(0.05)
+        end
+
+        @test c1_results["joined"]["slot"] == 1
+        @test c2_results["joined"]["slot"] == 2
+        @test c1_results["match_start"]["mapId"] == 1
+        @test c1_results["snap"].count == UInt8(2)
+        @test c2_results["snap"].players[1].x == 3.5f0
+        @test c1_results["hit_ev"].flags == (MP_HIT_HEADSHOT | MP_HIT_KILLED)
+        @test c2_results["hit_ev"].new_hp == UInt8(0)
+        @test c2_results["hit_ev"].shooter_kills == UInt8(1)
+        @test c2_results["hit_ev"].target_deaths == UInt8(1)
+        @test length(c1_results["room_info_after"]["players"]) == 1
+
+        api_resp_end = Therapy.HTTP.get("http://127.0.0.1:$port/api/rooms")
+        api_end = Therapy.JSON.parse(String(api_resp_end.body))
+        @test api_end["activeRooms"] == 0
+        @test api_end["activePlayers"] == 0
+    finally
+        close(server)
+        shutdown_multiplayer!()
+    end
+end
+
+println("ALL Multiplayer binary WebSocket room server tests PASSED!")

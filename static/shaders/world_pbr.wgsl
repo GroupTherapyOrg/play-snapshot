@@ -1,21 +1,32 @@
-// world_pbr.wgsl - WebGPU Linear HDR 10-Layer Tri-Planar PBR, Shadow Map,
-// Golden-Ochre MW2 Desert Skybox, Indexed .snapmesh, and Soft Dust Wisps.
+// world_pbr.wgsl - WebGPU Linear HDR 11-Layer Tri-Planar PBR, 12-Tap Vogel Sun Shadows,
+// 3-Theme Atmospheric Skybox (Oil Yard / Concourse / Boneyard), Indexed .snapmesh,
+// Viewmodel Micro-Detail Shading, and Soft Dust Wisps.
 
+// Frame Uniform Buffer Layout (256 bytes = 64 x f32, 16-byte aligned):
+//   floats  0..15 (uni_buf[ 1..16]): viewProj      (mat4x4<f32>)
+//   floats 16..31 (uni_buf[17..32]): invViewProj   (mat4x4<f32>)
+//   floats 32..47 (uni_buf[33..48]): lightViewProj (mat4x4<f32>)
+//   floats 48..51 (uni_buf[49..52]): camPos        (xyz = eye world pos, w = timeSec)
+//   floats 52..55 (uni_buf[53..56]): sunDir        (xyz = normalized sun dir,
+//                                                   w   = mapTheme: 0=Oil Yard, 1=Concourse, 2=Boneyard)
+//   floats 56..59 (uni_buf[57..60]): fogColor      (rgb = sRGB fog/horizon tint,
+//                                                   w   = stunFlash 0.0..1.0 reserved slot)
+//   floats 60..63 (uni_buf[61..64]): muzzleLight   (xyz = muzzle world pos, w = intensity)
 struct Uniforms {
   viewProj      : mat4x4<f32>,
   invViewProj   : mat4x4<f32>,
   lightViewProj : mat4x4<f32>,
-  camPos        : vec4<f32>,  // xyz = eye, w = timeSec
-  sunDir        : vec4<f32>,  // xyz = normalized sun dir, w = shadowBias
-  fogColor      : vec4<f32>,  // rgb = fog/horizon color, w = 1.0
-  muzzleLight   : vec4<f32>,  // xyz = muzzle world pos, w = intensity
+  camPos        : vec4<f32>,
+  sunDir        : vec4<f32>,
+  fogColor      : vec4<f32>,
+  muzzleLight   : vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u : Uniforms;
 @group(0) @binding(1) var shadowMap : texture_depth_2d;
 @group(0) @binding(2) var shadowSamp : sampler_comparison;
-@group(0) @binding(3) var texAlb : texture_2d_array<f32>;
-@group(0) @binding(4) var texNrm : texture_2d_array<f32>;
+@group(0) @binding(3) var texAlb : texture_2d_array<f32>;   // 11 layers (0..10)
+@group(0) @binding(4) var texNrm : texture_2d_array<f32>;   // 11 layers (0..10)
 @group(0) @binding(5) var pbrSamp : sampler;
 
 struct VSIn {
@@ -28,11 +39,12 @@ struct VSIn {
 
 struct VSOut {
   @builtin(position) clipPos : vec4<f32>,
-  @location(0) worldPos : vec3<f32>,
-  @location(1) worldNorm: vec3<f32>,
-  @location(2) color    : vec3<f32>,
-  @location(3) matId    : f32,
-  @location(4) localPos : vec3<f32>,
+  @location(0) worldPos  : vec3<f32>,
+  @location(1) worldNorm : vec3<f32>,
+  @location(2) color     : vec3<f32>,
+  @location(3) matId     : f32,
+  @location(4) localPos  : vec3<f32>,
+  @location(5) hitFlash  : f32,
 };
 
 fn instTransform(
@@ -53,6 +65,10 @@ fn instTransform(
   return array<vec3<f32>, 2>(p2 + iPosYaw.xyz, normalize(n2));
 }
 
+fn getMapTheme() -> i32 {
+  return i32(floor(clamp(u.sunDir.w, 0.0, 2.0) + 0.5));
+}
+
 // ---- PASS 1: 2048x2048 DIRECTIONAL SUN SHADOW MAP ----
 @vertex
 fn vs_shadow(inp : VSIn) -> @builtin(position) vec4<f32> {
@@ -60,7 +76,7 @@ fn vs_shadow(inp : VSIn) -> @builtin(position) vec4<f32> {
   return u.lightViewProj * vec4<f32>(xf[0], 1.0);
 }
 
-// ---- NOISE HELPERS ----
+// ---- FAST 2-OCTAVE VALUE NOISE HELPERS (120 FPS ALU BUDGET) ----
 fn hash21(p : vec2<f32>) -> f32 {
   var q = fract(p * vec2<f32>(123.34, 456.21));
   q += dot(q, q + 45.32);
@@ -78,19 +94,13 @@ fn vnoise2(p : vec2<f32>) -> f32 {
   return mix(mix(a, b, u2.x), mix(c, d, u2.x), u2.y);
 }
 
-fn fbm2(p_in : vec2<f32>) -> f32 {
-  var p = p_in;
-  var v = 0.0;
-  var a = 0.5;
-  for (var i = 0; i < 4; i++) {
-    v += a * vnoise2(p);
-    p = p * 2.03 + vec2<f32>(17.3, 9.1);
-    a *= 0.5;
-  }
-  return v;
+fn fbm2_fast(p : vec2<f32>) -> f32 {
+  let n0 = vnoise2(p);
+  let n1 = vnoise2(p * 2.03 + vec2<f32>(17.3, 9.1));
+  return n0 * 0.6666667 + n1 * 0.3333333;
 }
 
-// ---- PASS 2A: GOLDEN-OCHRE DUSTY MW2 DESERT SKYBOX + SUN CORONA + HEAT HAZE ----
+// ---- PASS 2A: 3-THEME VIBRANT HDR SKYBOX + CIRRUS CLOUDS + MIE SUN HALO ----
 struct SkyOut {
   @builtin(position) pos : vec4<f32>,
   @location(0) ndc : vec2<f32>,
@@ -116,77 +126,125 @@ fn fs_sky(inp : SkyOut) -> @location(0) vec4<f32> {
   let dir = normalize(farP.xyz / farP.w - nearP.xyz / nearP.w);
   let L = normalize(u.sunDir.xyz);
   let up = clamp(dir.y, -0.35, 1.0);
-  let tSec = u.camPos.w;
-
-  // Golden-ochre dusty desert atmosphere: warm sand-gold horizon -> pale dusty desert sky-blue zenith
-  let zenith   = vec3<f32>(0.18, 0.34, 0.54);
-  let upperSky = vec3<f32>(0.42, 0.50, 0.54);
-  let midOchre = vec3<f32>(0.72, 0.60, 0.44);
-  let horizon  = vec3<f32>(0.94, 0.74, 0.48);
-  let ground   = vec3<f32>(0.46, 0.34, 0.21);
-
   let upPos = max(up, 0.0);
-  var col = mix(horizon, midOchre, smoothstep(0.0, 0.14, upPos));
-  col = mix(col, upperSky, smoothstep(0.11, 0.34, upPos));
-  col = mix(col, zenith, smoothstep(0.28, 0.86, upPos));
+  let tSec = u.camPos.w;
+  let theme = getMapTheme();
+
+  // Theme-specific HDR sky dome palettes
+  // Theme 0: Oil Yard / Rust (cerulean-slate zenith -> golden desert haze -> dusty ochre horizon)
+  var zenith    = vec3<f32>(0.13, 0.34, 0.64);
+  var upperSky  = vec3<f32>(0.38, 0.56, 0.72);
+  var midBand   = vec3<f32>(0.84, 0.67, 0.45);
+  var horizon   = vec3<f32>(1.06, 0.80, 0.49);
+  var ground    = vec3<f32>(0.48, 0.35, 0.21);
+  var cloudBase = vec3<f32>(0.86, 0.78, 0.66);
+  var cloudLit  = vec3<f32>(1.78, 1.46, 1.04);
+  var veilTint  = vec3<f32>(1.15, 0.82, 0.44);
+  var haloTint  = vec3<f32>(1.42, 1.08, 0.64);
+  var diskTint  = vec3<f32>(2.15, 1.82, 1.28);
+  var cloudOpac = 0.52;
+
+  if (theme == 1) {
+    // Theme 1: Concourse / Terminal (crisp sunlit blue airport daylight sky + bright high clouds)
+    zenith    = vec3<f32>(0.09, 0.32, 0.80);
+    upperSky  = vec3<f32>(0.28, 0.58, 0.92);
+    midBand   = vec3<f32>(0.68, 0.84, 0.98);
+    horizon   = vec3<f32>(0.96, 0.97, 1.02);
+    ground    = vec3<f32>(0.30, 0.34, 0.40);
+    cloudBase = vec3<f32>(0.94, 0.97, 1.02);
+    cloudLit  = vec3<f32>(1.72, 1.70, 1.64);
+    veilTint  = vec3<f32>(0.85, 0.92, 1.05);
+    haloTint  = vec3<f32>(1.38, 1.32, 1.18);
+    diskTint  = vec3<f32>(2.25, 2.15, 1.92);
+    cloudOpac = 0.58;
+  } else if (theme == 2) {
+    // Theme 2: Boneyard / Scrapyard (late-afternoon golden-hour amber sky + dramatic backlit clouds)
+    zenith    = vec3<f32>(0.14, 0.24, 0.54);
+    upperSky  = vec3<f32>(0.50, 0.41, 0.52);
+    midBand   = vec3<f32>(0.98, 0.60, 0.30);
+    horizon   = vec3<f32>(1.24, 0.74, 0.34);
+    ground    = vec3<f32>(0.44, 0.26, 0.14);
+    cloudBase = vec3<f32>(0.58, 0.42, 0.40);
+    cloudLit  = vec3<f32>(2.05, 1.24, 0.58);
+    veilTint  = vec3<f32>(1.32, 0.72, 0.30);
+    haloTint  = vec3<f32>(1.65, 1.02, 0.46);
+    diskTint  = vec3<f32>(2.35, 1.62, 0.92);
+    cloudOpac = 0.64;
+  }
+
+  var col = mix(horizon, midBand, smoothstep(0.0, 0.13, upPos));
+  col = mix(col, upperSky, smoothstep(0.10, 0.36, upPos));
+  col = mix(col, zenith, smoothstep(0.30, 0.88, upPos));
   if (up < 0.0) {
     col = mix(horizon, ground, smoothstep(0.0, -0.24, up));
   }
 
-  // Subtle shimmering desert heat-haze veil near the mesa horizon
-  let hazeBand = exp(-abs(dir.y - 0.015) * 14.0);
+  // Subtle horizon atmospheric haze shimmer
   let hdir = normalize(vec2<f32>(dir.x, dir.z) + vec2<f32>(0.0001));
-  let hazeNoise = fbm2(hdir * 5.0 + vec2<f32>(tSec * 0.04, -tSec * 0.015));
-  let hazeTint = vec3<f32>(0.92, 0.72, 0.46);
-  col = mix(col, hazeTint * (0.92 + 0.16 * hazeNoise), hazeBand * 0.32);
+  let hazeBand = exp(-abs(dir.y - 0.014) * 15.0);
+  let hazeNoise = fbm2_fast(hdir * 4.5 + vec2<f32>(tSec * 0.035, -tSec * 0.012));
+  col = mix(col, horizon * (0.94 + 0.14 * hazeNoise), hazeBand * select(0.30, 0.18, theme == 1));
 
-  // Soft wispy high-altitude desert cirrus streaks
-  if (dir.y > 0.04) {
-    let cuv = dir.xz / (dir.y + 0.18) * 1.05 + vec2<f32>(tSec * 0.0055, -tSec * 0.0018);
-    let streak = fbm2(vec2<f32>(cuv.x * 2.4, cuv.y * 0.95));
-    let detail = fbm2(cuv * 3.1 + vec2<f32>(4.2, 1.7));
-    let cl = smoothstep(0.46, 0.80, streak * 0.68 + detail * 0.32);
-    let cFade = smoothstep(0.04, 0.22, dir.y) * (1.0 - smoothstep(0.54, 0.94, dir.y));
-    let sunBack = pow(max(dot(dir, L), 0.0), 3.0);
-    let cloudCol = mix(vec3<f32>(0.78, 0.69, 0.56), vec3<f32>(1.55, 1.28, 0.92), sunBack);
-    col = mix(col, cloudCol, cl * cFade * 0.42);
+  // Layered wispy high-altitude cirrus clouds with Mie backlit edge glow
+  let sunCos = max(dot(dir, L), 0.0);
+  if (dir.y > 0.035) {
+    let cuv1 = dir.xz / (dir.y + 0.17) * 0.95 + vec2<f32>(tSec * 0.0052, -tSec * 0.0016);
+    let cuv2 = dir.xz / (dir.y + 0.24) * 1.65 + vec2<f32>(-tSec * 0.0031, tSec * 0.0024);
+    let streak1 = fbm2_fast(vec2<f32>(cuv1.x * 2.5, cuv1.y * 0.85));
+    let streak2 = fbm2_fast(vec2<f32>(cuv2.x * 1.6, cuv2.y * 2.1) + vec2<f32>(4.2, 1.7));
+    let clMain  = smoothstep(0.42, 0.78, streak1 * 0.66 + streak2 * 0.34);
+    let clWisp  = smoothstep(0.50, 0.84, streak2) * 0.45;
+    let cl = clamp(clMain + clWisp * (1.0 - clMain), 0.0, 1.0);
+    let cFade = smoothstep(0.035, 0.20, dir.y) * (1.0 - smoothstep(0.60, 0.96, dir.y));
+    let sunBack = pow(sunCos, 3.0) * 0.75 + pow(sunCos, 16.0) * 0.65;
+    let cloudCol = mix(cloudBase, cloudLit, clamp(sunBack, 0.0, 1.0));
+    col = mix(col, cloudCol, cl * cFade * cloudOpac);
   }
 
-  // Golden sun disk + wide warm dusty Mie scattering corona
-  let sunCos = max(dot(dir, L), 0.0);
-  let wideVeil = pow(sunCos, 3.0) * 0.24;
-  let corona   = pow(sunCos, 24.0) * 0.72 + pow(sunCos, 96.0) * 0.85;
-  let disk     = smoothstep(0.9986, 0.99955, sunCos) * 4.4;
-  col += vec3<f32>(1.05, 0.76, 0.42) * wideVeil
-       + vec3<f32>(1.28, 0.96, 0.58) * corona
-       + vec3<f32>(1.90, 1.58, 1.12) * disk;
+  // Crisp backlit sun disc + soft Mie forward-scattering halo
+  let wideVeil = pow(sunCos, 3.0) * 0.26;
+  let mieHalo  = pow(sunCos, 22.0) * 0.68 + pow(sunCos, 96.0) * 0.92;
+  let sunDisk  = smoothstep(0.9986, 0.99955, sunCos) * 4.6;
+  col += veilTint * wideVeil
+       + haloTint * mieHalo
+       + diskTint * sunDisk;
 
-  // Far hazy desert mesas blending into the 230m sculpted exterior dunes
-  let m1 = fbm2(hdir * 2.8 + vec2<f32>(4.0, 1.2));
-  let m2 = fbm2(hdir * 6.2 + vec2<f32>(9.1, 2.6));
-  let mesaH = 0.018 + clamp(m1 - 0.35, 0.0, 0.44) * 0.16 + clamp(m2 - 0.48, 0.0, 0.25) * 0.05;
-  if (dir.y < mesaH && dir.y > -0.15) {
-    let ridge = smoothstep(mesaH, mesaH - 0.007, dir.y);
-    let mesaTop = vec3<f32>(0.76, 0.60, 0.42);
-    let mesaBase = vec3<f32>(0.54, 0.42, 0.29);
-    let mesaCol = mix(mesaTop, mesaBase, smoothstep(mesaH, -0.02, dir.y));
-    col = mix(col, mesaCol, ridge * 0.74);
+  // Distant horizon silhouette: hazy desert mesas for Oil Yard & Boneyard, clean low ridge for Concourse
+  let m1 = fbm2_fast(hdir * 2.8 + vec2<f32>(4.0, 1.2));
+  let m2 = fbm2_fast(hdir * 6.0 + vec2<f32>(9.1, 2.6));
+  if (theme != 1) {
+    let mesaH = 0.018 + clamp(m1 - 0.36, 0.0, 0.44) * 0.15 + clamp(m2 - 0.50, 0.0, 0.25) * 0.045;
+    if (dir.y < mesaH && dir.y > -0.15) {
+      let ridge = smoothstep(mesaH, mesaH - 0.007, dir.y);
+      let mesaTop  = select(vec3<f32>(0.78, 0.61, 0.42), vec3<f32>(0.68, 0.44, 0.28), theme == 2);
+      let mesaBase = select(vec3<f32>(0.54, 0.41, 0.28), vec3<f32>(0.42, 0.26, 0.17), theme == 2);
+      let mesaCol  = mix(mesaTop, mesaBase, smoothstep(mesaH, -0.02, dir.y));
+      col = mix(col, mesaCol, ridge * 0.72);
+    }
+  } else {
+    let ridgeH = 0.008 + clamp(m1 - 0.48, 0.0, 0.30) * 0.04;
+    if (dir.y < ridgeH && dir.y > -0.10) {
+      let ridge = smoothstep(ridgeH, ridgeH - 0.005, dir.y);
+      let cityCol = mix(vec3<f32>(0.62, 0.70, 0.80), vec3<f32>(0.42, 0.48, 0.56), smoothstep(ridgeH, -0.02, dir.y));
+      col = mix(col, cityCol, ridge * 0.52);
+    }
   }
 
   return vec4<f32>(col, 1.0);
 }
 
-// ---- PASS 2B / 2C: 10-LAYER TRI-PLANAR PBR + 16-TAP VOGEL SHADOWS ----
+// ---- PASS 2B / 2C: 11-LAYER TRI-PLANAR PBR + 12-TAP VOGEL SHADOWS ----
 @vertex
 fn vs_main(inp : VSIn) -> VSOut {
   var out : VSOut;
   let xf = instTransform(inp.pos, inp.norm, inp.iPosYaw, inp.iSclPit);
-  out.clipPos = u.viewProj * vec4<f32>(xf[0], 1.0);
-  out.worldPos = xf[0];
+  out.clipPos   = u.viewProj * vec4<f32>(xf[0], 1.0);
+  out.worldPos  = xf[0];
   out.worldNorm = xf[1];
-  out.color = inp.iColMat.rgb;
-  out.matId = inp.iColMat.w;
-  out.localPos = inp.pos;
+  out.color     = inp.iColMat.rgb;
+  out.matId     = inp.iColMat.w;
+  out.localPos  = inp.pos;
+  out.hitFlash  = 0.0;
   return out;
 }
 
@@ -195,7 +253,9 @@ fn ign(p : vec2<f32>) -> f32 {
 }
 
 fn sampleShadowVogel(wp : vec3<f32>, N : vec3<f32>, ndl : f32, fragXY : vec2<f32>) -> f32 {
-  let normalOff = N * (0.010 + (1.0 - ndl) * 0.016);
+  // Calibrated for 48m / 2048px shadow frustum (0.02344m/texel):
+  // Zero inner-arena self-shadowing gloom + crisp sunlit cast shadow edges.
+  let normalOff = N * (0.045 + 0.055 * (1.0 - ndl));
   let lp = u.lightViewProj * vec4<f32>(wp + normalOff, 1.0);
   let ndc = lp.xyz / lp.w;
   let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
@@ -209,12 +269,12 @@ fn sampleShadowVogel(wp : vec3<f32>, N : vec3<f32>, ndl : f32, fragXY : vec2<f32
 
   let texel = 1.0 / 2048.0;
   let rotAng = ign(fragXY) * 6.2831853;
-  let radius = 1.85 * texel;
-  let bias = max(0.00020, u.sunDir.w * 0.45);
+  let radius = 1.65 * texel;
+  let bias = 0.00085 + 0.0012 * (1.0 - ndl);
   var vis = 0.0;
-  for (var i = 0; i < 16; i++) {
+  for (var i = 0; i < 12; i++) {
     let fi = f32(i);
-    let r = sqrt((fi + 0.5) / 16.0) * radius;
+    let r = sqrt((fi + 0.5) / 12.0) * radius;
     let th = fi * 2.3999632 + rotAng;
     let off = vec2<f32>(cos(th), sin(th)) * r;
     vis += textureSampleCompareLevel(
@@ -224,7 +284,7 @@ fn sampleShadowVogel(wp : vec3<f32>, N : vec3<f32>, ndl : f32, fragXY : vec2<f32
       z - bias
     );
   }
-  return mix(1.0, vis * 0.0625, fade);
+  return mix(1.0, vis * (1.0 / 12.0), fade);
 }
 
 struct PBRSample {
@@ -297,11 +357,12 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   let L = normalize(u.sunDir.xyz);
   let V = normalize(u.camPos.xyz - wp);
   let m = i32(inp.matId + 0.5);
+  let theme = getMapTheme();
 
   // Convert vertex sRGB color (includes Blender BVH baked contact AO) to linear space
   let vLin = pow(max(inp.color, vec3<f32>(0.001)), vec3<f32>(2.2));
 
-  // Map SnapSim/Blender material ID -> 10-layer 512x512 PBR texture array (layers 0..9)
+  // Map SnapSim/Blender material ID -> 11-layer 512x512 PBR texture array (layers 0..10)
   var layer = 1;
   var uvScale = 0.45;
   var normStr = 0.72;
@@ -316,6 +377,13 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   else if (m == 12 || m == 13) { layer = 7; uvScale = 2.20; normStr = 0.30; useLocal = true; }
   else if (m == 14) { layer = 8; uvScale = 0.68; normStr = 0.72; }
   else if (m == 15) { layer = 9; uvScale = 0.55; normStr = 0.65; }
+  else if (m == 16) { layer = 10; uvScale = 14.0; normStr = 0.62; useLocal = true; }
+
+  // Tighten viewmodel micro-detail scale (2.8x finer for metal/fabric/brass; polymer stays 14.0)
+  if (!useShadow && m != 16) {
+    uvScale *= 2.8;
+    normStr *= 0.88;
+  }
 
   let sampleP  = select(wp, lp, useLocal);
   let sampleDx = select(dwp_dx, dlp_dx, useLocal);
@@ -333,30 +401,30 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   if (m == 4) {
     base = texLin * (0.45 + 0.65 * vLin);
   } else if (m == 1) {
-    let macroSand = fbm2(wp.xz * 0.085 + vec2<f32>(1.3, 4.7));
-    base *= (0.85 + 0.30 * macroSand);
+    let macroSand = fbm2_fast(wp.xz * 0.085 + vec2<f32>(1.3, 4.7));
+    base *= (0.86 + 0.28 * macroSand);
     roughness = clamp(roughness * 0.96, 0.68, 0.96);
     metallic = 0.0;
   } else if (m == 2) {
-    let dustTop = smoothstep(0.68, 0.96, Ngeom.y) * 0.22;
+    let dustTop = smoothstep(0.68, 0.96, Ngeom.y) * select(0.22, 0.06, theme == 1);
     base = mix(base, vec3<f32>(0.44, 0.34, 0.22), dustTop);
     metallic = 0.0;
   } else if (m == 3 || m == 6 || m == 8) {
-    let rustPatch = smoothstep(0.50, 0.76, fbm2(wp.xz * 0.45 + vec2<f32>(wp.y * 0.7, 2.1)));
+    let rustPatch = smoothstep(0.50, 0.76, fbm2_fast(wp.xz * 0.45 + vec2<f32>(wp.y * 0.7, 2.1)));
     base = mix(base, vec3<f32>(0.24, 0.085, 0.035), rustPatch * 0.45);
     roughness = mix(0.46, 0.86, rustPatch);
     metallic = mix(0.48, 0.14, rustPatch);
   } else if (m == 10) {
     base = vLin * (0.68 + 0.75 * texLin);
-    metallic = 0.82;
-    roughness = clamp(roughness * 0.72, 0.18, 0.42);
+    metallic = 0.84;
+    roughness = clamp(roughness * 0.70, 0.17, 0.40);
   } else if (m == 11) {
     base = vLin * (0.72 + 0.68 * texLin);
     metallic = 0.02;
     roughness = clamp(0.76 + (roughness - 0.5) * 0.3, 0.65, 0.94);
   } else if (m == 12) {
     metallic = 0.94;
-    roughness = 0.20;
+    roughness = 0.19;
   } else if (m == 13) {
     base = vec3<f32>(0.015, 0.024, 0.032);
     metallic = 0.12;
@@ -370,10 +438,20 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     roughness = clamp(0.74 + (roughness - 0.5) * 0.28, 0.62, 0.92);
   } else if (m == 15) {
     // MAT_DRUM: smooth painted/rusted industrial oil drums & storage tanks
-    let rustDrum = smoothstep(0.48, 0.78, fbm2(wp.xz * 0.62 + vec2<f32>(wp.y * 1.1, 3.7)));
+    let rustDrum = smoothstep(0.48, 0.78, fbm2_fast(wp.xz * 0.62 + vec2<f32>(wp.y * 1.1, 3.7)));
     base = mix(base, vec3<f32>(0.22, 0.08, 0.03), rustDrum * 0.38);
     roughness = mix(0.36, 0.78, rustDrum);
     metallic = mix(0.52, 0.22, rustDrum);
+  } else if (m == 16) {
+    // MAT_POLYMER (layer_10): matte micro-stippled tactical polymer & anodized weapon receiver
+    base = vLin * (0.74 + 0.60 * texLin);
+    roughness = clamp(0.42 + (roughness - 0.5) * 0.32, 0.42, 0.58);
+    metallic = 0.0;
+  }
+
+  // Grounded non-emissive hit feedback on shot operators (eliminates HDR white-ghost bloom)
+  if (inp.hitFlash > 0.001) {
+    base = mix(base, vec3<f32>(0.45, 0.08, 0.06), inp.hitFlash * 0.28);
   }
 
   let H = normalize(L + V);
@@ -382,7 +460,7 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   let ndh = max(dot(N, H), 0.0);
   let hdv = max(dot(H, V), 0.0);
 
-  // Cook-Torrance GGX PBR BRDF
+  // Cook-Torrance GGX PBR BRDF (dielectric F0 = 0.04 for polymer/non-metals)
   let F0 = mix(vec3<f32>(0.04), base, metallic);
   let F  = F0 + (1.0 - F0) * pow(1.0 - hdv, 5.0);
   let a  = max(roughness * roughness, 0.025);
@@ -399,25 +477,50 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     shadow = sampleShadowVogel(wp, Ngeom, max(dot(Ngeom, L), 0.0), inp.clipPos.xy);
   }
 
-  // Warm sunlit desert direct radiance in linear HDR
-  let sunCol = vec3<f32>(3.85, 3.25, 2.48);
+  // Bold sunlit directional radiance vs cool-ochre shadow fill (authentic MW2 daylight contrast)
+  var sunCol  = vec3<f32>(1.0, 0.91, 0.74) * 3.15;
+  var skyCol  = vec3<f32>(0.34, 0.48, 0.68);
+  var sandCol = vec3<f32>(0.48, 0.34, 0.20);
+  if (theme == 1) {
+    sunCol  = vec3<f32>(1.0, 0.96, 0.89) * 3.10;
+    skyCol  = vec3<f32>(0.38, 0.56, 0.82);
+    sandCol = vec3<f32>(0.36, 0.37, 0.40);
+  } else if (theme == 2) {
+    sunCol  = vec3<f32>(1.0, 0.80, 0.52) * 3.35;
+    skyCol  = vec3<f32>(0.32, 0.42, 0.64);
+    sandCol = vec3<f32>(0.54, 0.33, 0.17);
+  }
+
   let direct = (kD * base / 3.14159265 + spec) * sunCol * ndl * shadow;
 
-  // Multi-bounce Desert Hemisphere IBL (dusty sky dome + warm ochre sand bounce)
+  // Hemisphere IBL (cool sky fill + warm ground bounce) balanced for crisp cast shadows
   let hemi = N.y * 0.5 + 0.5;
-  let skyCol  = vec3<f32>(0.36, 0.48, 0.64);
-  let sandCol = vec3<f32>(0.52, 0.36, 0.21);
-  let envDiff = mix(sandCol, skyCol, hemi) * 0.58 * (1.0 - metallic * 0.72);
+  let envScale = select(0.52, 0.44, useShadow);
+  let envDiff = mix(sandCol, skyCol, hemi) * envScale * (1.0 - metallic * 0.72);
   let R = reflect(-V, N);
   let rHemi = smoothstep(-0.25, 0.55, R.y);
-  let rSun = pow(max(dot(R, L), 0.0), mix(42.0, 4.0, roughness)) * (1.0 - roughness) * 1.4;
-  let envSpecCol = mix(sandCol * 0.85, skyCol * 1.42, rHemi) + vec3<f32>(1.25, 0.98, 0.68) * rSun * shadow;
-  let envSpec = envSpecCol * F * (1.0 - roughness * 0.75) * 0.72;
+  let rSun = pow(max(dot(R, L), 0.0), mix(44.0, 4.0, roughness)) * (1.0 - roughness) * 1.45;
+  let envSpecCol = mix(sandCol * 0.85, skyCol * 1.48, rHemi) + (sunCol * 0.38) * rSun * shadow;
+  let envSpec = envSpecCol * F * (1.0 - roughness * 0.72) * select(0.88, 0.72, useShadow);
 
-  // Subtle texture micro-AO only (true BVH contact AO is baked directly in Blender vertex colors)
-  let microAO = mix(0.74, 1.04, pbr.microAO);
-  let rim = pow(1.0 - ndv, 3.2) * (0.28 + 0.72 * max(dot(Ngeom, L), 0.0)) * select(0.14, 0.06, useShadow && m < 10);
-  var col = (base * envDiff + envSpec) * microAO + direct + vec3<f32>(0.98, 0.82, 0.58) * rim * (0.35 + 0.65 * shadow);
+  // Subtle texture micro-AO (world BVH contact AO is baked in vertex colors)
+  let microAO = mix(0.76, 1.04, pbr.microAO);
+  let rimStr = select(0.16, 0.055, useShadow && m < 10);
+  let rim = pow(1.0 - ndv, 3.2) * (0.28 + 0.72 * max(dot(Ngeom, L), 0.0)) * rimStr;
+  var col = (base * envDiff + envSpec) * microAO + direct + (sunCol * 0.28) * rim * (0.30 + 0.70 * shadow);
+
+  // Subtle anodized metallic edge sheen on tactical polymer (MAT_POLYMER)
+  if (m == 16) {
+    let polyRim = pow(1.0 - ndv, 3.8) * (0.25 + 0.75 * max(dot(N, L), 0.0));
+    col += mix(skyCol, sunCol * 0.35, shadow) * polyRim * 0.14;
+  }
+
+  // First-person viewmodel polish: top-down directional AO + subtle warm ground bounce
+  if (!useShadow) {
+    let vmTopAO = mix(0.78, 1.06, Ngeom.y * 0.5 + 0.5);
+    let vmGroundBounce = sandCol * max(-N.y * 0.6 + 0.4, 0.0) * (0.14 + 0.14 * metallic);
+    col = col * vmTopAO + base * vmGroundBounce;
+  }
 
   // Dynamic Muzzle Flash Point Light
   if (u.muzzleLight.w > 0.01) {
@@ -428,13 +531,18 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     col += (kD * base + F * 0.55) * vec3<f32>(3.8, 2.0, 0.65) * mNdl * mAtten;
   }
 
-  // Height-aware golden-ochre desert atmospheric perspective matching 230m exterior mesas
+  // Height-aware atmospheric perspective matching exterior horizon
   if (useShadow) {
     let dist = length(u.camPos.xyz - wp);
     let heightAtten = exp(-max(wp.y, 0.0) * 0.042);
-    let fogT = clamp((dist - 20.0) / 108.0, 0.0, 0.68) * (0.48 + 0.52 * heightAtten);
-    let sunScatter = pow(max(dot(-V, L), 0.0), 3.5) * 0.34;
-    let fogLin = pow(u.fogColor.rgb, vec3<f32>(2.2)) + vec3<f32>(0.42, 0.28, 0.13) * sunScatter;
+    let fogT = clamp((dist - 22.0) / 112.0, 0.0, 0.64) * (0.48 + 0.52 * heightAtten);
+    let sunScatter = pow(max(dot(-V, L), 0.0), 3.5) * 0.32;
+    let scatterTint = select(
+      select(vec3<f32>(0.42, 0.28, 0.13), vec3<f32>(0.24, 0.28, 0.34), theme == 1),
+      vec3<f32>(0.52, 0.28, 0.11),
+      theme == 2
+    );
+    let fogLin = pow(u.fogColor.rgb, vec3<f32>(2.2)) + scatterTint * sunScatter;
     col = mix(col, fogLin, fogT);
   }
 
@@ -479,9 +587,10 @@ fn vs_mesh(inp : MeshVSIn) -> VSOut {
   out.clipPos   = u.viewProj * wp4;
   out.worldPos  = wp4.xyz;
   out.worldNorm = wn;
-  out.color     = mix(inp.colMat.rgb, vec3<f32>(1.0, 0.92, 0.82), fl);
-  out.matId     = select(inp.colMat.w, 20.0, fl > 0.5);
+  out.color     = inp.colMat.rgb;
+  out.matId     = inp.colMat.w;
   out.localPos  = inp.pos;
+  out.hitFlash  = fl;
   return out;
 }
 
@@ -543,7 +652,7 @@ fn fs_wisp(inp : WispOut) -> @location(0) vec4<f32> {
   }
   let radial = pow(1.0 - r2, 2.2);
   let tSec = u.camPos.w;
-  let wispNoise = 0.62 + 0.38 * fbm2(inp.uv * 1.85 + vec2<f32>(tSec * 0.16, inp.worldPos.x * 0.12));
+  let wispNoise = 0.62 + 0.38 * fbm2_fast(inp.uv * 1.85 + vec2<f32>(tSec * 0.16, inp.worldPos.x * 0.12));
 
   let dist = length(u.camPos.xyz - inp.worldPos);
   let nearFade = smoothstep(1.8, 5.8, dist);

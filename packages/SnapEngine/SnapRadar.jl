@@ -1,13 +1,68 @@
 # SnapRadar.jl (SnapEngine) - Pure-Julia Authentic MW2 Radar Projection & Hurt Arc
-# Zero wallhack: shows ONLY unsuppressed gunfire pings or periodic UAV sweep snapshots.
+# Zero wallhack: shows ONLY unsuppressed gunfire pings, periodic radial UAV sonar snapshots,
+# friendly teammates in team modes, active remote players, and Domination A/B/C flags.
 # Zero allocations, statically typed, WasmTarget-safe.
 
 const SNAP_RADAR_RANGE_M     = 18.0f0
 const SNAP_RADAR_CLAMP_R     = 0.88f0
 const SNAP_RADAR_ELEV_THRESH = 1.4f0
+const SNAP_RADAR_SCALE       = 1.0f0 / 36.0f0
+const SNAP_RADAR_ARENA_HALF  = 20.2f0
 
 const RADAR_KIND_FIRE_PING   = 1.0f0
 const RADAR_KIND_UAV_SWEEP   = 2.0f0
+const RADAR_KIND_ALLY        = 3.0f0
+const RADAR_KIND_REMOTE_EN   = 4.0f0
+const RADAR_KIND_FLAG_NEUT   = 5.0f0
+const RADAR_KIND_FLAG_ALLY   = 6.0f0
+const RADAR_KIND_FLAG_ENEMY  = 7.0f0
+
+@inline function _push_radar_blip!(
+    rs::SnapRenderState,
+    blip_cnt::Int32,
+    wx::Float64, wy::Float64, wz::Float64,
+    px::Float64, py::Float64, pz::Float64,
+    cy::Float32, sy::Float32,
+    alpha::Float32, kind::Float32, elev_override::Float32, use_override::Bool,
+)::Int32
+    if blip_cnt >= SNAP_MAX_RADAR_BLIPS
+        return blip_cnt
+    end
+    dx = Float32(wx - px)
+    dz = Float32(wz - pz)
+    # Rotate into player-centric frame (forward = -Y UP, right = +X RIGHT)
+    rel_right = dx * cy + dz * sy
+    rel_fwd   = dx * sy - dz * cy
+    nx = rel_right / SNAP_RADAR_RANGE_M
+    ny = -rel_fwd / SNAP_RADAR_RANGE_M
+
+    rad = sqrt(nx * nx + ny * ny)
+    clamped = 0.0f0
+    if rad > SNAP_RADAR_CLAMP_R
+        sc = SNAP_RADAR_CLAMP_R / rad
+        nx *= sc
+        ny *= sc
+        clamped = 1.0f0
+    end
+
+    elev_sign = if use_override
+        elev_override
+    else
+        dy = Float32(wy - py)
+        dy > SNAP_RADAR_ELEV_THRESH ? 1.0f0 : (dy < -SNAP_RADAR_ELEV_THRESH ? -1.0f0 : 0.0f0)
+    end
+
+    o = blip_cnt * Int32(6) + Int32(1)
+    @inbounds begin
+        rs.radar_blip_buf[o]             = nx
+        rs.radar_blip_buf[o + Int32(1)]  = ny
+        rs.radar_blip_buf[o + Int32(2)]  = alpha
+        rs.radar_blip_buf[o + Int32(3)]  = elev_sign
+        rs.radar_blip_buf[o + Int32(4)]  = kind
+        rs.radar_blip_buf[o + Int32(5)]  = clamped
+    end
+    return blip_cnt + Int32(1)
+end
 
 function snap_compute_radar!(rs::SnapRenderState, st::SnapSimState)::Nothing
     yaw32 = Float32(st.yaw)
@@ -17,77 +72,110 @@ function snap_compute_radar!(rs::SnapRenderState, st::SnapSimState)::Nothing
     py = st.py
     pz = st.pz
 
+    # Metadata packed for JS blitter (zero hardcoded arena constants in JS!)
+    rs.radar_scale = SNAP_RADAR_SCALE
+    rs.arena_half  = SNAP_RADAR_ARENA_HALF
+    rs.uav_sonar_r = st.uav_timer > 0.0 ? Float32(st.uav_sweep_phase) * 28.0f0 : 0.0f0
+
     blip_cnt = Int32(0)
+
+    # 1. Domination A/B/C Flag Blips (when mode_id == MODE_DOM)
+    if st.mode_id == MODE_DOM
+        f = Int32(1)
+        while f <= SNAP_NUM_FLAGS
+            @inbounds begin
+                fx = st.flag_x[f]
+                fy = st.flag_y[f]
+                fz = st.flag_z[f]
+                ow = st.flag_owner[f]
+            end
+            fkind = ow == Int32(0) ? RADAR_KIND_FLAG_NEUT : (ow == st.player_team ? RADAR_KIND_FLAG_ALLY : RADAR_KIND_FLAG_ENEMY)
+            blip_cnt = _push_radar_blip!(
+                rs, blip_cnt, fx, fy, fz, px, py, pz, cy, sy,
+                1.0f0, fkind, Float32(f), true,
+            )
+            f += Int32(1)
+        end
+    end
+
+    # 2. Bot Blips (allies always visible in team modes; hostiles ONLY on fire ping or UAV sonar!)
+    bot_lim = st.active_bot_count < Int32(0) ? Int32(0) : (st.active_bot_count > SNAP_NUM_BOTS ? SNAP_NUM_BOTS : st.active_bot_count)
     b = Int32(1)
-    while b <= SNAP_NUM_BOTS
+    while b <= bot_lim
         @inbounds alive = st.bot_alive[b]
         if alive == Int32(1) && blip_cnt < SNAP_MAX_RADAR_BLIPS
-            @inbounds begin
-                fire_ping = st.bot_fire_ping[b]
-                uav_age   = st.bot_uav_age[b]
-            end
-            show_blip = false
-            bx = 0.0
-            by = 0.0
-            bz = 0.0
-            alpha = 0.0f0
-            kind = 0.0f0
-
-            if fire_ping > 0.0
-                show_blip = true
+            @inbounds bteam = st.bot_team[b]
+            hostile = _is_hostile_teams(st.mode_id, st.player_team, bteam)
+            if !hostile
                 @inbounds begin
-                    bx = st.bot_x[b]
-                    by = st.bot_y[b]
-                    bz = st.bot_z[b]
+                    bx = st.bot_x[b]; by = st.bot_y[b]; bz = st.bot_z[b]
                 end
-                alpha = snap_clamp32(Float32(fire_ping / 1.8), 0.25f0, 1.0f0)
-                kind = RADAR_KIND_FIRE_PING
-            elseif uav_age >= 0.0 && uav_age < IW4_UAV_SWEEP_PERIOD
-                show_blip = true
+                blip_cnt = _push_radar_blip!(
+                    rs, blip_cnt, bx, by, bz, px, py, pz, cy, sy,
+                    0.95f0, RADAR_KIND_ALLY, 0.0f0, false,
+                )
+            else
                 @inbounds begin
-                    bx = st.bot_uav_x[b]
-                    by = st.bot_uav_y[b]
-                    bz = st.bot_uav_z[b]
+                    fire_ping = st.bot_fire_ping[b]
+                    uav_age   = st.bot_uav_age[b]
                 end
-                alpha = snap_clamp32(1.0f0 - Float32(uav_age / IW4_UAV_SWEEP_PERIOD), 0.15f0, 1.0f0)
-                kind = RADAR_KIND_UAV_SWEEP
-            end
-
-            if show_blip
-                dx = Float32(bx - px)
-                dz = Float32(bz - pz)
-                # Rotate into player-centric frame (forward = -Y UP, right = +X RIGHT)
-                rel_right = dx * cy + dz * sy
-                rel_fwd   = dx * sy - dz * cy
-                nx = rel_right / SNAP_RADAR_RANGE_M
-                ny = -rel_fwd / SNAP_RADAR_RANGE_M
-
-                rad = sqrt(nx * nx + ny * ny)
-                clamped = 0.0f0
-                if rad > SNAP_RADAR_CLAMP_R
-                    sc = SNAP_RADAR_CLAMP_R / rad
-                    nx *= sc
-                    ny *= sc
-                    clamped = 1.0f0
+                if fire_ping > 0.0
+                    @inbounds begin
+                        bx = st.bot_x[b]; by = st.bot_y[b]; bz = st.bot_z[b]
+                    end
+                    alpha = snap_clamp32(Float32(fire_ping / 1.8), 0.25f0, 1.0f0)
+                    blip_cnt = _push_radar_blip!(
+                        rs, blip_cnt, bx, by, bz, px, py, pz, cy, sy,
+                        alpha, RADAR_KIND_FIRE_PING, 0.0f0, false,
+                    )
+                elseif uav_age >= 0.0 && uav_age < IW4_UAV_SWEEP_PERIOD
+                    @inbounds begin
+                        bx = st.bot_uav_x[b]; by = st.bot_uav_y[b]; bz = st.bot_uav_z[b]
+                    end
+                    alpha = snap_clamp32(1.0f0 - Float32(uav_age / IW4_UAV_SWEEP_PERIOD), 0.15f0, 1.0f0)
+                    blip_cnt = _push_radar_blip!(
+                        rs, blip_cnt, bx, by, bz, px, py, pz, cy, sy,
+                        alpha, RADAR_KIND_UAV_SWEEP, 0.0f0, false,
+                    )
                 end
-
-                dy = Float32(by - py)
-                elev_sign = dy > SNAP_RADAR_ELEV_THRESH ? 1.0f0 : (dy < -SNAP_RADAR_ELEV_THRESH ? -1.0f0 : 0.0f0)
-
-                o = blip_cnt * Int32(6) + Int32(1)
-                @inbounds begin
-                    rs.radar_blip_buf[o]             = nx
-                    rs.radar_blip_buf[o + Int32(1)]  = ny
-                    rs.radar_blip_buf[o + Int32(2)]  = alpha
-                    rs.radar_blip_buf[o + Int32(3)]  = elev_sign
-                    rs.radar_blip_buf[o + Int32(4)]  = kind
-                    rs.radar_blip_buf[o + Int32(5)]  = clamped
-                end
-                blip_cnt += Int32(1)
             end
         end
         b += Int32(1)
     end
+
+    # 3. Active Remote Multiplayer Players (allies always shown; hostiles on gunfire or active UAV)
+    r = Int32(1)
+    while r <= MAX_REMOTES
+        @inbounds r_act = st.rem_active[r]
+        @inbounds r_hp  = st.rem_hp[r]
+        if r_act == Int32(1) && r_hp > 0.0 && blip_cnt < SNAP_MAX_RADAR_BLIPS
+            @inbounds begin
+                rx_p = st.rem_x[r]; ry_p = st.rem_y[r]; rz_p = st.rem_z[r]
+                rteam = st.rem_team[r]
+                rfire = st.rem_fire_t[r]
+            end
+            hostile = _is_hostile_teams(st.mode_id, st.player_team, rteam)
+            if !hostile
+                blip_cnt = _push_radar_blip!(
+                    rs, blip_cnt, rx_p, ry_p, rz_p, px, py, pz, cy, sy,
+                    0.95f0, RADAR_KIND_ALLY, 0.0f0, false,
+                )
+            elseif rfire > 0.0
+                alpha = snap_clamp32(Float32(rfire / 1.5), 0.35f0, 1.0f0)
+                blip_cnt = _push_radar_blip!(
+                    rs, blip_cnt, rx_p, ry_p, rz_p, px, py, pz, cy, sy,
+                    alpha, RADAR_KIND_REMOTE_EN, 0.0f0, false,
+                )
+            elseif st.uav_timer > 0.0
+                blip_cnt = _push_radar_blip!(
+                    rs, blip_cnt, rx_p, ry_p, rz_p, px, py, pz, cy, sy,
+                    0.85f0, RADAR_KIND_REMOTE_EN, 0.0f0, false,
+                )
+            end
+        end
+        r += Int32(1)
+    end
+
     rs.radar_blip_count = blip_cnt
 
     # Rotating North compass pip on rim (World -Z = North, aligned to top when yaw = 0)
@@ -95,7 +183,7 @@ function snap_compute_radar!(rs::SnapRenderState, st::SnapSimState)::Nothing
     rs.radar_north_x = cos(n_ang) * 0.86f0
     rs.radar_north_y = sin(n_ang) * 0.86f0
 
-    # Active UAV sweep bar normalized x in [0, 1], or -1 when UAV inactive
+    # Active UAV sweep normalized phase in [0, 1], or -1 when UAV inactive
     if st.uav_timer > 0.0
         rs.radar_sweep_x = snap_clamp32(Float32(st.uav_sweep_phase), 0.0f0, 1.0f0)
     else
