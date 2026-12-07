@@ -1056,3 +1056,72 @@ println("ALL Round 1 + Round 2 + Round 3 SnapSim Physics, 3 Maps, 4 Modes, Smoot
     hk2, _, _, _ = _raycast_enemies(st, -10.0, 0.45, 10.0, 0.0, 0.0, -1.0, 0.0, 20.0)
     @test hk2 == Int32(2)
 end
+
+
+@testset "17. Round 5: Dry-Fire Reset, Remote Tracer Stance Bitmask & Multi-Target Blast Hit Queue" begin
+    st = create_empty_snap_state()
+    snap_init_map!(st, MAP_OILYARD, MODE_FFA)
+    snap_start_match!(st, WEAP_CARBINE)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+
+    # 1. Dry-fire fires once on empty-ammo click and clears to 0 on next tick with fire released
+    st.ammo_mag[1] = Int32(0); st.ammo_res[1] = Int32(0)
+    st.fire_cd = 0.0; st.reload_timer = 0.0; st.prev_fire = Int32(0)
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(1), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.ev_dry_fire == Int32(1)
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.ev_dry_fire == Int32(0)
+
+    # 2. Remote firing tracer stance bitmask (1=stand -> 1.28, 3=ADS stand -> 1.28, 5=crouch -> 0.92, 9=prone -> 0.42)
+    for (slot_i, flag_bits, expect_y) in (
+        (Int32(2), Int32(1), 1.28),
+        (Int32(3), Int32(3), 1.28),
+        (Int32(4), Int32(5), 0.92),
+        (Int32(5), Int32(9), 0.42),
+    )
+        ti = st.tr_next
+        snap_set_remote_player!(st, slot_i, Int32(1), -8.0, 0.0, 8.0, 0.0, 0.0, 100.0, Int32(2), WEAP_CARBINE, flag_bits, Int32(0), Int32(0))
+        @test isapprox(st.tr_y0[ti], expect_y; atol=1e-6)
+    end
+
+    # 3. Multi-target frag blast delivers authoritative remote hit claims for BOTH human slots across consecutive ticks
+    st2 = create_empty_snap_state()
+    snap_init_map!(st2, MAP_OILYARD, MODE_FFA)
+    snap_start_match!(st2, WEAP_CARBINE)
+    for b in 1:Int(SNAP_NUM_BOTS); st2.bot_alive[b] = Int32(0); st2.bot_respawn[b] = 99.0; end
+    snap_set_remote_player!(st2, Int32(2), Int32(1), -9.5, 0.0, 8.0,  0.0, 0.0, 100.0, Int32(2), WEAP_CARBINE, Int32(0), Int32(0), Int32(0))
+    snap_set_remote_player!(st2, Int32(3), Int32(1), -9.5, 0.0, 10.0, 0.0, 0.0, 100.0, Int32(2), WEAP_SMG,     Int32(0), Int32(0), Int32(0))
+    # Stage an active frag right between both remotes in open lane with 0.01s fuse remaining
+    st2.frag_active = Int32(1)
+    st2.frag_x = -9.5; st2.frag_y = 0.2; st2.frag_z = 9.0
+    st2.frag_vx = 0.0; st2.frag_vy = 0.0; st2.frag_vz = 0.0
+    st2.frag_fuse = 0.01
+    # Tick 1: frag detonates -> emits first remote hit claim and queues second
+    snap_tick!(st2, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    hit1_slot = st2.ev_hit_remote_idx
+    hit1_dmg  = st2.ev_hit_remote_dmg
+    hit1_weap = st2.ev_hit_remote_weap
+    @test hit1_slot in (Int32(2), Int32(3))
+    @test hit1_dmg > 100.0
+    @test hit1_weap == WEAP_FRAG
+    @test st2.rem_hit_q_cnt == Int32(1)
+    # Tick 2: pops queued second remote hit claim cleanly
+    snap_tick!(st2, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    hit2_slot = st2.ev_hit_remote_idx
+    hit2_dmg  = st2.ev_hit_remote_dmg
+    hit2_weap = st2.ev_hit_remote_weap
+    @test hit2_slot in (Int32(2), Int32(3))
+    @test hit2_slot != hit1_slot
+    @test hit2_dmg > 100.0
+    @test hit2_weap == WEAP_FRAG
+    @test st2.rem_hit_q_cnt == Int32(0)
+    # Tick 3: queue drained -> no phantom hit
+    snap_tick!(st2, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st2.ev_hit_remote_idx == Int32(-1)
+
+    # WasmTarget type stability & zero allocations for _enqueue_remote_hit! and snap_tick!
+    ct_enq = code_typed(_enqueue_remote_hit!, (SnapSimState, Int32, Float64, Int32, Int32))
+    @test length(ct_enq) == 1 && ct_enq[1][2] === Nothing
+    @test (@allocated _enqueue_remote_hit!(st2, Int32(2), 45.0, Int32(0), WEAP_FRAG)) == 0
+    @test (@allocated snap_tick!(st2, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))) == 0
+end

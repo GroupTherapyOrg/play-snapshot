@@ -1,7 +1,7 @@
 # SnapWebGPU.jl - Pure-Julia WasmGC Zero-Copy Linear Memory Bridge + Thin WebGPU 4x MSAA / Multiplayer FFI
 # ALL physics, gunplay, AI, 4x4 matrix math, camera springs, particles, killstreaks, HUD formulas,
 # input processing, radar projection, killfeed ring, and menu/options/pause/scoreboard state run in compiled Julia Wasm.
-# JavaScript in _snap_runtime_js() is strictly the cleanly formatted irreducible browser FFI shim (<= 550 NBNC LOC).
+# JavaScript in _snap_runtime_js() is strictly the cleanly formatted irreducible browser FFI shim.
 
 function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
     if !occursin("data-snap-arena", analysis.html)
@@ -1060,7 +1060,7 @@ function _snap_runtime_js()::String
       const nh = Math.max(1, mpPlayers.length);
       [[dom.lobbyCd, isPriv ? 'WAITING FOR HOST TO START' : `MATCH STARTING IN 0:${String(cdSec).padStart(2, '0')}`], [dom.roomCode, mpRoom], [dom.rosterSub, `${nh} ${nh === 1 ? 'human' : 'humans'} in room`]].forEach(([n, v]) => setTxt(n, v));
       const roster = mpPlayers.map(p => ({ tag: p.isHost ? 'HOST' : 'LIVE', name: p.callsign, rank: '70', motto: p.slot === mpSlot ? 'SQUAD LEADER' : 'ONLINE PLAYER', self: p.slot === mpSlot }));
-      const cap = Math.min(8, Math.max(roster.length, Math.min(7, roster.length + botLim)));
+      const cap = Math.min(8, Math.max(roster.length, roster.length + botLim));
       (COPY.roster || []).forEach((r, idx) => roster.length < cap && (idx > 0 || !roster.length) && roster.push(idx === 0 ? { ...r, name: mpSelfName } : r));
       setTxt(dom.rosterCount, `${roster.length} PLAYERS (8 MAX)`);
       dom.rosterRows.forEach((row, i) => {

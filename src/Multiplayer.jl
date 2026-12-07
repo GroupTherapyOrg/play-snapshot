@@ -44,6 +44,11 @@ const MP_HIT_KILLED   = UInt8(0x04) # bit 2 (S->C 0x11)
 # pose frames cannot overwrite the reduced server HP upward.
 const MP_DAMAGE_AUTHORITY_WINDOW_NS = UInt64(500_000_000)
 
+# Server-side PvP hit-claim sanity bounds (max 3D engagement distance + rolling 1.0s burst cap)
+const MP_MAX_HIT_RANGE_M     = 180.0f0
+const MP_HIT_RATE_WINDOW_SEC = 1.0
+const MP_MAX_HITS_PER_WINDOW = Int32(24)
+
 mutable struct MPPlayer
     conn_id::String
     slot::Int32
@@ -61,6 +66,21 @@ mutable struct MPPlayer
     weap::UInt8
     flags::UInt8
     last_damage_ns::UInt64
+    last_hit_ts::Float64
+    hit_burst_count::Int32
+end
+
+function MPPlayer(
+    conn_id::String, slot::Int32, callsign::String, team::Int32,
+    kills::Int32, deaths::Int32, alive::Bool,
+    x::Float32, y::Float32, z::Float32, yaw::Float32, pitch::Float32,
+    hp::Float32, weap::UInt8, flags::UInt8, last_damage_ns::UInt64,
+)
+    return MPPlayer(
+        conn_id, slot, callsign, team, kills, deaths, alive,
+        x, y, z, yaw, pitch, hp, weap, flags, last_damage_ns,
+        0.0, Int32(0),
+    )
 end
 
 mutable struct MPRoom
@@ -315,6 +335,8 @@ function _mp_reset_room_for_match_locked!(room::MPRoom)
         p.alive = true
         p.flags &= ~MP_FLAG_DEAD
         p.last_damage_ns = UInt64(0)
+        p.last_hit_ts = 0.0
+        p.hit_burst_count = Int32(0)
     end
     return nothing
 end
@@ -734,6 +756,8 @@ function mp_handle_join!(conn::Therapy.WSConnection, payload::AbstractDict)
             UInt8(0),
             UInt8(0),
             UInt64(0),
+            0.0,
+            Int32(0),
         )
         room.players[conn.id] = player
         room.slot_to_conn[slot] = conn.id
@@ -1095,6 +1119,27 @@ function mp_handle_hit_claim!(conn::Therapy.WSConnection, data::AbstractVector{U
 
         # Validate hostility (no friendly fire in TDM/Domination)
         _mp_is_hostile(room.mode_id, shooter.team, target.team) || return nothing
+
+        # Validate 3D Euclidean range between stored shooter and target poses (<= 180m)
+        dx = shooter.x - target.x
+        dy = shooter.y - target.y
+        dz = shooter.z - target.z
+        dist2 = dx * dx + dy * dy + dz * dz
+        if !isfinite(dist2) || dist2 > MP_MAX_HIT_RANGE_M * MP_MAX_HIT_RANGE_M
+            return nothing
+        end
+
+        # Validate rolling 1.0s fire-rate burst window (up to 24 hit claims/s per shooter)
+        now_ts = Float64(now_ns) * 1.0e-9
+        if shooter.last_hit_ts <= 0.0 || (now_ts - shooter.last_hit_ts) >= MP_HIT_RATE_WINDOW_SEC
+            shooter.last_hit_ts = now_ts
+            shooter.hit_burst_count = Int32(1)
+        else
+            if shooter.hit_burst_count >= MP_MAX_HITS_PER_WINDOW
+                return nothing
+            end
+            shooter.hit_burst_count += Int32(1)
+        end
 
         dmg = min(pkt.dmg, 200.0f0)
         target.hp = max(0.0f0, target.hp - dmg)

@@ -452,6 +452,12 @@ mutable struct SnapSimState
     ev_hit_remote_weap::Int32
     ev_dry_fire::Int32
     rem_flags::Vector{Int32}
+    # Round 5: Zero-alloc fixed-capacity pending remote hit queue (multi-target blasts)
+    rem_hit_q_idx::Vector{Int32}
+    rem_hit_q_dmg::Vector{Float64}
+    rem_hit_q_head::Vector{Int32}
+    rem_hit_q_weap::Vector{Int32}
+    rem_hit_q_cnt::Int32
 end
 
 function create_empty_snap_state()::SnapSimState
@@ -508,6 +514,8 @@ function create_empty_snap_state()::SnapSimState
         Int32(1), 0.0f0, Int32(-1), Int32[], Float64[],
         # Round 4 fields
         Int32(1), Int32(-1), Int32(0), Int32(0), Int32[],
+        # Round 5 fields
+        Int32[], Float64[], Int32[], Int32[], Int32(0),
     )
 end
 
@@ -1982,7 +1990,7 @@ function snap_set_remote_player!(
             if st.rem_fire_t[idx] <= 0.04 && hp > 0.0 && (fire_flag & Int32(16)) == Int32(0)
                 cp_r = cos(pitch)
                 rdx = sin(yaw) * cp_r; rdy = sin(pitch); rdz = -cos(yaw) * cp_r
-                rh = (fire_flag & Int32(4)) != Int32(0) ? 0.42 : ((fire_flag & Int32(2)) != Int32(0) ? 0.92 : 1.28)
+                rh = (fire_flag & Int32(8)) != Int32(0) ? 0.42 : ((fire_flag & Int32(4)) != Int32(0) ? 0.92 : 1.28)
                 rox = x + sin(yaw) * 0.50 + cos(yaw) * 0.20
                 roy = y + rh
                 roz = z - cos(yaw) * 0.50 + sin(yaw) * 0.20
@@ -2140,6 +2148,11 @@ function ensure_snap_buffers!(st::SnapSimState)::Nothing
     st.rem_tgt_pitch  = zeros(Float64, nr)
     st.rem_interp_t   = zeros(Float32, nr)
     st.rem_flags      = zeros(Int32, nr)
+    st.rem_hit_q_idx  = zeros(Int32, nr)
+    st.rem_hit_q_dmg  = zeros(Float64, nr)
+    st.rem_hit_q_head = zeros(Int32, nr)
+    st.rem_hit_q_weap = zeros(Int32, nr)
+    st.rem_hit_q_cnt  = Int32(0)
 
     nkc = Int(KC_LEN)
     st.kc_px        = zeros(Float64, nkc)
@@ -2560,6 +2573,7 @@ function snap_start_match!(st::SnapSimState, weapon_id::Int32)::Nothing
     st.mp_ev_kill = Int32(0); st.mp_ev_hit = Int32(0); st.mp_ev_streak = Int32(0)
     st.mp_ev_medal = Int32(0); st.mp_ev_hurt = Int32(0); st.mp_ev_died = Int32(0); st.mp_ev_wallbang = Int32(0)
     st.ev_hit_remote_idx = Int32(-1); st.ev_hit_remote_dmg = 0.0; st.ev_hit_remote_head = Int32(0); st.ev_hit_remote_weap = Int32(0); st.ev_dry_fire = Int32(0)
+    st.rem_hit_q_cnt = Int32(0)
     st.kc_head = Int32(1); st.kc_count = Int32(0); st.kc_active = Int32(0); st.kc_play_t = 0.0
     st.kc_play_idx = Int32(1); st.kc_play_idx1 = Int32(1); st.kc_play_frac = 0.0f0
     st.kc_killer = Int32(-1); st.kc_killer_id = Int32(-1); st.kc_victim = Int32(-1); st.kc_weap = Int32(0)
@@ -3087,6 +3101,31 @@ function _raycast_enemies(
     return (hit_kind, hit_idx, hit_zone, best_t)
 end
 
+function _enqueue_remote_hit!(
+    st::SnapSimState,
+    slot_idx::Int32,
+    dmg::Float64,
+    head::Int32,
+    weap::Int32,
+)::Nothing
+    if st.ev_hit_remote_idx < Int32(0)
+        st.ev_hit_remote_idx  = slot_idx
+        st.ev_hit_remote_dmg  = dmg
+        st.ev_hit_remote_head = head
+        st.ev_hit_remote_weap = weap
+    elseif st.rem_hit_q_cnt < SNAP_MAX_REMOTES
+        q = st.rem_hit_q_cnt + Int32(1)
+        @inbounds begin
+            st.rem_hit_q_idx[q]  = slot_idx
+            st.rem_hit_q_dmg[q]  = dmg
+            st.rem_hit_q_head[q] = head
+            st.rem_hit_q_weap[q] = weap
+        end
+        st.rem_hit_q_cnt = q
+    end
+    return nothing
+end
+
 function _fire_player_weapon!(st::SnapSimState)::Nothing
     w = st.weapon
     widx = Int(w) + 1
@@ -3204,10 +3243,7 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
                 st.rem_hit_t[hit_idx] = 0.16
                 rem_after = st.rem_hp[hit_idx] - dmg
             end
-            st.ev_hit_remote_idx  = rslot
-            st.ev_hit_remote_dmg  = dmg
-            st.ev_hit_remote_head = hit_head ? Int32(1) : Int32(0)
-            st.ev_hit_remote_weap = w
+            _enqueue_remote_hit!(st, rslot, dmg, hit_head ? Int32(1) : Int32(0), w)
             if rem_after <= 0.0
                 st.hit_timer = 0.24
                 st.hit_kind = hit_head ? Int32(4) : Int32(3)
@@ -3300,10 +3336,7 @@ function _do_player_melee!(st::SnapSimState)::Nothing
                 rslot = st.rem_slot[best_idx] > Int32(0) ? st.rem_slot[best_idx] : best_idx
                 st.rem_hit_t[best_idx] = 0.22
             end
-            st.ev_hit_remote_idx  = rslot
-            st.ev_hit_remote_dmg  = 150.0
-            st.ev_hit_remote_head = Int32(0)
-            st.ev_hit_remote_weap = WEAP_MELEE
+            _enqueue_remote_hit!(st, rslot, 150.0, Int32(0), WEAP_MELEE)
             st.hit_timer = 0.24
             st.hit_kind = Int32(3)
             st.ev_hit = Int32(3)
@@ -3426,7 +3459,7 @@ function _detonate_frag!(st::SnapSimState)::Nothing
             if d < 6.5 && _has_los(st, fx, fy + 0.25, fz, rx, ry + 0.95, rz)
                 dmg = 190.0 * (1.0 - d / 6.5)
                 @inbounds rslot = st.rem_slot[r] > Int32(0) ? st.rem_slot[r] : r
-                st.ev_hit_remote_idx = rslot; st.ev_hit_remote_dmg = dmg; st.ev_hit_remote_head = Int32(0); st.ev_hit_remote_weap = WEAP_FRAG
+                _enqueue_remote_hit!(st, rslot, dmg, Int32(0), WEAP_FRAG)
                 @inbounds st.rem_hit_t[r] = 0.22
                 st.hit_timer = 0.18; st.hit_kind = Int32(1); st.ev_hit = Int32(1)
             end
@@ -3601,7 +3634,7 @@ function _detonate_strike_blast!(st::SnapSimState, blast_idx::Int32)::Nothing
                 if t_sky >= 25.5
                     dmg = (1.0 - hd / 7.8) * 180.0 + 45.0
                     @inbounds rslot = st.rem_slot[r] > Int32(0) ? st.rem_slot[r] : r
-                    st.ev_hit_remote_idx = rslot; st.ev_hit_remote_dmg = dmg; st.ev_hit_remote_head = Int32(0); st.ev_hit_remote_weap = WEAP_STRIKE
+                    _enqueue_remote_hit!(st, rslot, dmg, Int32(0), WEAP_STRIKE)
                     @inbounds st.rem_hit_t[r] = 0.22
                     st.hit_timer = 0.20; st.hit_kind = Int32(1); st.ev_hit = Int32(1)
                 end
@@ -3694,7 +3727,7 @@ function _tick_harrier!(st::SnapSimState, dt::Float64)::Nothing
             st.harrier_tx = tx; st.harrier_ty = ty; st.harrier_tz = tz
             _push_tracer!(st, hx, hy - 0.5, hz, tx, ty, tz, 0.22, Int32(3))
             @inbounds rslot = st.rem_slot[best_r] > Int32(0) ? st.rem_slot[best_r] : best_r
-            st.ev_hit_remote_idx = rslot; st.ev_hit_remote_dmg = 42.0; st.ev_hit_remote_head = Int32(0); st.ev_hit_remote_weap = WEAP_HARRIER
+            _enqueue_remote_hit!(st, rslot, 42.0, Int32(0), WEAP_HARRIER)
             @inbounds st.rem_hit_t[best_r] = 0.16
             st.hit_timer = 0.16; st.hit_kind = Int32(1); st.ev_hit = Int32(1)
         end
@@ -4373,7 +4406,7 @@ function snap_tick!(
     st.sim_time += dt
 
     # Reset per-tick one-shot events
-    st.ev_shot = Int32(0); st.ev_hit = Int32(0); st.ev_reload = Int32(0)
+    st.ev_shot = Int32(0); st.ev_dry_fire = Int32(0); st.ev_hit = Int32(0); st.ev_reload = Int32(0)
     st.ev_hurt = Int32(0); st.ev_streak = Int32(0); st.ev_kill_bot = Int32(-1)
     st.ev_player_died = Int32(0); st.ev_footstep = Int32(0); st.ev_medal = Int32(0)
     st.ev_strike_launch = Int32(0); st.ev_strike_impact = Int32(0)
@@ -4381,7 +4414,24 @@ function snap_tick!(
     st.ev_melee = Int32(0); st.ev_frag_boom = Int32(0); st.ev_stun_boom = Int32(0)
     st.ev_wallbang = Int32(0); st.ev_harrier_shot = Int32(0); st.ev_kill = Int32(0)
     st.ev_kf_count = Int32(0)
-    st.ev_hit_remote_idx = Int32(-1); st.ev_hit_remote_dmg = 0.0; st.ev_hit_remote_head = Int32(0)
+    st.ev_hit_remote_idx = Int32(-1); st.ev_hit_remote_dmg = 0.0; st.ev_hit_remote_head = Int32(0); st.ev_hit_remote_weap = Int32(0)
+    if st.rem_hit_q_cnt > Int32(0)
+        @inbounds begin
+            st.ev_hit_remote_idx  = st.rem_hit_q_idx[1]
+            st.ev_hit_remote_dmg  = st.rem_hit_q_dmg[1]
+            st.ev_hit_remote_head = st.rem_hit_q_head[1]
+            st.ev_hit_remote_weap = st.rem_hit_q_weap[1]
+            qi = Int32(1)
+            while qi < st.rem_hit_q_cnt
+                st.rem_hit_q_idx[qi]  = st.rem_hit_q_idx[qi + Int32(1)]
+                st.rem_hit_q_dmg[qi]  = st.rem_hit_q_dmg[qi + Int32(1)]
+                st.rem_hit_q_head[qi] = st.rem_hit_q_head[qi + Int32(1)]
+                st.rem_hit_q_weap[qi] = st.rem_hit_q_weap[qi + Int32(1)]
+                qi += Int32(1)
+            end
+        end
+        st.rem_hit_q_cnt -= Int32(1)
+    end
 
     # Flush between-frame authoritative multiplayer events so UI/HUD consume them cleanly once
     if st.mp_kf_count > Int32(0)

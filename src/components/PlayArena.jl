@@ -336,6 +336,9 @@ end
     cls_slot0 = create_memo(() -> cac_slot() == Int32(0) ? "cac-slot-tab is-active" : "cac-slot-tab")
     cls_slot1 = create_memo(() -> cac_slot() == Int32(1) ? "cac-slot-tab is-active" : "cac-slot-tab")
     cls_slot2 = create_memo(() -> cac_slot() == Int32(2) ? "cac-slot-tab is-active" : "cac-slot-tab")
+    cls_cp_slot0 = create_memo(() -> (hover_class() == Int32(0) && cac_slot() == Int32(0)) ? "cac-slot-tab is-active" : "cac-slot-tab")
+    cls_cp_slot1 = create_memo(() -> (hover_class() == Int32(0) && cac_slot() == Int32(1)) ? "cac-slot-tab is-active" : "cac-slot-tab")
+    cls_cp_slot2 = create_memo(() -> (hover_class() == Int32(0) && cac_slot() == Int32(2)) ? "cac-slot-tab is-active" : "cac-slot-tab")
     cls_w0 = create_memo(() -> weapon() == Int32(0) ? "cac-choice is-active" : "cac-choice")
     cls_w1 = create_memo(() -> weapon() == Int32(1) ? "cac-choice is-active" : "cac-choice")
     cls_w2 = create_memo(() -> weapon() == Int32(2) ? "cac-choice is-active" : "cac-choice")
@@ -512,8 +515,7 @@ end
                 Div(:class => "mw2-lobby-status", Symbol("data-lobby-countdown") => "1", "MATCH STARTING IN 0:10"),
                 Div(
                     :class => "mw2-menu-list is-compact",
-                    _mw2_item("lobby-start", "START MATCH"; active=true,
-                        on_click = () -> set_screen(Int32(5))),
+                    _mw2_item("lobby-start", "START MATCH"; active=true),
                     _mw2_item("lobby-cac", "CREATE A CLASS";
                         on_click = () -> set_screen(Int32(3))),
                     _mw2_item("lobby-vote", txt_vote;
@@ -839,12 +841,12 @@ end
                 :class => "mw2-choose-right",
                 Div(
                     :class => "cac-slot-tabs",
-                    Button(:type => "button", :class => cls_slot0, Symbol("data-cac-slot") => "0",
-                        :on_click => () -> set_cac_slot(Int32(0)), "CUSTOM 1"),
-                    Button(:type => "button", :class => cls_slot1, Symbol("data-cac-slot") => "1",
-                        :on_click => () -> set_cac_slot(Int32(1)), "CUSTOM 2"),
-                    Button(:type => "button", :class => cls_slot2, Symbol("data-cac-slot") => "2",
-                        :on_click => () -> set_cac_slot(Int32(2)), "CUSTOM 3"),
+                    Button(:type => "button", :class => cls_cp_slot0, Symbol("data-cac-slot") => "0",
+                        :on_click => () -> begin set_hover_class(Int32(0)); set_cac_slot(Int32(0)) end, "CUSTOM 1"),
+                    Button(:type => "button", :class => cls_cp_slot1, Symbol("data-cac-slot") => "1",
+                        :on_click => () -> begin set_hover_class(Int32(0)); set_cac_slot(Int32(1)) end, "CUSTOM 2"),
+                    Button(:type => "button", :class => cls_cp_slot2, Symbol("data-cac-slot") => "2",
+                        :on_click => () -> begin set_hover_class(Int32(0)); set_cac_slot(Int32(2)) end, "CUSTOM 3"),
                 ),
                 Div(
                     :class => "mw2-class-preview",

@@ -13,6 +13,7 @@ Run via:
 import math
 import os
 import sys
+import bmesh
 from mathutils import Vector, noise
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -581,31 +582,81 @@ def add_jersey_barrier(b, cx, cy, cz, hx, hy, hz, color=(0.64, 0.59, 0.50)):
 
 
 def add_military_crate(b, cx, cy, cz, hx, hy, hz, color=(0.35, 0.40, 0.27), mat_id=MAT_OLIVE):
-    """Banded military supply crate with weathered timber pallet base, beveled side slats & steel corner brackets."""
-    c_body = _make_wall_weather_fn(color, top_y=cy + hy, rust_streak=0.08, base_dust=0.14)
-    c_trim = (color[0] * 0.76, color[1] * 0.76, color[2] * 0.76)
-    c_slat = (color[0] * 0.88, color[1] * 0.88, color[2] * 0.88)
-    c_iron = (0.20, 0.21, 0.22)
-    c_wood = (0.50, 0.39, 0.27)
+    """Banded military supply crate with weathered timber pallet base, recessed lid plank seams, varied wood grain & steel corner brackets."""
+    # Richer weathered crate base color (deeper desert-seasoned timber / olive, never flat pale)
+    base_col = (color[0] * 0.88, color[1] * 0.86, color[2] * 0.82) if mat_id == MAT_WOOD else color
+    c_body = _make_wall_weather_fn(base_col, top_y=cy + hy, rust_streak=0.09, base_dust=0.14)
+    c_trim = (base_col[0] * 0.72, base_col[1] * 0.70, base_col[2] * 0.66)
+    c_seam = (base_col[0] * 0.34, base_col[1] * 0.31, base_col[2] * 0.27)
+    c_iron = (0.17, 0.18, 0.20)
+    c_wood = (0.44, 0.34, 0.23)
+
+    def _plank_col_fn(tint_scale, seed_p):
+        br = base_col[0] * tint_scale
+        bg = base_col[1] * tint_scale
+        bb = base_col[2] * tint_scale
+        def fn(co, _n):
+            g1 = noise.noise(Vector((co.x * 2.8 + seed_p, co.y * 1.4, co.z * 2.8 - seed_p))) * 0.075
+            g2 = noise.noise(Vector((co.x * 8.5, co.y * 3.0, co.z * 8.5 + seed_p))) * 0.045
+            edge_wear = max(0.0, 1.0 - max(0.0, (co.y - (cy - hy))) / max(0.2, hy * 2.0)) * 0.08
+            return (
+                max(0.06, min(0.82, br + g1 + g2 - edge_wear)),
+                max(0.05, min(0.76, bg + g1 * 0.92 + g2 * 0.88 - edge_wear)),
+                max(0.04, min(0.68, bb + g1 * 0.82 + g2 * 0.78 - edge_wear)),
+            )
+        return fn
+
     # Heavy rough-sawn timber pallet runners & deck slats sunk -0.08m into sand (MAT_WOOD!)
     b.add_box(W(cx, 0.01, cz), (hx * 0.99, 0.09, hz * 0.99), c_wood, MAT_WOOD, bevel=0.015, segments=1)
-    # Main recessed crate body + top lid overhang + bottom sill
-    b.add_box(W(cx, cy + 0.02, cz), (hx - 0.045, hy - 0.02, hz - 0.045), c_body, mat_id, bevel=0.022, segments=1)
-    # Subtle beveled horizontal plank bands wrapping crate faces
-    n_planks = max(2, int(round((hy * 2.0) / 0.32)))
+    # Main recessed dark-seam inner crate core
+    b.add_box(W(cx, cy + 0.02, cz), (hx - 0.048, hy - 0.025, hz - 0.048), c_seam, mat_id)
+    # Individual horizontal weathered plank bands wrapping crate sides with visible recessed seams
+    n_planks = max(3, int(round((hy * 2.0) / 0.28)))
+    span_y = hy * 2.0 - 0.24
     for pi in range(n_planks):
-        py = (cy - hy + 0.16) + (pi + 0.5) * ((hy * 2.0 - 0.24) / n_planks)
-        ph = max(0.05, ((hy * 2.0 - 0.24) / n_planks) * 0.43)
-        b.add_box(W(cx, py, cz), (hx - 0.025, ph, hz - 0.025), c_slat, mat_id, bevel=0.012, segments=1)
-    # Top lid plank framing + bottom rail
-    b.add_box(W(cx, cy + hy - 0.045, cz), (hx, 0.050, hz), c_trim, mat_id, bevel=0.018, segments=1)
-    b.add_box(W(cx, cy - hy + 0.10, cz), (hx, 0.055, hz), c_trim, mat_id, bevel=0.018, segments=1)
-    # Center vertical timber battens on long sides + steel corner brackets
-    b.add_box(W(cx, cy + 0.03, cz), (0.045, hy - 0.06, hz + 0.004), c_trim, mat_id, bevel=0.010, segments=1)
-    b.add_box(W(cx, cy + 0.03, cz), (hx + 0.004, hy - 0.06, 0.045), c_trim, mat_id, bevel=0.010, segments=1)
+        py = (cy - hy + 0.15) + (pi + 0.5) * (span_y / n_planks)
+        ph = max(0.045, (span_y / n_planks) * 0.42)
+        t_sc = 0.84 + 0.18 * ((pi * 3 + 1) % 4) / 3.0
+        b.add_box(W(cx, py, cz), (hx - 0.022, ph, hz - 0.022), _plank_col_fn(t_sc, pi * 2.3), mat_id)
+    # Bottom perimeter sill rail
+    b.add_box(W(cx, cy - hy + 0.10, cz), (hx, 0.055, hz), c_trim, mat_id, bevel=0.014, segments=1)
+    # Top lid: dark recessed backing board + individual spaced weathered timber lid planks + outer perimeter rim
+    top_y = cy + hy
+    b.add_box(W(cx, top_y - 0.050, cz), (hx - 0.012, 0.032, hz - 0.012), c_seam, mat_id)
+    # Perimeter framing rails around top lid edges
+    b.add_box(W(cx, top_y - 0.026, cz - hz + 0.042), (hx, 0.028, 0.042), c_trim, mat_id)
+    b.add_box(W(cx, top_y - 0.026, cz + hz - 0.042), (hx, 0.028, 0.042), c_trim, mat_id)
+    b.add_box(W(cx - hx + 0.042, top_y - 0.026, cz), (0.042, 0.028, hz - 0.080), c_trim, mat_id)
+    b.add_box(W(cx + hx - 0.042, top_y - 0.026, cz), (0.042, 0.028, hz - 0.080), c_trim, mat_id)
+    # Individual spaced lid planks across the shorter horizontal axis so top lid NEVER looks like a flat pale rectangle
+    if hx >= hz:
+        inner_z = max(0.20, (hz - 0.086) * 2.0)
+        n_lid = max(4, min(6, int(round(inner_z / 0.26))))
+        pw = inner_z / float(n_lid)
+        for li in range(n_lid):
+            pz = (cz - inner_z * 0.5) + (li + 0.5) * pw
+            t_sc = 0.78 + 0.24 * (((li * 5 + 2) % 5) / 4.0)
+            b.add_box(W(cx, top_y - 0.014, pz), (hx - 0.086, 0.016, pw * 0.445), _plank_col_fn(t_sc, li * 4.1 + 1.3), mat_id)
+    else:
+        inner_x = max(0.20, (hx - 0.086) * 2.0)
+        n_lid = max(4, min(6, int(round(inner_x / 0.26))))
+        pw = inner_x / float(n_lid)
+        for li in range(n_lid):
+            px = (cx - inner_x * 0.5) + (li + 0.5) * pw
+            t_sc = 0.78 + 0.24 * (((li * 5 + 2) % 5) / 4.0)
+            b.add_box(W(px, top_y - 0.014, cz), (pw * 0.445, 0.016, hz - 0.086), _plank_col_fn(t_sc, li * 4.1 + 1.3), mat_id)
+    # Center vertical timber battens on sides + forged dark-steel corner vertical angles & wrapped top/bottom L-brackets
+    b.add_box(W(cx, cy + 0.01, cz), (0.045, hy - 0.06, hz + 0.004), c_trim, mat_id)
+    b.add_box(W(cx, cy + 0.01, cz), (hx + 0.004, hy - 0.06, 0.045), c_trim, mat_id)
     for sx in (-1.0, 1.0):
         for sz in (-1.0, 1.0):
-            b.add_box(W(cx + sx * (hx - 0.035), cy + 0.03, cz + sz * (hz - 0.035)), (0.055, hy - 0.04, 0.055), c_iron, MAT_STEEL, bevel=0.01, segments=1)
+            vx = cx + sx * (hx - 0.032)
+            vz = cz + sz * (hz - 0.032)
+            # Full-height forged steel corner protector angle
+            b.add_box(W(vx, cy + 0.02, vz), (0.052, hy - 0.03, 0.052), c_iron, MAT_STEEL)
+            # Heavy wrapped top & bottom corner metal L-brackets extending across lid corners
+            b.add_box(W(cx + sx * (hx - 0.085), top_y - 0.012, vz), (0.105, 0.024, 0.056), c_iron, MAT_STEEL)
+            b.add_box(W(vx, top_y - 0.012, cz + sz * (hz - 0.085)), (0.056, 0.024, 0.105), c_iron, MAT_STEEL)
 
 
 def add_wooden_pallet_stack(b, cx, cz, layers=2, yaw=0.0, sx=0.72, sz=0.62):
@@ -1025,10 +1076,11 @@ def build_oilyard_props():
     b.add_sphere(W(-1.05, 20.5, -1.05), 0.14, (1.0, 0.18, 0.10), MAT_EMISS, segs=8, rings=6)
     # Secondary exhaust stack (MAT_DRUM) + guy wires anchored cleanly inside |x|,|z| <= 20.0
     b.add_cyl(W(1.25, 2.45, -1.25), W(1.25, 12.2, -1.25), 0.34, 0.28, segs=16, color=c_steel, mat_id=MAT_DRUM)
-    b.add_catenary(W(-1.05, 14.5, -1.05), W(-15.0,  9.65, -15.0), sag=0.45, radius=0.018, color=c_dark)
-    b.add_catenary(W(-1.05, 14.5, -1.05), W( 19.8,  5.25,  19.8), sag=0.55, radius=0.018, color=c_dark)
-    b.add_catenary(W(-1.05, 12.4, -1.05), W( 19.8,  5.25, -19.8), sag=0.50, radius=0.016, color=c_dark)
-    b.add_catenary(W(-1.05, 12.4, -1.05), W(-19.8,  5.25,  19.8), sag=0.50, radius=0.016, color=c_dark)
+    c_wire = (0.14, 0.14, 0.15)
+    b.add_catenary(W(-1.05, 14.5, -1.05), W(-15.0,  9.65, -15.0), sag=0.62, radius=0.020, steps=12, color=c_wire, mat_id=MAT_STRUCT)
+    b.add_catenary(W(-1.05, 14.5, -1.05), W( 19.8,  5.25,  19.8), sag=0.78, radius=0.020, steps=12, color=c_wire, mat_id=MAT_STRUCT)
+    b.add_catenary(W(-1.05, 12.4, -1.05), W( 19.8,  5.25, -19.8), sag=0.70, radius=0.018, steps=12, color=c_wire, mat_id=MAT_STRUCT)
+    b.add_catenary(W(-1.05, 12.4, -1.05), W(-19.8,  5.25,  19.8), sag=0.70, radius=0.018, steps=12, color=c_wire, mat_id=MAT_STRUCT)
 
     # Flush Industrial Steel Rung Ladders
     add_ladder_mesh(b, 0.0, 3.44, 0.0, 5.60, width=0.60, face='S')
@@ -1301,24 +1353,83 @@ def build_oilyard_exterior():
         mesa_height, mesa_color, mat_id=MAT_SAND, smooth_deg=68.0, skip_cell_fn=skip_inner,
     )
 
-    # Explicit Stratified Sandstone Cliff Outcrops & Desert Mesa Escarpments around perimeter horizon
+    # Angular Fractured Stepped Sandstone Crag Strata & Faceted Talus Escarpments (MAT_SAND, deeply rooted -3.5m!)
     def _add_sandstone_outcrop(ox, oz, sx, sy, sz, yaw=0.0):
-        base_y = mesa_height(ox, -oz) - 0.8
-        # 3 stepped horizontal geological strata tiers tapering slightly at caprock
+        ground_y = mesa_height(ox, -oz)
+        # Embed deeply (-3.5m) into sloped desert terrain so zero rock skirts EVER float
+        root_y = ground_y - 3.5
+        seed_base = ox * 0.17 + oz * 0.23
+        cy_cos, cy_sin = math.cos(yaw), math.sin(yaw)
+
+        def _sandstone_col_fn(tier_rgb, y_lo, y_hi):
+            tr, tg, tb = tier_rgb
+            def fn(co, n):
+                # Sedimentary horizontal sandstone strata banding + crevice darkening
+                strata = math.sin(co.y * 1.45 + seed_base) * 0.045
+                crag_n = noise.noise(Vector((co.x * 0.16, co.y * 0.24, co.z * 0.16))) * 0.065
+                crevice = max(0.0, 1.0 - max(0.0, co.y - (ground_y - 1.2)) / max(1.5, sy * 0.45)) * 0.14
+                steep_ao = max(0.0, 1.0 - abs(n.y)) * 0.055
+                # Blend cleanly within warm ochre/terracotta sandstone (0.46, 0.35, 0.24) .. (0.58, 0.45, 0.30)
+                r = max(0.32, min(0.60, tr + strata + crag_n - crevice - steep_ao))
+                g = max(0.24, min(0.47, tg + strata * 0.85 + crag_n * 0.82 - crevice * 0.90 - steep_ao * 0.85))
+                bl = max(0.16, min(0.32, tb + strata * 0.65 + crag_n * 0.65 - crevice * 0.80 - steep_ao * 0.75))
+                return (r, g, bl)
+            return fn
+
+        # 3 angular fractured polygonal rock strata wedges tapering into stepped desert mesa caprock
         tiers = [
-            (0.00, 1.00, 0.42, (0.58, 0.44, 0.30)),
-            (0.38, 0.84, 0.36, (0.68, 0.51, 0.35)),
-            (0.70, 0.66, 0.30, (0.52, 0.39, 0.27)),
+            (root_y,                ground_y + sy * 0.38, 1.08, 0.92, (0.50, 0.38, 0.26), 0.0),
+            (ground_y + sy * 0.32,  ground_y + sy * 0.72, 0.86, 0.74, (0.56, 0.43, 0.29), 0.22),
+            (ground_y + sy * 0.66,  ground_y + sy * 1.00, 0.66, 0.56, (0.58, 0.45, 0.30), -0.18),
         ]
-        for (ty_frac, sc_xz, th_frac, tcol) in tiers:
-            hy = sy * th_frac * 0.55
-            cy = base_y + sy * ty_frac + hy
-            b.add_subsurf_box(
-                W(ox, cy, oz),
-                (sx * sc_xz, hy, sz * sc_xz),
-                tcol, MAT_CONC, levels=1,
-                rot_xyz=(0.0, yaw + ty_frac * 0.18, 0.0),
-                crease_amp=min(sx, sz) * 0.09, crease_freq=0.35, smooth_deg=48.0,
+        for ti, (y0, y1, r_bot, r_top, tcol, t_off) in enumerate(tiers):
+            bm = bmesh.new()
+            n_sides = 8
+            y_mid = y0 + (y1 - y0) * 0.54
+            rings_v = []
+            ring_specs = [
+                (y0,    r_bot, 0.00),
+                (y_mid, 0.5 * (r_bot + r_top) * 1.03, 0.06),
+                (y1,    r_top, -0.04),
+            ]
+            for ri, (ry, r_sc, ledge_bias) in enumerate(ring_specs):
+                rv = []
+                for si in range(n_sides):
+                    ang = (si / float(n_sides)) * 2.0 * math.pi + t_off + ti * 0.31
+                    # Deterministic angular fracture facet offset (no soft round pillows!)
+                    crag = 0.82 + 0.34 * abs(math.sin(ang * 2.5 + seed_base + ti * 1.7 + ri * 0.45))
+                    lx = math.cos(ang) * sx * r_sc * crag * (1.0 + ledge_bias)
+                    lz = math.sin(ang) * sz * r_sc * crag * (1.0 + ledge_bias)
+                    # Rotate by outcrop yaw & convert to exporter coords via W()
+                    wx = ox + lx * cy_cos - lz * cy_sin
+                    wz = oz + lx * cy_sin + lz * cy_cos
+                    # Subtle uneven stepped caprock ledge height
+                    wy = ry + (math.sin(ang * 3.0 + seed_base) * 0.35 if ri == 2 else 0.0)
+                    rv.append(bm.verts.new(W(wx, wy, wz)))
+                rings_v.append(rv)
+            for ri in range(len(rings_v) - 1):
+                rA, rB = rings_v[ri], rings_v[ri + 1]
+                for si in range(n_sides):
+                    sn = (si + 1) % n_sides
+                    bm.faces.new((rA[si], rA[sn], rB[sn], rB[si]))
+            bm.faces.new(rings_v[-1])
+            bm.faces.new(list(reversed(rings_v[0])))
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            b._finalize_bm(bm, _sandstone_col_fn(tcol, y0, y1), MAT_SAND, smooth_deg=22.0)
+
+        # 3 angular faceted boulder talus wedges embedded deeply into the base slope (MAT_SAND!)
+        for bi in range(3):
+            ba = yaw + bi * 2.15 + 0.45
+            bx = ox + math.cos(ba) * sx * 0.92
+            bz = oz + math.sin(ba) * sz * 0.92
+            by = mesa_height(bx, -bz) - 0.95
+            bsx = sx * (0.34 + 0.08 * (bi % 2))
+            bsy = sy * (0.24 + 0.06 * ((bi + 1) % 2))
+            bsz = sz * (0.32 + 0.07 * (bi % 3))
+            b.add_sculpted_rock(
+                W(bx, by + bsy * 0.35, bz), (bsx, bsy, bsz),
+                _sandstone_col_fn((0.46, 0.35, 0.24), by - 1.0, by + bsy),
+                mat_id=MAT_SAND, seed=seed_base + bi * 3.7, subdiv=1, crag=0.38, smooth_deg=24.0,
             )
 
     for (ox, oz, sx, sy, sz, yaw) in [
@@ -1340,15 +1451,33 @@ def build_oilyard_exterior():
     b.add_cyl(W(cr_x, cr_b + 13.0, cr_z), W(cr_x + 4.4, cr_b + 13.0, cr_z - 1.5), 0.36, 0.36, segs=10, color=c_steel, mat_id=MAT_STRUCT)
     for py_c in (cr_b + 7.0, cr_b + 14.0):
         b.add_box(W(cr_x + 2.2, py_c, cr_z - 0.7), (3.8, 0.14, 1.45), c_dark, MAT_STRUCT)
-    # Twin distant white-grey spherical LPG Horton storage tanks on steel legs
+    # Twin distant weathered matte-painted LPG Horton spheres with dark equatorial weld band & cross-braced legs
+    def _lpg_matte_col(co, n):
+        dust = max(0.0, 1.0 - max(0.0, n.y * 0.5 + 0.5)) * 0.10
+        v = noise.noise(Vector((co.x * 0.35, co.y * 0.35, co.z * 0.35))) * 0.04
+        return (0.54 + v - dust, 0.50 + v - dust, 0.44 + v - dust * 0.85)
+
     for (hx, hz) in ((-35.0, -56.0), (-28.5, -54.0)):
-        hb = mesa_height(hx, -hz) - 0.3
-        b.add_sphere(W(hx, hb + 4.2, hz), 2.55, (0.72, 0.69, 0.62), MAT_STRUCT, segs=16, rings=10)
-        for li in range(4):
-            la = li * math.pi * 0.5 + 0.4
-            b.add_cyl(W(hx + math.cos(la) * 2.1, hb, hz + math.sin(la) * 2.1),
-                      W(hx + math.cos(la) * 2.1, hb + 4.2, hz + math.sin(la) * 2.1),
-                      0.16, 0.14, segs=6, color=c_steel, mat_id=MAT_STRUCT)
+        hb = mesa_height(hx, -hz) - 0.65
+        # Dusty matte desert-khaki painted tank sphere (MAT_CONC -> matte industrial paint, zero soap-bubble shine!)
+        b.add_sphere(W(hx, hb + 4.4, hz), 2.55, _lpg_matte_col, MAT_CONC, segs=16, rings=10)
+        # Dark weathered-steel equatorial weld seam band + top relief valve neck
+        b.add_tube(W(hx, hb + 4.28, hz), W(hx, hb + 4.52, hz), 2.59, 2.48, segs=16, color=(0.24, 0.23, 0.22), mat_id=MAT_STRUCT)
+        b.add_cyl(W(hx, hb + 6.85, hz), W(hx, hb + 7.45, hz), 0.24, 0.20, segs=8, color=c_steel, mat_id=MAT_STRUCT)
+        # 6 structural steel support legs + diagonal cross-bracing tie rods seated deeply into desert slope
+        n_legs = 6
+        leg_pts = []
+        for li in range(n_legs):
+            la = li * (2.0 * math.pi / n_legs) + 0.25
+            lx = hx + math.cos(la) * 2.22
+            lz = hz + math.sin(la) * 2.22
+            leg_pts.append((lx, lz))
+            b.add_cyl(W(lx, hb - 0.35, lz), W(lx, hb + 4.4, lz), 0.16, 0.14, segs=6, color=(0.26, 0.26, 0.27), mat_id=MAT_STRUCT)
+        for li in range(n_legs):
+            ax_l, az_l = leg_pts[li]
+            bx_l, bz_l = leg_pts[(li + 1) % n_legs]
+            b.add_cyl(W(ax_l, hb + 0.9, az_l), W(bx_l, hb + 3.1, bz_l), 0.055, 0.055, segs=5, color=c_dark, mat_id=MAT_STRUCT)
+            b.add_cyl(W(bx_l, hb + 0.9, bz_l), W(ax_l, hb + 3.1, az_l), 0.055, 0.055, segs=5, color=c_dark, mat_id=MAT_STRUCT)
 
     # 3 Distant Arid Oilfield Nodding Pumpjacks seated firmly on exterior dune height
     add_pumpjack(b, -32.0, -34.0, base_y=mesa_height(-32.0,  34.0) - 0.15, yaw= 0.45, scale=1.25)
@@ -1424,28 +1553,21 @@ def build_oilyard_exterior():
         b.add_cyl(W(rx_c, top_y + 0.05, rz_c), W(rx_c, top_y + 1.55, rz_c), 0.032, 0.028, segs=5, color=c_dark, mat_id=MAT_STEEL)
     b.add_tube(W(fx, top_y + 1.48, fz), W(fx, top_y + 1.62, fz), 0.60, 0.48, segs=12, color=c_dark, mat_id=MAT_STEEL)
 
-    # Multi-tongued tapered ember flame tip (curving naturally with arid desert breeze toward -X/+Z)
+    # Dark scorched-steel burner crown collar + 3 pilot igniter nozzles + compact glowing pilot core
+    # (Rigid geometric flame cones removed; runtime emits soft alpha-blended flame & smoke wisps!)
     flame_y = top_y + 1.32
-    # Incandescent white-gold inner core tongue
-    b.add_cyl(W(fx, flame_y, fz), W(fx - 0.18, flame_y + 1.25, fz + 0.12), 0.30, 0.04, segs=8, color=(1.0, 0.86, 0.42), mat_id=MAT_EMISS)
-    # 5 layered asymmetric tapered orange-amber flame tongues
-    flame_tongues = [
-        (( 0.00, 0.00), (-0.42, 2.75,  0.24), 0.34, 0.03, (1.0, 0.56, 0.12)),
-        ((-0.14, 0.10), (-0.75, 2.20,  0.42), 0.24, 0.02, (0.98, 0.42, 0.08)),
-        (( 0.16,-0.08), (-0.28, 2.35,  0.10), 0.22, 0.02, (1.0, 0.64, 0.16)),
-        (( 0.06, 0.16), (-0.52, 1.85,  0.52), 0.20, 0.02, (0.94, 0.34, 0.06)),
-        ((-0.12,-0.14), (-0.36, 1.65, -0.06), 0.18, 0.02, (0.96, 0.48, 0.10)),
-    ]
-    for ((ox0, oz0), (dx1, dy1, dz1), r0_f, r1_f, fcol) in flame_tongues:
-        b.add_cyl(
-            W(fx + ox0, flame_y + 0.05, fz + oz0),
-            W(fx + dx1, flame_y + dy1, fz + dz1),
-            r0_f, r1_f, segs=7, color=fcol, mat_id=MAT_EMISS,
-        )
-    # Solid smoke spheres removed (Wave 3B emits volumetric alpha-blended smoke wisps above flare tip!)
-    flare_tip_x = fx - 0.42
-    flare_tip_y = flame_y + 2.75
-    flare_tip_z = fz + 0.24
+    b.add_tube(W(fx, top_y + 1.25, fz), W(fx, top_y + 1.78, fz), 0.46, 0.34, segs=12, color=(0.09, 0.09, 0.10), mat_id=MAT_STRUCT)
+    for pi_a in range(3):
+        ang_p = pi_a * (2.0 * math.pi / 3.0) + 0.4
+        px_p = fx + math.cos(ang_p) * 0.48
+        pz_p = fz + math.sin(ang_p) * 0.48
+        b.add_cyl(W(px_p, top_y + 0.90, pz_p), W(fx + math.cos(ang_p) * 0.34, top_y + 1.72, fz + math.sin(ang_p) * 0.34),
+                  0.042, 0.028, segs=6, color=(0.12, 0.12, 0.13), mat_id=MAT_STRUCT)
+    # Subtle compact glowing pilot ember core nestled cleanly inside burner lip (zero tall yellow pyramid!)
+    b.add_sphere(W(fx, flame_y + 0.24, fz), (0.24, 0.28, 0.24), (1.0, 0.56, 0.14), MAT_EMISS, segs=10, rings=6)
+    flare_tip_x = fx
+    flare_tip_y = flame_y + 0.52
+    flare_tip_z = fz
     print(f"[OilYard Flare] Burner base=({fx:.3f}, {flame_y:.3f}, {fz:.3f}), Ember tip=({flare_tip_x:.3f}, {flare_tip_y:.3f}, {flare_tip_z:.3f})")
 
     # 4 Industrial Perimeter Floodlight Towers positioned just outside compound corners (±20.9, ±20.9)
@@ -1473,16 +1595,17 @@ def build_oilyard_exterior():
             b.add_cyl(W(px + ix, top_y - 0.45, pz), W(px + ix, top_y - 0.26, pz), 0.045, 0.032, segs=6, color=(0.45, 0.48, 0.50), mat_id=MAT_STEEL)
         pole_tops.append((px, top_y - 0.30, pz))
 
-    # Connect utility poles along West and East lines + tap lines into corner floodlight towers
+    # Connect utility poles along West and East lines + tap lines with smooth multi-segment catenary sag & weathered-steel albedo
+    c_line = (0.14, 0.14, 0.15)
     for (ia, ib) in ((0, 1), (1, 2), (3, 4), (4, 5)):
         pa, pb = pole_tops[ia], pole_tops[ib]
         for ox in (-1.05, 1.05):
-            b.add_catenary(W(pa[0] + ox, pa[1], pa[2]), W(pb[0] + ox, pb[1], pb[2]), sag=0.85, radius=0.022, steps=10, color=c_dark)
+            b.add_catenary(W(pa[0] + ox, pa[1], pa[2]), W(pb[0] + ox, pb[1], pb[2]), sag=1.18, radius=0.025, steps=12, segs=6, color=c_line, mat_id=MAT_STRUCT)
     # Tap catenary lines from outer poles to corner floodlight masts
-    b.add_catenary(W(pole_tops[0][0], pole_tops[0][1], pole_tops[0][2]), W(-20.9, 12.2, -20.9), sag=0.35, radius=0.018, steps=8, color=c_dark)
-    b.add_catenary(W(pole_tops[2][0], pole_tops[2][1], pole_tops[2][2]), W(-20.9, 12.2,  20.9), sag=0.35, radius=0.018, steps=8, color=c_dark)
-    b.add_catenary(W(pole_tops[3][0], pole_tops[3][1], pole_tops[3][2]), W( 20.9, 12.2, -20.9), sag=0.35, radius=0.018, steps=8, color=c_dark)
-    b.add_catenary(W(pole_tops[5][0], pole_tops[5][1], pole_tops[5][2]), W( 20.9, 12.2,  20.9), sag=0.35, radius=0.018, steps=8, color=c_dark)
+    b.add_catenary(W(pole_tops[0][0], pole_tops[0][1], pole_tops[0][2]), W(-20.9, 12.2, -20.9), sag=0.50, radius=0.021, steps=10, segs=6, color=c_line, mat_id=MAT_STRUCT)
+    b.add_catenary(W(pole_tops[2][0], pole_tops[2][1], pole_tops[2][2]), W(-20.9, 12.2,  20.9), sag=0.50, radius=0.021, steps=10, segs=6, color=c_line, mat_id=MAT_STRUCT)
+    b.add_catenary(W(pole_tops[3][0], pole_tops[3][1], pole_tops[3][2]), W( 20.9, 12.2, -20.9), sag=0.50, radius=0.021, steps=10, segs=6, color=c_line, mat_id=MAT_STRUCT)
+    b.add_catenary(W(pole_tops[5][0], pole_tops[5][1], pole_tops[5][2]), W( 20.9, 12.2,  20.9), sag=0.50, radius=0.021, steps=10, segs=6, color=c_line, mat_id=MAT_STRUCT)
 
     return b.export(
         os.path.join(OUT_DIR, "oilyard_exterior.snapmesh"),

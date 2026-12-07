@@ -64,9 +64,9 @@ fn lumaSRGB(c : vec3<f32>) -> f32 {
 }
 
 fn bloomPrefilterTap(c : vec3<f32>) -> vec3<f32> {
-  let clean = min(max(c, vec3<f32>(0.0)), vec3<f32>(12.0));
+  let clean = min(max(c, vec3<f32>(0.0)), vec3<f32>(10.0));
   let lum = lumaHDR(clean);
-  let knee = smoothstep(1.05, 2.05, lum);
+  let knee = smoothstep(1.16, 2.25, lum);
   return clean * knee;
 }
 

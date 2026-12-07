@@ -36,7 +36,7 @@ COL_POLY     = (0.14, 0.14, 0.15)
 COL_TAN      = (0.54, 0.46, 0.34)
 COL_TAN_DARK = (0.39, 0.34, 0.26)
 COL_STEEL    = (0.48, 0.50, 0.54)
-COL_CHROME   = (0.79, 0.81, 0.85)
+COL_CHROME   = (0.48, 0.50, 0.53)
 COL_GLOVE    = (0.21, 0.20, 0.18)
 COL_KNUCKLE  = (0.13, 0.13, 0.14)
 COL_SLEEVE   = (0.46, 0.41, 0.32)
@@ -180,9 +180,9 @@ def add_pistol_two_hand_grip(b, grip_center=(0.0, -0.058, -0.042)):
     """Two-handed modern tactical Weaver/isosceles pistol grip with fuller contoured gloved fingers."""
     gx, gy, gz = grip_center
 
-    # Right firing hand wrapping rear & right side of polymer grip
-    b.add_subsurf_box((gx + 0.018, gy + 0.006, gz - 0.006), (0.014, 0.034, 0.028), COL_GLOVE, MAT_CLOTH, levels=1, crease_amp=0.0008)
-    b.add_subsurf_box((gx + 0.026, gy + 0.014, gz + 0.007), (0.006, 0.021, 0.014), COL_KNUCKLE, MAT_POLYMER, levels=1)
+    # Right firing hand hugging rear & right side of polymer grip cleanly
+    b.add_subsurf_box((gx + 0.016, gy + 0.007, gz - 0.005), (0.0135, 0.034, 0.028), COL_GLOVE, MAT_CLOTH, levels=1, crease_amp=0.0008)
+    b.add_subsurf_box((gx + 0.024, gy + 0.014, gz + 0.007), (0.0058, 0.021, 0.014), COL_KNUCKLE, MAT_POLYMER, levels=1)
     # 3 fuller jointed right fingers wrapped around front strap
     for fi in range(3):
         fy = gy + 0.009 - fi * 0.015
@@ -198,9 +198,9 @@ def add_pistol_two_hand_grip(b, grip_center=(0.0, -0.058, -0.042)):
     b.add_cyl((gx - 0.015, gy + 0.030, gz - 0.012), (gx - 0.023, gy + 0.037, gz + 0.006), 0.0080, 0.0072, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
     b.add_cyl((gx - 0.023, gy + 0.037, gz + 0.006), (gx - 0.022, gy + 0.039, gz + 0.022), 0.0070, 0.0060, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
 
-    # Left support hand cupping cleanly over right fingers with thumbs-forward grip
-    b.add_subsurf_box((gx - 0.020, gy + 0.001, gz + 0.004), (0.014, 0.034, 0.030), COL_GLOVE, MAT_CLOTH, levels=1, crease_amp=0.0008)
-    b.add_subsurf_box((gx - 0.028, gy + 0.006, gz + 0.016), (0.006, 0.021, 0.014), COL_KNUCKLE, MAT_POLYMER, levels=1)
+    # Left support hand cupping snugly over polymer grip & right fingers with thumbs-forward grip
+    b.add_subsurf_box((gx - 0.018, gy + 0.002, gz + 0.003), (0.0135, 0.034, 0.030), COL_GLOVE, MAT_CLOTH, levels=1, crease_amp=0.0008)
+    b.add_subsurf_box((gx - 0.026, gy + 0.007, gz + 0.015), (0.0058, 0.021, 0.014), COL_KNUCKLE, MAT_POLYMER, levels=1)
     # 4 fuller jointed left support fingers wrapping smoothly around outside of right fingers
     for fi in range(4):
         fy = gy + 0.011 - fi * 0.0145
@@ -209,7 +209,7 @@ def add_pistol_two_hand_grip(b, grip_center=(0.0, -0.058, -0.042)):
         p_tp = (gx + 0.017, fy, gz + 0.027)
         b.add_cyl(p_kn, p_md, 0.0075, 0.0069, segs=12, color=COL_GLOVE, mat_id=MAT_CLOTH)
         b.add_cyl(p_md, p_tp, 0.0068, 0.0060, segs=12, color=COL_GLOVE, mat_id=MAT_CLOTH)
-        b.add_sphere(p_md, 0.0068, COL_KNUCKLE, MAT_POLYMER, segs=8, rings=6)
+        b.add_sphere(p_md, 0.0068, COL_KNUCKLE, MAT_POLYMER, segs=6, rings=4)
     # Left support thumb indexed forward along left frame dust cover
     b.add_cyl((gx - 0.023, gy + 0.025, gz + 0.009), (gx - 0.022, gy + 0.034, gz + 0.034), 0.0080, 0.0070, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
     b.add_cyl((gx - 0.022, gy + 0.034, gz + 0.034), (gx - 0.020, gy + 0.038, gz + 0.058), 0.0068, 0.0058, segs=10, color=COL_GLOVE, mat_id=MAT_CLOTH)
@@ -229,8 +229,9 @@ def add_pistol_two_hand_grip(b, grip_center=(0.0, -0.058, -0.042)):
     lw1 = (gx - 0.048, gy - 0.036, gz - 0.058)
     l_end = (-0.150, -0.175, -0.255)
     _loft_arm(b, [(lw0, 0.025, 0.023), (lw1, 0.029, 0.027)], COL_GLOVE, MAT_CLOTH, cloth_amp=0.0008, segs=12)
-    # Tightly contoured wrist watch strap & bezel aligned with left forearm normal (ZERO floating slab!)
-    _add_contoured_wrist_watch(b, lw0, lw1, l_end, wrist_rx=0.029, wrist_rz=0.027)
+    # Tightly contoured wrist watch strap & bezel seated cleanly at glove-to-sleeve wrist cuff (ZERO floating slab!)
+    lw_watch = (lw0[0] * 0.25 + lw1[0] * 0.75, lw0[1] * 0.25 + lw1[1] * 0.75, lw0[2] * 0.25 + lw1[2] * 0.75)
+    _add_contoured_wrist_watch(b, lw0, lw_watch, l_end, wrist_rx=0.0285, wrist_rz=0.0265)
     _loft_arm(b, [
         (lw1, 0.030, 0.028),
         (((lw1[0] + l_end[0]) * 0.5, (lw1[1] + l_end[1]) * 0.5, (lw1[2] + l_end[2]) * 0.5), 0.038, 0.036),
@@ -506,26 +507,32 @@ def build_deagle_sidearm():
     """
     b = SnapMeshBuilder()
 
-    # 1. HEAVY ANGULAR BRUSHED STAINLESS/CHROME SLIDE WITH CRISP MACHINED 45-DEG BEVELS
-    # Rear reciprocating slide lower flank block (z in [-0.088, +0.026], y in [0.020, 0.052])
-    b.add_box((0.0, 0.036, -0.031), (0.0186, 0.016, 0.058), COL_CHROME, MAT_STEEL, bevel=0.0026, segments=2)
+    # 1. HEAVY ANGULAR BRUSHED STAINLESS SLIDE WITH CRISP MACHINED 45-DEG BEVELS
+    # Forward smooth slide flank (z in [-0.028, +0.027]) + rear tail cap (z in [-0.089, -0.083])
+    b.add_box((0.0, 0.036, -0.0005), (0.0186, 0.016, 0.0275), COL_CHROME, MAT_STEEL, bevel=0.0024, segments=2)
+    b.add_box((0.0, 0.036, -0.0860), (0.0186, 0.016, 0.0032), COL_CHROME, MAT_STEEL, bevel=0.0016, segments=1)
+    # Inset serration-zone inner core (half-width 0.0173) so machined cocking grooves sit truly recessed inside 0.0186 flank
+    b.add_box((0.0, 0.036, -0.0555), (0.0173, 0.0156, 0.0295), COL_CHROME, MAT_STEEL, bevel=0.0020, segments=1)
     # Machined angled upper slide bevels & flat top deck (angular trapezoidal profile!)
     b.add_box((0.0, 0.055, -0.031), (0.0132, 0.0065, 0.057), COL_CHROME, MAT_STEEL, bevel=0.0022, segments=2)
     for sx in (-1.0, 1.0):
         b.add_box((sx * 0.0156, 0.0535, -0.031), (0.0036, 0.0068, 0.056), COL_CHROME, MAT_STEEL, bevel=0.0014, segments=1, rot_xyz=(0.0, 0.0, -sx * 0.68))
-    # Recessed rear firing-pin stop plate + extractor slot on right slide flank
+    # Recessed rear firing-pin stop plate + flush extractor plate on right slide flank
     b.add_box((0.0, 0.041, -0.089), (0.0068, 0.012, 0.0018), COL_DARKMET, MAT_METAL, bevel=0.0005, segments=1)
-    b.add_box((0.0188, 0.044, 0.010), (0.0014, 0.0038, 0.016), COL_GUNMETAL, MAT_METAL)
+    b.add_box((0.0182, 0.044, 0.010), (0.0006, 0.0036, 0.015), COL_GUNMETAL, MAT_METAL)
     # Forward slide side rails flanking the iconic fixed barrel (z in [0.024, 0.114])
-    b.add_box((-0.0152, 0.034, 0.068), (0.0044, 0.014, 0.046), COL_CHROME, MAT_STEEL, bevel=0.0018, segments=2)
-    b.add_box(( 0.0152, 0.034, 0.068), (0.0044, 0.014, 0.046), COL_CHROME, MAT_STEEL, bevel=0.0018, segments=2)
+    b.add_box((-0.0152, 0.034, 0.068), (0.0044, 0.014, 0.046), COL_CHROME, MAT_STEEL, bevel=0.0018, segments=1)
+    b.add_box(( 0.0152, 0.034, 0.068), (0.0044, 0.014, 0.046), COL_CHROME, MAT_STEEL, bevel=0.0018, segments=1)
     # Dramatic open top/right ejection port recess + dark steel breech block & bolt face
     b.add_box((0.002, 0.042, 0.046), (0.012, 0.012, 0.025), COL_DARKMET, MAT_METAL, bevel=0.0015, segments=1)
-    # 9 crisp angled rear cocking serrations on both sides of slide
+    # 9 flush-machined angled rear cocking serrations (steel lands flush at 0.0186 + dark recessed groove strips at x=+/-0.0176, width 0.0009)
     for si in range(9):
-        zs = -0.080 + si * 0.0056
-        b.add_box((-0.0190, 0.037, zs), (0.0016, 0.0135, 0.0018), COL_DARKMET, MAT_METAL, rot_xyz=(0.18, 0.0, 0.0))
-        b.add_box(( 0.0190, 0.037, zs), (0.0016, 0.0135, 0.0018), COL_DARKMET, MAT_METAL, rot_xyz=(0.18, 0.0, 0.0))
+        zs = -0.079 + si * 0.0056
+        for sx in (-1.0, 1.0):
+            # Flush brushed-steel land rib between grooves (outer face = 0.0186, zero protrusion!)
+            b.add_box((sx * 0.0179, 0.0365, zs + 0.0028), (0.0007, 0.0130, 0.0016), COL_CHROME, MAT_STEEL, rot_xyz=(0.18, 0.0, 0.0))
+            # Dark recessed groove strip cleanly inset at x = +/-0.0176 (full width 0.0009 <= 0.0010)
+            b.add_box((sx * 0.0176, 0.0365, zs), (0.00045, 0.0128, 0.0011), COL_DARKMET, MAT_METAL, rot_xyz=(0.18, 0.0, 0.0))
     # Ambidextrous wing thumb safety levers at rear of slide
     for side in (-1.0, 1.0):
         b.add_box((side * 0.0218, 0.035, -0.068), (0.0042, 0.0055, 0.014), COL_DARKMET, MAT_METAL, bevel=0.0012, segments=1)
@@ -567,17 +574,18 @@ def build_deagle_sidearm():
     b.add_box((0.0, -0.058, -0.045), (0.0188, 0.050, 0.025), COL_POLY, MAT_POLYMER, bevel=0.0055, segments=2, rot_xyz=(-0.26, 0.0, 0.0))
     b.add_box((0.0, -0.114, -0.057), (0.0175, 0.0085, 0.030), COL_CHROME, MAT_STEEL, bevel=0.0022, segments=1, rot_xyz=(-0.26, 0.0, 0.0))
 
-    # 5. CRISP 3-DOT GREEN TRITIUM COMBAT IRON SIGHTS (exact sightline y = 0.070!)
-    b.add_box((0.0, 0.062, -0.072), (0.0145, 0.0040, 0.0085), COL_DARKMET, MAT_METAL, bevel=0.0010, segments=1)
-    b.add_box((-0.0085, 0.0695, -0.072), (0.0048, 0.0058, 0.0075), COL_DARKMET, MAT_METAL, bevel=0.0010, segments=1)
-    b.add_box(( 0.0085, 0.0695, -0.072), (0.0048, 0.0058, 0.0075), COL_DARKMET, MAT_METAL, bevel=0.0010, segments=1)
-    b.add_sphere((-0.0068, 0.070, -0.0762), 0.0011, (0.16, 1.0, 0.36), MAT_EMISSIVE, segs=8, rings=6)
-    b.add_sphere(( 0.0068, 0.070, -0.0762), 0.0011, (0.16, 1.0, 0.36), MAT_EMISSIVE, segs=8, rings=6)
+    # 5. AUTHENTIC LOW-PROFILE NOVAK 3-DOT GREEN TRITIUM COMBAT SIGHTS (exact sightline y = 0.070!)
+    b.add_box((0.0, 0.0625, -0.070), (0.0108, 0.0022, 0.0092), COL_DARKMET, MAT_METAL, bevel=0.0008, segments=1)
+    # Sleek forward-swept low-profile Novak rear sight wings flanking crisp U-notch
+    b.add_box((-0.0064, 0.0672, -0.073), (0.0029, 0.0036, 0.0056), COL_DARKMET, MAT_METAL, bevel=0.0008, segments=1, rot_xyz=(-0.20, 0.0, 0.0))
+    b.add_box(( 0.0064, 0.0672, -0.073), (0.0029, 0.0036, 0.0056), COL_DARKMET, MAT_METAL, bevel=0.0008, segments=1, rot_xyz=(-0.20, 0.0, 0.0))
+    b.add_sphere((-0.0062, 0.0692, -0.0780), 0.0010, (0.16, 1.0, 0.36), MAT_EMISSIVE, segs=6, rings=4)
+    b.add_sphere(( 0.0062, 0.0692, -0.0780), 0.0010, (0.16, 1.0, 0.36), MAT_EMISSIVE, segs=6, rings=4)
     b.add_prism_strip(
         [(0.058, 0.194), (0.058, 0.214), (0.073, 0.200), (0.073, 0.194)],
         0.0024, COL_DARKMET, MAT_METAL, bevel=0.0006,
     )
-    b.add_sphere((0.0, 0.070, 0.1932), 0.0012, (0.18, 1.0, 0.38), MAT_EMISSIVE, segs=8, rings=6)
+    b.add_sphere((0.0, 0.070, 0.1932), 0.0012, (0.18, 1.0, 0.38), MAT_EMISSIVE, segs=6, rings=4)
 
     # 6. TWO-HANDED TACTICAL PISTOL GRIP
     add_pistol_two_hand_grip(b, grip_center=(0.0, -0.058, -0.042))

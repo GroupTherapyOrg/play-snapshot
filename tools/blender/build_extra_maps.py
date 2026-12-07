@@ -240,12 +240,29 @@ def _add_airport_counter(b, spec, x0, x1, y0, y1, z0, z1, front_col, silver_col,
     body_y1 = y1 - top_h
     b.add_box(W(cx, 0.5 * (body_y0 + body_y1), cz), (hx - 0.01, 0.5 * (body_y1 - body_y0), hz - 0.01),
               front_col, MAT_ARCH, bevel=0.018, segments=1)
-    # 3. Brushed silver horizontal reveal trim band at mid-height
-    b.add_box(W(cx, body_y0 + 0.52 * (body_y1 - body_y0), cz), (hx + 0.008, 0.025, hz + 0.008),
-              silver_col, MAT_ARCH, bevel=0.006, segments=1)
-    # 4. Warm off-white cantilevered laminate countertop
+    # 3. Beveled brushed-aluminum horizontal reveal band & vertical architectural panel dividers
+    c_brushed = (0.65, 0.68, 0.72)
+    b.add_box(W(cx, body_y0 + 0.52 * (body_y1 - body_y0), cz), (hx + 0.010, 0.024, hz + 0.010),
+              c_brushed, MAT_STRUCT, bevel=0.006, segments=1)
+    b.add_box(W(cx, body_y0 + 0.025, cz), (hx + 0.006, 0.018, hz + 0.006),
+              (0.16, 0.18, 0.21), MAT_STRUCT)
+    if (x1 - x0) >= (z1 - z0):
+        n_div = max(2, int((x1 - x0) / 1.45))
+        for di in range(1, n_div):
+            dx = x0 + (x1 - x0) * (di / float(n_div))
+            b.add_box(W(dx, 0.5 * (body_y0 + body_y1), cz), (0.016, 0.48 * (body_y1 - body_y0), hz + 0.006),
+                      c_brushed, MAT_STRUCT)
+    else:
+        n_div = max(2, int((z1 - z0) / 1.45))
+        for di in range(1, n_div):
+            dz = z0 + (z1 - z0) * (di / float(n_div))
+            b.add_box(W(cx, 0.5 * (body_y0 + body_y1), dz), (hx + 0.006, 0.48 * (body_y1 - body_y0), 0.016),
+                      c_brushed, MAT_STRUCT)
+    # 4. Warm off-white cantilevered laminate countertop + beveled brushed-aluminum bullnose edge trim
     b.add_box(W(cx, y1 - 0.5 * top_h, cz), (hx + 0.03, 0.5 * top_h, hz + 0.03),
               lam_col, MAT_ARCH, bevel=0.016, segments=2)
+    b.add_box(W(cx, y1 - top_h - 0.014, cz), (hx + 0.036, 0.015, hz + 0.036),
+              c_brushed, MAT_STRUCT, bevel=0.006, segments=1)
     # 5. Detailed sculpted check-in monitors, VESA stands, angled keyboards, mice & boarding-pass scanners
     if add_monitors:
         span_x = x1 - x0
@@ -386,42 +403,42 @@ def _add_hangar_door_trim(b, axis, pos_fixed, span_a, span_b, height, wall_thick
         # Wall lies at X = pos_fixed, opening spans Z in [span_a, span_b]
         for zj in (span_a, span_b):
             b.add_box(W(pos_fixed, height * 0.5, zj), (wall_thick * 0.58, height * 0.5 + 0.04, jamb_t * 0.5),
-                      c_dark, MAT_STEEL, bevel=0.015, segments=1)
+                      c_dark, MAT_STRUCT, bevel=0.015, segments=1)
             # Side roller guide tracks
             for sgn in (-1.0, 1.0):
                 b.add_box(W(pos_fixed + sgn * (wall_thick * 0.55), height * 0.5, zj),
-                          (0.055, height * 0.5, 0.07), c_steel, MAT_STEEL, bevel=0.008, segments=1)
-        # Heavy steel header lintel
+                          (0.048, height * 0.5, 0.065), c_steel, MAT_STRUCT, bevel=0.008, segments=1)
+        # Heavy steel header lintel + clean bottom flange lip
         b.add_box(W(pos_fixed, height + lintel_h * 0.5, mid),
-                  (wall_thick * 0.64, lintel_h * 0.5, half_span + jamb_t), c_dark, MAT_STEEL, bevel=0.02, segments=1)
-        # Rolled steel shutter housing box + visible rolled corrugated drum on BOTH faces (or yard-facing side)
-        b.add_box(W(pos_fixed, height + lintel_h + shutter_h * 0.45, mid),
-                  (protrude, shutter_h * 0.5, half_span + 0.18), c_steel, MAT_STEEL, bevel=0.035, segments=1)
-        b.add_cyl(W(pos_fixed, height + lintel_h + 0.06, span_a - 0.05),
-                  W(pos_fixed, height + lintel_h + 0.06, span_b + 0.05),
-                  shutter_r, shutter_r, segs=14, color=c_dark, mat_id=MAT_DRUM)
-        # End-cap motor housing box on one side
-        b.add_box(W(pos_fixed, height + lintel_h + shutter_h * 0.42, span_b + 0.30),
-                  (protrude * 0.85, shutter_h * 0.36, 0.18), c_dark, MAT_STEEL, bevel=0.02, segments=1)
+                  (wall_thick * 0.66, lintel_h * 0.5, half_span + jamb_t), c_dark, MAT_STRUCT, bevel=0.018, segments=1)
+        # Clean enclosed rolled-shutter hood seated strictly ABOVE lintel (zero overlapping drum clipping!)
+        hood_cy = height + lintel_h + shutter_h * 0.52
+        b.add_box(W(pos_fixed, hood_cy, mid),
+                  (protrude, shutter_h * 0.48, half_span + 0.16), c_steel, MAT_STRUCT, bevel=0.028, segments=1)
+        b.add_box(W(pos_fixed, height + lintel_h + 0.04, mid),
+                  (protrude * 0.88, 0.032, half_span + 0.08), c_dark, MAT_STRUCT)
+        # End-cap motor housing box flush on south end
+        b.add_box(W(pos_fixed, hood_cy, span_b + 0.28),
+                  (protrude * 0.82, shutter_h * 0.38, 0.14), c_dark, MAT_STRUCT, bevel=0.018, segments=1)
         if is_main_bay:
             # Safety-yellow bumper bollards tucked tight at left/right bay jambs
             for zj, z_off in ((span_a, -0.26), (span_b, 0.26)):
                 b.add_cyl(W(pos_fixed, -0.02, zj + z_off), W(pos_fixed, 1.05, zj + z_off),
                           0.11, 0.11, segs=12, color=c_yellow, mat_id=MAT_HAZARD)
                 b.add_cyl(W(pos_fixed, 0.96, zj + z_off), W(pos_fixed, 1.08, zj + z_off),
-                          0.115, 0.09, segs=12, color=c_dark, mat_id=MAT_STEEL)
+                          0.115, 0.09, segs=12, color=c_dark, mat_id=MAT_STRUCT)
     else:
         # Wall lies at Z = pos_fixed, opening spans X in [span_a, span_b]
         for xj in (span_a, span_b):
             b.add_box(W(xj, height * 0.5, pos_fixed), (jamb_t * 0.5, height * 0.5 + 0.04, wall_thick * 0.58),
-                      c_dark, MAT_STEEL, bevel=0.015, segments=1)
+                      c_dark, MAT_STRUCT, bevel=0.015, segments=1)
         b.add_box(W(mid, height + lintel_h * 0.5, pos_fixed),
-                  (half_span + jamb_t, lintel_h * 0.5, wall_thick * 0.64), c_dark, MAT_STEEL, bevel=0.02, segments=1)
-        b.add_box(W(mid, height + lintel_h + shutter_h * 0.45, pos_fixed),
-                  (half_span + 0.14, shutter_h * 0.5, protrude), c_steel, MAT_STEEL, bevel=0.03, segments=1)
-        b.add_cyl(W(span_a - 0.04, height + lintel_h + 0.04, pos_fixed),
-                  W(span_b + 0.04, height + lintel_h + 0.04, pos_fixed),
-                  shutter_r, shutter_r, segs=12, color=c_dark, mat_id=MAT_DRUM)
+                  (half_span + jamb_t, lintel_h * 0.5, wall_thick * 0.66), c_dark, MAT_STRUCT, bevel=0.018, segments=1)
+        hood_cy = height + lintel_h + shutter_h * 0.52
+        b.add_box(W(mid, hood_cy, pos_fixed),
+                  (half_span + 0.14, shutter_h * 0.48, protrude), c_steel, MAT_STRUCT, bevel=0.025, segments=1)
+        b.add_box(W(mid, height + lintel_h + 0.04, pos_fixed),
+                  (half_span + 0.06, 0.030, protrude * 0.88), c_dark, MAT_STRUCT)
 
 
 def _make_aircraft_alum_fn(base_rgb, soot_axis_val=None, soot_dir=1.0, oil_strength=0.16):
@@ -512,28 +529,45 @@ def _add_hero_jet_nacelle(b, nx, nz, yaw_n, c_alum, c_dark, c_steel):
             nz + s * ax[2] + r_off * rgt[2] + u_off * up[2],
         )
 
-    c_cowl = (0.58, 0.61, 0.65)
-    c_titanium = (0.66, 0.70, 0.76)
-    c_lip = (0.80, 0.82, 0.85)
+    c_cowl = (0.50, 0.52, 0.55)
+    c_titanium = (0.58, 0.62, 0.67)
+    c_lip = (0.58, 0.60, 0.63)
 
-    c_cowl_fn = _make_aircraft_alum_fn((0.64, 0.66, 0.69), oil_strength=0.18)
-    c_aft_fn  = _make_aircraft_alum_fn((0.40, 0.41, 0.44), oil_strength=0.22)
+    c_cowl_fn = _make_aircraft_alum_fn((0.52, 0.54, 0.57), oil_strength=0.22)
+    c_aft_fn  = _make_aircraft_alum_fn((0.36, 0.37, 0.40), oil_strength=0.26)
 
-    # 1. Tapered aerodynamic brushed aluminum intake cowling lip (front s = -1.38..-1.02, MAT_STRUCT)
-    b.add_tube(W(*P(-1.38)), W(*P(-1.24)), 0.88, 0.75, segs=28, color=c_lip, mat_id=MAT_STRUCT, smooth_deg=78.0)
-    b.add_tube(W(*P(-1.24)), W(*P(-1.02)), 0.96, 0.72, segs=28, color=c_lip, mat_id=MAT_STRUCT, smooth_deg=78.0)
-    # 2. Barrel-contoured weathered brushed-aluminum nacelle cowling with panel seams & aft exhaust soot (ZERO blood-red rust!)
-    b.add_tube(W(*P(-1.02)), W(*P(-0.36)), 0.99, 0.74, segs=28, color=c_cowl_fn, mat_id=MAT_STRUCT, smooth_deg=78.0)
-    b.add_tube(W(*P(-0.36)), W(*P( 0.42)), 0.99, 0.74, segs=28, color=c_cowl_fn, mat_id=MAT_STRUCT, smooth_deg=78.0)
-    b.add_tube(W(*P( 0.42)), W(*P( 1.00)), 0.94, 0.68, segs=28, color=c_aft_fn, mat_id=MAT_STRUCT, smooth_deg=78.0)
-    b.add_tube(W(*P( 1.00)), W(*P( 1.28)), 0.88, 0.66, segs=28, color=(0.24, 0.24, 0.26), mat_id=MAT_STRUCT, smooth_deg=78.0)
-    # Recessed dark panel seam rings & flush stainless cowling inspection latches
-    for s_ring, rr in ((-1.02, 0.985), (-0.36, 1.012), (0.42, 1.002), (1.00, 0.925)):
-        b.add_tube(W(*P(s_ring - 0.022)), W(*P(s_ring + 0.022)), rr, rr - 0.035, segs=28, color=c_dark, mat_id=MAT_GUNMET)
+    # 0. Heavy welded dark-steel engine cradle & wheel/frame chocks firmly sunk into desert sand (y = -0.05!)
+    # Twin longitudinal steel ground skid rails anchored at y = -0.05..0.11
+    for r_side in (-0.82, 0.82):
+        _add_oriented_box(b, P(-0.04, r_side, -cy + 0.03), ax, up, rgt, (1.02, 0.08, 0.11), c_dark, MAT_STRUCT)
+    # Front & rear cradle cross-beams + curved saddle stanchions + heavy angled steel chock blocks biting into sand
+    for s_crad in (-0.68, 0.56):
+        _add_oriented_box(b, P(s_crad, 0.0, -cy + 0.04), ax, up, rgt, (0.11, 0.09, 0.92), c_dark, MAT_STRUCT)
+        for r_side in (-0.74, 0.74):
+            # Angled cradle upright bracing the lower nacelle arc
+            _add_oriented_box(b, P(s_crad, r_side, -cy + 0.24), ax, up, rgt, (0.09, 0.26, 0.10), c_steel, MAT_STRUCT)
+            # Heavy wedged steel wheel chock block sunk firmly to y = -0.05 beside skid
+            _add_oriented_box(b, P(s_crad, r_side * 1.20, -cy + 0.11), ax, up, rgt, (0.14, 0.16, 0.12), (0.24, 0.23, 0.21), MAT_STRUCT, bevel=0.014, segments=1)
+
+    # 1. Layered rolled anti-ice brushed-aluminum intake lip + dark thermal separation groove (s = -1.36..-1.02)
+    b.add_tube(W(*P(-1.36)), W(*P(-1.26)), 0.87, 0.75, segs=20, color=c_lip, mat_id=MAT_STRUCT, smooth_deg=72.0)
+    b.add_tube(W(*P(-1.26)), W(*P(-1.22)), 0.90, 0.74, segs=20, color=c_dark, mat_id=MAT_GUNMET, smooth_deg=60.0)
+    b.add_tube(W(*P(-1.22)), W(*P(-1.02)), 0.96, 0.72, segs=20, color=c_lip, mat_id=MAT_STRUCT, smooth_deg=72.0)
+    # 2. Barrel-contoured weathered aerospace-aluminum cowling with riveted outer skin band grooves & aft soot
+    b.add_tube(W(*P(-1.02)), W(*P(-0.36)), 0.99, 0.74, segs=20, color=c_cowl_fn, mat_id=MAT_STRUCT, smooth_deg=72.0)
+    b.add_tube(W(*P(-0.36)), W(*P( 0.40)), 0.99, 0.74, segs=20, color=c_cowl_fn, mat_id=MAT_STRUCT, smooth_deg=72.0)
+    b.add_tube(W(*P( 0.40)), W(*P( 0.94)), 0.93, 0.68, segs=20, color=c_aft_fn, mat_id=MAT_STRUCT, smooth_deg=72.0)
+    b.add_tube(W(*P( 0.94)), W(*P( 1.20)), 0.86, 0.65, segs=20, color=(0.24, 0.24, 0.26), mat_id=MAT_STRUCT, smooth_deg=72.0)
+    # 6 riveted dark recessed circumferential outer skin band grooves breaking up the cylinder silhouette
+    for s_ring, rr in ((-1.02, 0.985), (-0.68, 1.004), (-0.36, 1.008), (0.04, 1.006), (0.40, 0.996), (0.94, 0.922)):
+        b.add_tube(W(*P(s_ring - 0.018)), W(*P(s_ring + 0.018)), rr, rr - 0.032, segs=20, color=c_dark, mat_id=MAT_GUNMET)
+    # Longitudinal riveted cowling panel hinge strakes + inspection access plates & latches on both flanks
     for side_s in (-1.0, 1.0):
-        _add_oriented_box(b, P(-0.04, side_s * 0.985, 0.14), ax, up, rgt, (0.28, 0.16, 0.022), (0.50, 0.52, 0.56), MAT_STRUCT, bevel=0.008, segments=1)
+        _add_oriented_box(b, P(-0.04, side_s * 0.994, 0.36), ax, up, rgt, (0.92, 0.022, 0.018), c_dark, MAT_GUNMET)
+        _add_oriented_box(b, P(-0.04, side_s * 0.994, -0.34), ax, up, rgt, (0.92, 0.022, 0.018), c_dark, MAT_GUNMET)
+        _add_oriented_box(b, P(-0.04, side_s * 0.985, 0.14), ax, up, rgt, (0.28, 0.16, 0.022), (0.44, 0.46, 0.50), MAT_STRUCT, bevel=0.008, segments=1)
         for lx_s in (-0.22, 0.14):
-            _add_oriented_box(b, P(lx_s, side_s * 1.002, 0.02), ax, up, rgt, (0.045, 0.022, 0.015), c_lip, MAT_BRASS)
+            _add_oriented_box(b, P(lx_s, side_s * 1.002, 0.02), ax, up, rgt, (0.045, 0.022, 0.015), c_lip, MAT_GUNMET)
     # 3. Deep dark recessed inner intake acoustic duct + rear fan bulkhead
     b.add_tube(W(*P(-1.12)), W(*P(0.24)), 0.735, 0.705, segs=24, color=c_dark, mat_id=MAT_GUNMET, smooth_deg=75.0)
     b.add_cyl(W(*P(0.14)), W(*P(0.36)), 0.71, 0.71, segs=20, color=(0.08, 0.09, 0.10), mat_id=MAT_GUNMET)
@@ -575,12 +609,12 @@ def _add_hero_jet_nacelle(b, nx, nz, yaw_n, c_alum, c_dark, c_steel):
         b_center = P(-0.14, r_mid * cb, r_mid * sb)
         _add_oriented_box(
             b, b_center, rad_v, ch_v, th_v,
-            (0.245, 0.088, 0.0085), c_titanium, MAT_STEEL, bevel=0.002, segments=1, smooth_deg=38.0,
+            (0.245, 0.088, 0.0085), c_titanium, MAT_STEEL, bevel=0.0, segments=1, smooth_deg=38.0,
         )
-    # 6. Rear burnt-steel turbine exhaust core nozzle + inner cone plug + top pylon stub
-    b.add_cyl(W(*P(0.65)), W(*P(1.48)), 0.50, 0.28, segs=18, color=(0.30, 0.30, 0.34), mat_id=MAT_GUNMET)
-    b.add_cyl(W(*P(1.25)), W(*P(1.70)), 0.24, 0.05, segs=14, color=(0.24, 0.22, 0.24), mat_id=MAT_GUNMET)
-    _add_oriented_box(b, P(0.05, 0.0, 1.00), ax, up, rgt, (0.62, 0.14, 0.16), c_dark, MAT_STEEL, bevel=0.02, segments=1)
+    # 6. Compact rear burnt-steel turbine exhaust core nozzle + inner cone plug + top pylon stub (clean forklift clearance)
+    b.add_cyl(W(*P(0.62)), W(*P(1.32)), 0.48, 0.27, segs=16, color=(0.30, 0.30, 0.34), mat_id=MAT_GUNMET)
+    b.add_cyl(W(*P(1.12)), W(*P(1.48)), 0.23, 0.05, segs=12, color=(0.24, 0.22, 0.24), mat_id=MAT_GUNMET)
+    _add_oriented_box(b, P(0.05, 0.0, 1.00), ax, up, rgt, (0.60, 0.14, 0.16), c_dark, MAT_STRUCT, bevel=0.02, segments=1)
 
 
 def _add_hero_forklift(b, spec, fx, fz, c_yellow, c_dark, c_steel, c_alum):
@@ -593,23 +627,32 @@ def _add_hero_forklift(b, spec, fx, fz, c_yellow, c_dark, c_steel, c_alum):
     b.add_cyl(W(fx + 0.74, 0.38, fz - 0.86), W(fx + 0.74, 0.38, fz + 0.86), 0.08, 0.08, segs=10, color=c_dark, mat_id=MAT_STEEL)
     b.add_cyl(W(fx - 0.78, 0.32, fz - 0.82), W(fx - 0.78, 0.32, fz + 0.82), 0.07, 0.07, segs=10, color=c_dark, mat_id=MAT_STEEL)
 
-    # 2. Sculpted yellow counterweight body + sloped engine hood + side fenders
-    # Main heavy rounded rear counterweight block
-    b.add_box(W(fx - 0.78, 0.76, fz), (0.44, 0.42, 0.74), c_yellow, MAT_DRUM, bevel=0.14, segments=2)
-    b.add_cyl(W(fx - 1.10, 0.36, fz), W(fx - 1.10, 1.14, fz), 0.62, 0.56, segs=16, color=c_yellow, mat_id=MAT_DRUM)
+    # 2. Clean weathered matte industrial-yellow counterweight body + engine hood + fenders (MAT_ARCH, zero red/orange rust blotches!)
+    def _forklift_yellow_fn(co, n):
+        # Subtle dusty lower-skirt grime & gentle weathered paint variation (strictly zero bright red/orange spots)
+        dust = max(0.0, 1.0 - max(0.0, co.y - 0.15) / 0.85) * 0.14
+        wear = noise.noise(Vector((co.x * 2.1, co.y * 2.1, co.z * 2.1))) * 0.045
+        r = max(0.32, min(0.84, c_yellow[0] * 0.92 + wear - dust * 0.75))
+        g = max(0.24, min(0.66, c_yellow[1] * 0.90 + wear * 0.82 - dust * 0.65))
+        bl = max(0.06, min(0.24, c_yellow[2] * 0.94 + wear * 0.40 + dust * 0.18))
+        return (r, g, bl)
+
+    # Compact rounded rear counterweight block kept cleanly within fx - 1.30 for wide separation from adjacent jet nacelle
+    b.add_box(W(fx - 0.72, 0.76, fz), (0.38, 0.42, 0.72), _forklift_yellow_fn, MAT_ARCH, bevel=0.12, segments=2)
+    b.add_cyl(W(fx - 0.94, 0.36, fz), W(fx - 0.94, 1.14, fz), 0.36, 0.34, segs=14, color=_forklift_yellow_fn, mat_id=MAT_ARCH)
     # Mid sloped yellow engine compartment hood under operator seat
-    b.add_box(W(fx - 0.18, 0.72, fz), (0.42, 0.30, 0.68), c_yellow, MAT_DRUM, bevel=0.06, segments=2)
+    b.add_box(W(fx - 0.16, 0.72, fz), (0.42, 0.30, 0.68), _forklift_yellow_fn, MAT_ARCH, bevel=0.06, segments=2)
     # Front dashboard cowl & step-through side skirts flanking operator footwell
-    b.add_box(W(fx + 0.62, 0.82, fz), (0.28, 0.44, 0.68), c_yellow, MAT_DRUM, bevel=0.05, segments=2)
+    b.add_box(W(fx + 0.62, 0.82, fz), (0.28, 0.44, 0.68), _forklift_yellow_fn, MAT_ARCH, bevel=0.05, segments=2)
     for zs in (-0.64, 0.64):
-        b.add_box(W(fx + 0.24, 0.46, fz + zs), (0.36, 0.16, 0.10), c_yellow, MAT_DRUM, bevel=0.03, segments=1)
+        b.add_box(W(fx + 0.24, 0.46, fz + zs), (0.36, 0.16, 0.10), _forklift_yellow_fn, MAT_ARCH, bevel=0.03, segments=1)
     # Dark charcoal recessed radiator & side engine cooling vents + upright exhaust pipe
     for vi in range(4):
         vy = 0.56 + vi * 0.13
-        b.add_box(W(fx - 1.46, vy, fz), (0.24, 0.032, 0.36), c_dark, MAT_STEEL, bevel=0.008, segments=1)
+        b.add_box(W(fx - 1.16, vy, fz), (0.14, 0.032, 0.36), c_dark, MAT_STRUCT, bevel=0.008, segments=1)
         for zs in (-0.70, 0.70):
-            b.add_box(W(fx - 0.22, vy, fz + zs), (0.30, 0.028, 0.025), c_dark, MAT_STEEL)
-    b.add_cyl(W(fx - 1.18, 1.05, fz - 0.46), W(fx - 1.24, 1.72, fz - 0.46), 0.036, 0.032, segs=8, color=c_dark, mat_id=MAT_STEEL)
+            b.add_box(W(fx - 0.22, vy, fz + zs), (0.30, 0.028, 0.025), c_dark, MAT_STRUCT)
+    b.add_cyl(W(fx - 1.02, 1.05, fz - 0.46), W(fx - 1.08, 1.72, fz - 0.46), 0.036, 0.032, segs=8, color=c_dark, mat_id=MAT_STRUCT)
 
     # 3. Operator bucket seat, angled steering column, circular steering wheel & hydraulic control levers
     b.add_box(W(fx - 0.24, 1.10, fz), (0.24, 0.065, 0.26), (0.14, 0.14, 0.15), MAT_POLYMER, bevel=0.03, segments=2)
@@ -641,11 +684,11 @@ def _add_hero_forklift(b, spec, fx, fz, c_yellow, c_dark, c_steel, c_alum):
     b.add_cyl(W(fx - 0.66, 2.42, fz), W(fx - 0.66, 2.58, fz), 0.068, 0.056, segs=10, color=(1.0, 0.62, 0.10), mat_id=MAT_EMISS)
 
     # Counterweight recessed rear tow-pin pocket, rear tail lights, cab grab handles & ROPS front work headlights
-    b.add_box(W(fx - 1.54, 0.56, fz), (0.14, 0.10, 0.16), c_dark, MAT_STRUCT, bevel=0.015, segments=1)
-    b.add_cyl(W(fx - 1.56, 0.46, fz), W(fx - 1.56, 0.66, fz), 0.026, 0.026, segs=8, color=c_steel, mat_id=MAT_STRUCT)
+    b.add_box(W(fx - 1.22, 0.56, fz), (0.10, 0.10, 0.16), c_dark, MAT_STRUCT, bevel=0.015, segments=1)
+    b.add_cyl(W(fx - 1.24, 0.46, fz), W(fx - 1.24, 0.66, fz), 0.026, 0.026, segs=8, color=c_steel, mat_id=MAT_STRUCT)
     for zs in (-0.54, 0.54):
         # Rear red/amber brake & reverse lamps recessed on counterweight shoulders
-        b.add_box(W(fx - 1.26, 1.06, fz + zs), (0.04, 0.055, 0.11), (0.85, 0.14, 0.10), MAT_EMISS)
+        b.add_box(W(fx - 1.11, 1.06, fz + zs), (0.04, 0.055, 0.11), (0.85, 0.14, 0.10), MAT_EMISS)
         # Front ROPS cab work floodlights + corner structural gussets + grab handles
         b.add_box(W(fx + 0.58, 2.26, fz + zs), (0.065, 0.055, 0.075), c_dark, MAT_STRUCT, bevel=0.01, segments=1)
         b.add_box(W(fx + 0.64, 2.26, fz + zs), (0.012, 0.042, 0.060), (1.0, 0.95, 0.82), MAT_EMISS)
@@ -699,8 +742,8 @@ def _add_hero_forklift(b, spec, fx, fz, c_yellow, c_dark, c_steel, c_alum):
         b.add_cyl(W(wx, wy, wz - ww), W(wx, wy, wz + ww), wr, wr, segs=18, color=(0.11, 0.11, 0.12), mat_id=MAT_POLYMER)
         # Molded tire sidewall shoulders
         b.add_cyl(W(wx, wy, wz - ww - 0.018), W(wx, wy, wz + ww + 0.018), wr * 0.86, wr * 0.86, segs=18, color=(0.14, 0.14, 0.15), mat_id=MAT_POLYMER)
-        # Painted yellow steel wheel hub
-        b.add_cyl(W(wx, wy, wz - ww - 0.026), W(wx, wy, wz + ww + 0.026), wr * 0.52, wr * 0.52, segs=14, color=c_yellow, mat_id=MAT_DRUM)
+        # Clean weathered matte painted yellow steel wheel hub (MAT_ARCH, zero rust blotches!)
+        b.add_cyl(W(wx, wy, wz - ww - 0.026), W(wx, wy, wz + ww + 0.026), wr * 0.52, wr * 0.52, segs=14, color=_forklift_yellow_fn, mat_id=MAT_ARCH)
         # Dark center axle hub cap
         b.add_cyl(W(wx, wy, wz - ww - 0.036), W(wx, wy, wz + ww + 0.036), wr * 0.22, wr * 0.22, segs=10, color=c_dark, mat_id=MAT_STEEL)
 
@@ -852,7 +895,7 @@ def build_concourse():
 
     c_terrazzo = (0.80, 0.78, 0.73)
     c_wall     = _add_weather_fn((0.83, 0.82, 0.79), top_y=5.5, dust=0.04)
-    c_navy     = (0.20, 0.34, 0.54)   # Crisp modern airport navy (MAT_ARCH)
+    c_navy     = (0.17, 0.27, 0.40)   # Muted slate-navy international airport architecture (MAT_ARCH)
     c_silver   = (0.76, 0.79, 0.82)   # Brushed architectural aluminum/silver (MAT_ARCH)
     c_laminate = (0.86, 0.84, 0.80)   # Warm off-white architectural laminate (MAT_ARCH)
     c_steel    = (0.42, 0.45, 0.49)
@@ -937,8 +980,8 @@ def build_concourse():
             b.add_box(W(2.22, 3.41, zm), (0.22, 3.47, 0.22), c_silver, MAT_ARCH, bevel=0.015, segments=1)
             b.add_box(W(2.22, 0.12, zm), (0.28, 0.14, 0.28), c_dark, MAT_STRUCT, bevel=0.012, segments=1)
 
-        # Smooth 24-segment curved brushed-aluminum vaulted roof arches from West (X=-19.8) to East (X=2.2)
-        n_arc = 24
+        # Smooth 18-segment curved brushed-aluminum vaulted roof arches from West (X=-19.8) to East (X=2.2) (no hidden internal caps!)
+        n_arc = 18
         for ai in range(n_arc):
             t0 = ai / float(n_arc)
             t1 = (ai + 1) / float(n_arc)
@@ -946,7 +989,7 @@ def build_concourse():
             ax1 = -19.8 + 22.0 * t1
             ay0 = 6.8 + 1.85 * math.sin(t0 * math.pi)
             ay1 = 6.8 + 1.85 * math.sin(t1 * math.pi)
-            b.add_cyl(W(ax0, ay0, zm), W(ax1, ay1, zm), 0.15, 0.15, segs=10, color=c_silver, mat_id=MAT_ARCH, smooth_deg=78.0)
+            b.add_cyl(W(ax0, ay0, zm), W(ax1, ay1, zm), 0.15, 0.15, segs=8, color=c_silver, mat_id=MAT_ARCH, cap_ends=False, smooth_deg=78.0)
 
         # Recessed linear LED ceiling light fixtures suspended cleanly beneath each arch's opaque eaves!
         for lx_f in (-16.8, -0.8):
@@ -965,14 +1008,21 @@ def build_concourse():
         ang_r = math.atan2(ay1 - ay0, ax1 - ax0)
         b.add_box(W(mx, my, 0.0), (seg_l * 0.52, 0.09, 20.1), c_laminate, MAT_ARCH, rot_xyz=(0.0, 0.0, ang_r))
 
-    # Central Vaulted Skylight: longitudinal purlin mullions + sleek tinted semi-reflective skylight glass louver strips
-    # (narrow spaced glass ribbons let sunlit rays stripe dramatically across the polished terrazzo floor!)
+    # Exact vaulted roof arch height helper for purlins, column capitals & FIDS ceiling mounting beams
+    def _concourse_arch_y(x_pos):
+        t_a = max(0.0, min(1.0, (x_pos + 19.8) / 22.0))
+        return 6.8 + 1.85 * math.sin(t_a * math.pi)
+
+    # Central Vaulted Skylight: slim brushed-aluminum architectural sun-baffle purlins (ZERO opaque black glass planks!)
+    c_anodized = (0.62, 0.65, 0.70)
     for px in (-14.4, -11.6, -8.8, -6.0, -3.2):
-        py = 6.8 + 1.85 * math.sin(((px + 19.8) / 22.0) * math.pi)
-        b.add_cyl(W(px, py, -20.0), W(px, py, 20.0), 0.088, 0.088, segs=10, color=c_silver, mat_id=MAT_ARCH)
-        # Sleek tinted semi-reflective skylight glass strip framing each purlin
+        py = _concourse_arch_y(px)
+        b.add_cyl(W(px, py, -20.0), W(px, py, 20.0), 0.085, 0.085, segs=8, color=c_silver, mat_id=MAT_ARCH)
+        # Sleek anodized brushed-aluminum sun-baffle blade above each skylight purlin (leaves bright blue sky wide open!)
         if -12.5 < px < -5.0:
-            b.add_box(W(px, py + 0.12, 0.0), (0.58, 0.022, 19.9), (0.14, 0.28, 0.40), MAT_GLASS)
+            b.add_box(W(px, py + 0.11, 0.0), (0.11, 0.036, 19.9), c_anodized, MAT_STRUCT, bevel=0.008, segments=1)
+    # Continuous central structural ridge spine beam at X=-8.2 tying vaulted roof arches & security column capitals together
+    b.add_box(W(-8.2, _concourse_arch_y(-8.2) - 0.04, 0.0), (0.12, 0.11, 19.9), c_anodized, MAT_STRUCT, bevel=0.012, segments=1)
 
     # North, South & East Perimeter Enclosures
     spec.add_box_mesh_and_aabb(b, -20.4,  2.4, 0.0, 5.4, -20.4, -19.8, c_wall, MAT_CONC, sink_y=0.08, label="north_terminal_wall")
@@ -1052,7 +1102,17 @@ def build_concourse():
     _add_sloped_ramp_visual(b, -2.2, 0.4, -3.5, -11.5, 0.0, 3.20, 10, (0.42, 0.44, 0.48), MAT_STEEL, c_silver, axis='Z')
     spec.add_stepped_ramp_colliders(-2.2, 0.4, -3.5, -11.5, 0.0, 3.20, 10, mat=MAT_INVIS, axis='Z', label="east_escalator")
 
-    # 5. FLUTED & PANELED SECURITY CHECKPOINT COLUMNS + GLOWING FIDS DEPARTURE BOARDS & GATE SIGNAGE
+    # 5. FULL-HEIGHT SECURITY COLUMNS WITH ROOF V-STRUT CAPITALS + ANCHORED FIDS DEPARTURE BOARDS
+    arch_zs = list(range(-18, 20, 4))  # [-18, -14, -10, -6, -2, 2, 6, 10, 14, 18]
+    def _bracket_arch_z(z_val):
+        z_lo = arch_zs[0]
+        z_hi = arch_zs[-1]
+        for zi in range(len(arch_zs) - 1):
+            if arch_zs[zi] <= z_val <= arch_zs[zi + 1]:
+                z_lo, z_hi = arch_zs[zi], arch_zs[zi + 1]
+                break
+        return z_lo, z_hi
+
     for zp in (-6.8, 0.0, 6.8):
         spec.add_box_mesh_and_aabb(b, -8.8, -7.6, 0.0, 4.8, zp - 0.55, zp + 0.55, c_laminate, MAT_ARCH, col_mat=MAT_CONC, sink_y=0.06, label=f"sec_pillar_{zp}")
         # Stainless kick-plinth, recessed dark architectural panel seams, vertical brushed-aluminum flutes & wayfinding band
@@ -1070,33 +1130,85 @@ def build_concourse():
             b.add_box(W(-8.2 + fl_x, 1.80, zp + 0.57), (0.048, 1.38, 0.026), c_silver, MAT_ARCH)
         for ry_rev in (1.45, 2.45):
             b.add_box(W(-8.2, ry_rev, zp), (0.615, 0.022, 0.565), c_dark, MAT_STRUCT)
+        # Upper architectural brushed-steel structural column shaft & 4-arm V-strut roof capital (y = 4.72..8.65, ZERO mid-air stops!)
+        ridge_y = _concourse_arch_y(-8.2)
+        b.add_cyl(W(-8.2, 4.72, zp), W(-8.2, 7.22, zp), 0.25, 0.21, segs=12, color=c_anodized, mat_id=MAT_STRUCT)
+        # Machined steel capital collar hub at y = 7.20
+        b.add_cyl(W(-8.2, 7.12, zp), W(-8.2, 7.34, zp), 0.30, 0.28, segs=12, color=c_dark, mat_id=MAT_STRUCT)
+        # Central pin strut directly into ridge spine beam + 4 angled V-struts into overhead purlins (-8.8 & -6.0) and spine beam
+        b.add_cyl(W(-8.2, 7.24, zp), W(-8.2, ridge_y, zp), 0.10, 0.09, segs=8, color=c_anodized, mat_id=MAT_STRUCT)
+        for sx_p in (-8.8, -6.0):
+            py_p = _concourse_arch_y(sx_p)
+            for dz_v in (-1.35, 1.35):
+                b.add_cyl(W(-8.2, 7.22, zp), W(sx_p, py_p, zp + dz_v), 0.075, 0.068, segs=8, color=c_anodized, mat_id=MAT_STRUCT)
+        # Longitudinal V-struts locking into the ridge spine beam at adjacent arch bays
+        for dz_s in (-1.65, 1.65):
+            b.add_cyl(W(-8.2, 7.22, zp), W(-8.2, ridge_y - 0.04, zp + dz_s), 0.078, 0.070, segs=8, color=c_anodized, mat_id=MAT_STRUCT)
 
-    # Hanging Glowing Blue & Amber FIDS Flight Departure Boards (suspended cleanly from vaulted roof arches!)
+    # Hanging Glowing Slate-Navy & Amber FIDS Departure Boards (every hanger rod bolted to steel ceiling beams tied into roof arches!)
     def _add_fids_board(fx, fy, fz, width_x, facing_z=True):
-        # Twin brushed-steel ceiling suspension hanger rods up to arch height
-        arch_y = 6.8 + 1.85 * math.sin(max(0.05, min(0.95, (fx + 19.8) / 22.0)) * math.pi)
         if facing_z:
-            for rx_h in (-width_x * 0.38, width_x * 0.38):
-                b.add_cyl(W(fx + rx_h, fy + 0.55, fz), W(fx + rx_h, arch_y, fz), 0.032, 0.032, segs=8, color=c_silver, mat_id=MAT_ARCH)
-            # Dark anodized housing + brushed silver trim frame
+            is_wall_mounted = (fz < -19.0)
+            if is_wall_mounted:
+                # Wall-mounted North terminal fascia board: twin horizontal steel brackets straight into North wall (ZERO floating sky rods!)
+                for rx_h in (-width_x * 0.38, width_x * 0.38):
+                    b.add_cyl(W(fx + rx_h, fy + 0.30, fz - 0.06), W(fx + rx_h, fy + 0.30, -19.82), 0.040, 0.040, segs=8, color=c_anodized, mat_id=MAT_STRUCT)
+                    b.add_cyl(W(fx + rx_h, fy - 0.30, fz - 0.06), W(fx + rx_h, fy - 0.30, -19.82), 0.040, 0.040, segs=8, color=c_anodized, mat_id=MAT_STRUCT)
+            else:
+                # Suspended overhead FIDS: compute EXACT arch height at each rod's X + tie longitudinal steel ceiling mounting beams into nearest arch ribs!
+                z_lo, z_hi = _bracket_arch_z(fz)
+                rod_xs = (fx - width_x * 0.38, fx + width_x * 0.38)
+                rod_tops = []
+                for rx_abs in rod_xs:
+                    top_y = _concourse_arch_y(rx_abs)
+                    rod_tops.append((rx_abs, top_y))
+                    # Vertical suspension rod with top ceiling flange clevis
+                    b.add_cyl(W(rx_abs, fy + 0.55, fz), W(rx_abs, top_y, fz), 0.032, 0.032, segs=8, color=c_anodized, mat_id=MAT_STRUCT)
+                    b.add_box(W(rx_abs, top_y - 0.04, fz), (0.085, 0.035, 0.095), c_dark, MAT_STRUCT)
+                    # Horizontal longitudinal steel ceiling mounting beam running from arch z_lo to arch z_hi at exact arch height!
+                    b.add_cyl(W(rx_abs, top_y, z_lo), W(rx_abs, top_y, z_hi), 0.062, 0.062, segs=8, color=c_anodized, mat_id=MAT_STRUCT)
+                # Transverse horizontal spreader beam connecting the twin rod tops
+                b.add_cyl(W(rod_tops[0][0], rod_tops[0][1] - 0.05, fz), W(rod_tops[1][0], rod_tops[1][1] - 0.05, fz),
+                          0.052, 0.052, segs=8, color=c_anodized, mat_id=MAT_STRUCT)
+            # Dark anodized housing + beveled brushed-aluminum perimeter frame
             b.add_box(W(fx, fy, fz), (width_x * 0.5, 0.56, 0.085), c_dark, MAT_POLYMER, bevel=0.018, segments=1)
-            b.add_box(W(fx, fy + 0.56, fz), (width_x * 0.52, 0.038, 0.10), c_silver, MAT_ARCH, bevel=0.01, segments=1)
-            # Glowing backlit FIDS display screens on BOTH front & back faces (blue header + amber/cyan flight rows!)
+            b.add_box(W(fx, fy + 0.56, fz), (width_x * 0.52, 0.038, 0.105), c_anodized, MAT_STRUCT, bevel=0.01, segments=1)
+            b.add_box(W(fx, fy - 0.56, fz), (width_x * 0.52, 0.032, 0.100), c_anodized, MAT_STRUCT, bevel=0.01, segments=1)
+            # Crisp multi-column FIDS gate/flight/destination/time/status screen bars on front & back
             for sgn_f in (-1.0, 1.0):
-                b.add_box(W(fx, fy, fz + sgn_f * 0.086), (width_x * 0.46, 0.48, 0.008), (0.05, 0.14, 0.28), MAT_EMISS)
-                b.add_box(W(fx, fy + 0.38, fz + sgn_f * 0.092), (width_x * 0.44, 0.075, 0.006), (0.18, 0.58, 0.96), MAT_EMISS)
+                b.add_box(W(fx, fy, fz + sgn_f * 0.086), (width_x * 0.47, 0.49, 0.008), (0.04, 0.08, 0.16), MAT_EMISS)
+                b.add_box(W(fx, fy + 0.39, fz + sgn_f * 0.092), (width_x * 0.45, 0.070, 0.006), (0.14, 0.46, 0.84), MAT_EMISS)
                 for row_i in range(4):
-                    ry_row = fy + 0.18 - row_i * 0.145
-                    rcol = (0.98, 0.72, 0.16) if (row_i % 2 == 0) else (0.58, 0.84, 1.00)
-                    b.add_box(W(fx - width_x * 0.12, ry_row, fz + sgn_f * 0.092), (width_x * 0.26, 0.028, 0.005), rcol, MAT_EMISS)
-                    b.add_box(W(fx + width_x * 0.30, ry_row, fz + sgn_f * 0.092), (width_x * 0.10, 0.028, 0.005), (0.24, 0.94, 0.48) if row_i != 2 else (1.0, 0.54, 0.14), MAT_EMISS)
+                    ry_row = fy + 0.19 - row_i * 0.155
+                    # Col 1: Flight / Gate code chip (crisp cyan-white)
+                    b.add_box(W(fx - width_x * 0.35, ry_row, fz + sgn_f * 0.093), (width_x * 0.075, 0.026, 0.005), (0.64, 0.88, 1.00), MAT_EMISS)
+                    # Col 2: Destination bar (amber / warm white alternating)
+                    dcol = (0.98, 0.74, 0.18) if (row_i % 2 == 0) else (0.86, 0.90, 0.96)
+                    b.add_box(W(fx - width_x * 0.08, ry_row, fz + sgn_f * 0.093), (width_x * 0.165, 0.026, 0.005), dcol, MAT_EMISS)
+                    # Col 3: Scheduled departure time block
+                    b.add_box(W(fx + width_x * 0.16, ry_row, fz + sgn_f * 0.093), (width_x * 0.055, 0.026, 0.005), (0.96, 0.78, 0.24), MAT_EMISS)
+                    # Col 4: Boarding / On-Time / Delayed status pill
+                    scol = (0.20, 0.92, 0.46) if row_i != 2 else (1.00, 0.48, 0.14)
+                    b.add_box(W(fx + width_x * 0.33, ry_row, fz + sgn_f * 0.093), (width_x * 0.090, 0.028, 0.005), scol, MAT_EMISS)
         else:
+            # East gate-header boards (fx = 1.88): compute exact arch height + tie rods directly into longitudinal ceiling beam & East ring-beam!
+            top_y = _concourse_arch_y(fx)
+            z_lo, z_hi = _bracket_arch_z(fz)
             for rz_h in (-width_x * 0.38, width_x * 0.38):
-                b.add_cyl(W(fx, fy + 0.55, fz + rz_h), W(fx, arch_y, fz + rz_h), 0.032, 0.032, segs=8, color=c_silver, mat_id=MAT_ARCH)
+                b.add_cyl(W(fx, fy + 0.52, fz + rz_h), W(fx, top_y, fz + rz_h), 0.032, 0.032, segs=8, color=c_anodized, mat_id=MAT_STRUCT)
+                # Horizontal steel tie strut from each rod top directly into East clerestory ring-beam (x = 2.22, y = 6.76)
+                b.add_cyl(W(fx, top_y, fz + rz_h), W(2.22, 6.76, fz + rz_h), 0.048, 0.048, segs=8, color=c_anodized, mat_id=MAT_STRUCT)
+            # Longitudinal steel ceiling mounting beam anchoring rod tops directly between arch z_lo and arch z_hi
+            b.add_cyl(W(fx, top_y, min(z_lo, fz - width_x * 0.42)), W(fx, top_y, max(z_hi, fz + width_x * 0.42)),
+                      0.058, 0.058, segs=8, color=c_anodized, mat_id=MAT_STRUCT)
             b.add_box(W(fx, fy, fz), (0.085, 0.52, width_x * 0.5), c_dark, MAT_POLYMER, bevel=0.018, segments=1)
-            b.add_box(W(fx - 0.088, fy + 0.34, fz), (0.008, 0.085, width_x * 0.45), (0.18, 0.58, 0.98), MAT_EMISS)
-            b.add_box(W(fx - 0.088, fy + 0.06, fz), (0.008, 0.12, width_x * 0.42), (0.98, 0.70, 0.16), MAT_EMISS)
-            b.add_box(W(fx - 0.088, fy - 0.24, fz), (0.008, 0.06, width_x * 0.38), (0.58, 0.86, 1.00), MAT_EMISS)
+            b.add_box(W(fx, fy + 0.52, fz), (0.100, 0.034, width_x * 0.52), c_anodized, MAT_STRUCT, bevel=0.01, segments=1)
+            b.add_box(W(fx - 0.086, fy, fz), (0.008, 0.46, width_x * 0.46), (0.04, 0.08, 0.16), MAT_EMISS)
+            b.add_box(W(fx - 0.092, fy + 0.35, fz), (0.006, 0.072, width_x * 0.44), (0.14, 0.46, 0.84), MAT_EMISS)
+            for row_i in range(3):
+                ry_r = fy + 0.13 - row_i * 0.18
+                b.add_box(W(fx - 0.093, ry_r, fz - width_x * 0.14), (0.005, 0.032, width_x * 0.24), (0.98, 0.74, 0.18) if row_i != 1 else (0.76, 0.90, 1.00), MAT_EMISS)
+                b.add_box(W(fx - 0.093, ry_r, fz + width_x * 0.24), (0.005, 0.032, width_x * 0.12), (0.20, 0.92, 0.46) if row_i != 2 else (1.00, 0.48, 0.14), MAT_EMISS)
 
     # Central concourse overhead FIDS departure boards & North/South wall backlit arrival boards
     _add_fids_board(-13.5, 5.15,  -4.0, 3.8, facing_z=True)

@@ -80,7 +80,7 @@ end
     @test all(isfinite, rs.uni_buf)
     @test all(isfinite, @view rs.mesh_uni_buf[1:Int(rs.mesh_draw_count)*64])
     @test all(isfinite, @view rs.mesh_uni_buf[(63*64 + 1):(63*64 + 20)])
-    @test rs.wisp_count == SNAP_MAX_WISPS
+    @test rs.wisp_count == SNAP_MAX_WISPS + Int32(3)
     @test all(isfinite, @view rs.wisp_buf[1:Int(rs.wisp_count)*8])
     @test rs.vm_draw_active == Int32(1)
     @test rs.vm_draw_weapon == WEAP_CARBINE
@@ -774,6 +774,7 @@ end
     check_concrete(snap_ui_recompute_stats!, (SnapUIState,))
     check_concrete(snap_ui_mouse_scale, (SnapUIState,))
     check_concrete(snap_ui_pad_speed, (SnapUIState,))
+    check_concrete(_push_wisp!, (SnapRenderState, Float32, Float32, Float32, Float32, Float32, Float32, Float32, Float32))
     check_concrete(_emit_dust_wisps!, (SnapRenderState, SnapSimState, Float32))
     check_concrete(snap_ui_clear_killfeed!, (SnapUIState,))
     check_concrete(snap_ui_push_killfeed!, (SnapUIState, Int32, Int32, Int32, Int32))
@@ -789,7 +790,7 @@ end
     snap_init_map!(st, MAP_OILYARD, MODE_FFA)
     snap_start_match!(st, WEAP_CARBINE)
     snap_build_render_frame!(rs, st, 0.016, 2.0, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
-    @test rs.wisp_count == SNAP_MAX_WISPS
+    @test rs.wisp_count == SNAP_MAX_WISPS + Int32(3)
     @test rs.post_uni_buf[2] == 0.0f0 # zero red damage tint at full HP spawn!
     # Slot 23..28 are charcoal smoke rising from Oil Yard flare tip (x ~ 40..48, y >= 32, z ~ -38..-33, dark gray r,g,b < 0.30)
     for wi in 23:28
@@ -798,6 +799,15 @@ end
         @test rs.wisp_buf[wo + 1] >= 32.0f0
         @test rs.wisp_buf[wo + 2] < -32.0f0 && rs.wisp_buf[wo + 2] > -39.0f0
         @test rs.wisp_buf[wo + 5] < 0.30f0 && rs.wisp_buf[wo + 6] < 0.30f0 && rs.wisp_buf[wo + 7] < 0.30f0
+    end
+    # Slot 29..31 are animated glowing amber-orange flame/heat wisps above NE refinery flare burner stack
+    for wi in 29:31
+        wo = (wi - 1) * 8 + 1
+        @test rs.wisp_buf[wo] > 46.5f0 && rs.wisp_buf[wo] < 48.6f0
+        @test rs.wisp_buf[wo + 1] >= 30.0f0 && rs.wisp_buf[wo + 1] <= 33.5f0
+        @test rs.wisp_buf[wo + 2] > -38.5f0 && rs.wisp_buf[wo + 2] < -37.0f0
+        @test rs.wisp_buf[wo + 4] > 0.0f0
+        @test rs.wisp_buf[wo + 5] > 0.90f0 && rs.wisp_buf[wo + 6] > 0.30f0 && rs.wisp_buf[wo + 7] < 0.30f0
     end
 
     snap_init_map!(st, MAP_BONEYARD, MODE_FFA)
@@ -907,6 +917,78 @@ end
     @test (@allocated snap_ui_push_killfeed!(ui, Int32(0), Int32(108), WEAP_DEAGLE, Int32(1))) == 0
     @test (@allocated snap_ui_sort_scoreboard!(ui, st)) == 0
     @test (@allocated snap_ui_tick!(ui, st, 0.016)) == 0
+end
+
+@testset "SnapEngine Round 5: Prone/Crouch Pitch Sign, Deagle Framing & Domination Visuals" begin
+    st = create_empty_snap_state()
+    ensure_snap_buffers!(st)
+    rs = create_snap_render_state()
+
+    # 1. Matrix-transform regression test: _emit_operator! prone (stance == 2) tilts torso/head forward (-Z) and legs backward (+Z)
+    rs.mesh_draw_count = Int32(0)
+    next_slot = _emit_operator!(rs, Int32(10), Int32(1), 0.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, Int32(0), Int32(0), Int32(2))
+    @test next_slot == Int32(13)
+    # Column-major 4x4 matrix: local (0, 1, 0) direction maps to column 1 = (m[off+4], m[off+5], m[off+6])
+    off_torso = Int(Int32(10) * SNAP_MESH_SLOT_FLOATS + Int32(1))
+    off_leg_l = Int(Int32(11) * SNAP_MESH_SLOT_FLOATS + Int32(1))
+    off_leg_r = Int(Int32(12) * SNAP_MESH_SLOT_FLOATS + Int32(1))
+    head_z_prone = rs.mesh_uni_buf[off_torso + 6] + rs.mesh_uni_buf[off_torso + 14]
+    leg_l_z_prone = -rs.mesh_uni_buf[off_leg_l + 6] + rs.mesh_uni_buf[off_leg_l + 14]
+    leg_r_z_prone = -rs.mesh_uni_buf[off_leg_r + 6] + rs.mesh_uni_buf[off_leg_r + 14]
+    @test head_z_prone < -0.85f0
+    @test leg_l_z_prone > 0.85f0
+    @test leg_r_z_prone > 0.85f0
+
+    # Crouch (stance == 1) tilts torso slightly forward (-Z) and legs slightly back (+Z)
+    _emit_operator!(rs, Int32(14), Int32(1), 0.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, Int32(0), Int32(0), Int32(1))
+    off_t_cr = Int(Int32(14) * SNAP_MESH_SLOT_FLOATS + Int32(1))
+    off_l_cr = Int(Int32(15) * SNAP_MESH_SLOT_FLOATS + Int32(1))
+    @test rs.mesh_uni_buf[off_t_cr + 6] < -0.10f0
+    @test -rs.mesh_uni_buf[off_l_cr + 6] > 0.20f0
+
+    # 2. Desert Eagle viewmodel framing: hip_y=-0.078, hip_z=0.395, ADS aligns to sight_y=0.070
+    snap_init_map!(st, MAP_OILYARD, MODE_FFA)
+    snap_start_match!(st, WEAP_DEAGLE)
+    st.px = 0.0; st.py = 0.0; st.pz = 0.0; st.yaw = 0.0; st.pitch = 0.0; st.bob_phase = 0.0
+    st.ads = 0.0; st.recoil_kick = 0.0; st.weap_swap_timer = 0.0f0; st.reload_timer = 0.0
+    rs.vm_sway_x = 0.0f0; rs.vm_sway_y = 0.0f0
+    snap_build_render_frame!(rs, st, 0.016, 1.0, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    vm_off = Int(SNAP_VM_MESH_SLOT * SNAP_MESH_SLOT_FLOATS + Int32(1))
+    cam_y_hip = rs.uni_buf[50]
+    @test isapprox(rs.mesh_uni_buf[vm_off + 13] - cam_y_hip, -0.078f0; atol=0.005f0)
+    @test isapprox(rs.mesh_uni_buf[vm_off + 14], -0.395f0; atol=0.005f0)
+    st.ads = 1.0
+    snap_build_render_frame!(rs, st, 0.016, 1.02, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    cam_y_ads = rs.uni_buf[50]
+    @test isapprox(rs.mesh_uni_buf[vm_off + 13] - cam_y_ads, -0.070f0; atol=0.005f0)
+
+    # 3. Domination neutral flags & weathered non-emissive ground capture ring (mat == 2.0f0)
+    snap_init_map!(st, MAP_CONCOURSE, MODE_DOM)
+    snap_start_match!(st, WEAP_CARBINE)
+    st.flag_owner[1] = Int32(0)
+    st.flag_owner[2] = st.player_team
+    st.flag_owner[3] = st.player_team == Int32(1) ? Int32(2) : Int32(1)
+    snap_build_render_frame!(rs, st, 0.016, 1.5, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    @test rs.wisp_count == SNAP_MAX_WISPS # non-Oil Yard map keeps exact 28 dust wisps
+    found_neutral_pennant = false
+    found_gold_trim = false
+    found_matte_ring = false
+    for idx in 1:Int(rs.inst_count)
+        o = (idx - 1) * 12 + 1
+        r = rs.inst_buf[o + 8]; g = rs.inst_buf[o + 9]; b = rs.inst_buf[o + 10]; m = rs.inst_buf[o + 11]
+        if isapprox(m, 11.0f0; atol=0.1f0) && isapprox(r, 0.62f0; atol=0.02f0) && isapprox(g, 0.58f0; atol=0.02f0) && isapprox(b, 0.50f0; atol=0.02f0)
+            found_neutral_pennant = true
+        end
+        if isapprox(m, 11.0f0; atol=0.1f0) && isapprox(r, 0.74f0; atol=0.02f0) && isapprox(g, 0.60f0; atol=0.02f0) && isapprox(b, 0.28f0; atol=0.02f0)
+            found_gold_trim = true
+        end
+        if isapprox(m, 2.0f0; atol=0.1f0) && isapprox(rs.inst_buf[o + 5], 0.010f0; atol=0.002f0) && r < 0.60f0 && g < 0.56f0
+            found_matte_ring = true
+        end
+    end
+    @test found_neutral_pennant
+    @test found_gold_trim
+    @test found_matte_ring
 end
 
 @testset "SnapEngine Zero Em-Dash Audit" begin

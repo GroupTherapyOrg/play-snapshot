@@ -91,3 +91,26 @@ Persistent round-by-round evaluation ledger across `play-snapshot`, `Therapy.jl`
 - **Cat 2 (`8.4 -> >= 9.0`)**: Clear `st.ev_dry_fire = Int32(0)` in `snap_tick!`; negate prone/crouch operator pitch (`-1.32f0`, `-1.48f0`, `-0.16f0`) in `_emit_operator!` with matrix-transform regression tests.
 - **Cat 3 (`8.6 -> >= 9.0`)**: Fix remote firing tracer stance bitmask (`& 8` prone `0.42`, `& 4` crouch `0.92`); add multi-target remote blast hit ring buffer so frag/airstrike blasts hit multiple humans; add server-side range & fire-rate sanity checks in `src/Multiplayer.jl`; prove live 2-client Chromium PvP damage & kill round-trip (`0x02 -> 0x11` HP drop + kill credit + killfeed) in `capture_round5.mjs`.
 - **Minor Cat 4/5/6 P2 Polish**: Fix lobby player count cap (`Math.min(8, ...)`), mute Custom tab underline when hovering presets, slightly darken killstreak pill backing, remove non-host `lobby-start` direct `:on_click` flash, update stale `SnapWebGPU.jl:4` comment.
+
+## Round 5 Independent 5-Agent Adversarial Review (Verified Live WebGPU + 2-Client PvP Kill)
+
+- **Date**: 2026-12-07
+- **Headless Chrome Capture**: `live_screens/round_5/` (18 screenshots + `telemetry.json`)
+- **Live Server**: `http://127.0.0.1:8080` (`60 FPS`, `rafP99 16.8 ms`, `simMs 0.24-0.46 ms`, `gpuMs 2.85-3.83 ms`, `0` console errors, `0` GPU errors)
+- **Live 2-Client PvP Proof**: `ALPHA [M4A1 HS] BRAVO` over live RFC 6455 WebSocket (`alphaEndKills: 1`, `bravoMinHp: 0`, `bravoEndDeaths: 1`, `killVerified: true`, `nonHostGuard` PASS)
+- **Test Suites**: `WasmTarget.jl` 7,490/7,490 PASS (`C0..C11` CLOSED), `Therapy.jl` 1,693/1,693 + 141/141 Playwright E2E PASS, `SnapSim` 633/633 PASS, `SnapEngine` 30,134/30,134 PASS (29,474 WasmTarget type stability), `play-snapshot` 266/266 PASS.
+
+| Exit Gate | Target | R4 | R5 | Delta | Status |
+|---|---:|---:|---:|---:|---|
+| `WasmTarget.jl` | >= 8.0 | 8.8 | **9.1** | +0.3 | **PASS** |
+| `Therapy.jl` | >= 8.0 | 8.6 | **8.9** | +0.3 | **PASS** |
+| Cat 1: Graphics, Lighting & Blender Fidelity | >= 9.0 | 7.3 | **8.5** | +1.2 | FAIL |
+| Cat 2: Classic MW2 Physics, Movement, Gunplay | >= 9.0 | 8.4 | **9.1** | +0.7 | **PASS** |
+| Cat 3: Maps, Verticality, Smart Bots & Real MP | >= 9.0 | 8.6 | **8.7** | +0.1 | FAIL |
+| Cat 4: UI/UX, Brand Cohesion & Zero AI Slop | >= 9.0 | 9.2 | **9.5** | +0.3 | **PASS** |
+| Cat 5: Performance & Stability | >= 9.0 | 9.2 | **9.2** | 0.0 | **PASS** |
+| Cat 6: Pure-Julia WasmGC & Therapy Authenticity | >= 9.0 | 9.3 | **9.4** | +0.1 | **PASS** |
+
+### Remaining Gates Targeted in Round 6 (6 of 8 Passing -> Target 8 of 8)
+- **Cat 1 (8.5 -> 9.2+)**: Replace opaque geometric `+` muzzle flash and solid crimson cube blood particles in live combat with radial starburst & soft blood mist HDR wisps; attenuate Z-cap brushed streaks on Desert Eagle slide + contour hammer/safeties; flush Velcro operator IFF patches; build recessed Concourse X-ray conveyor silhouettes; add high-frequency foreground desert sand micro-grit octaves.
+- **Cat 3 (8.7 -> 9.3+)**: Fix Oil Yard MP slot spawns (slots 2/5/6 colliding with North Pipeline pier #47) with 8 distinct unobstructed spawns across all 3 maps + proper TDM/Dom team separation; move Oil Yard Domination Flag A clear of South Generator #70; expand scoreboard to 8 rows; enforce per-weapon max damage clamp on server hit claims; velocity-gate remote operator leg animation.

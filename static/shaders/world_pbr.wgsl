@@ -398,9 +398,20 @@ fn sampleSandStochasticPBR(
     let aY2 = textureSampleGrad(texAlb, pbrSamp, uv2, layer0, dx2, dy2);
     let nY1 = textureSampleGrad(texNrm, pbrSamp, uv1, layer0, dx1, dy1);
 
-    let aY  = mix(aY1, aY2, w);
+    var aY  = mix(aY1, aY2, w);
     let rmY = nY1.zw;
-    let tY  = (nY1.xy * 2.0 - 1.0) * normStrength;
+    var tY  = (nY1.xy * 2.0 - 1.0) * normStrength;
+
+    // Crisp foreground micro-grit normal perturbation (auto-skipped on distant dunes via screen-space derivatives)
+    let gritFade = 1.0 - smoothstep(0.014, 0.092, length(dp_dx.xz) + length(dp_dy.xz));
+    if (gritFade > 0.01) {
+      let gP  = p.xz * 1.9;
+      let g0  = vnoise2(gP) * 0.58 + vnoise2(gP * 2.45 + vec2<f32>(5.3, 2.1)) * 0.42;
+      let gx  = vnoise2(gP + vec2<f32>(0.16, 0.0)) * 0.58 + vnoise2((gP + vec2<f32>(0.16, 0.0)) * 2.45 + vec2<f32>(5.3, 2.1)) * 0.42;
+      let gz  = vnoise2(gP + vec2<f32>(0.0, 0.16)) * 0.58 + vnoise2((gP + vec2<f32>(0.0, 0.16)) * 2.45 + vec2<f32>(5.3, 2.1)) * 0.42;
+      tY += vec2<f32>(g0 - gx, g0 - gz) * (0.44 * gritFade);
+      aY = vec4<f32>(aY.rgb * (1.0 + (g0 - 0.5) * 0.14 * gritFade), aY.a);
+    }
 
     alb += aY * bw.y;
     rm  += rmY * bw.y;
@@ -513,6 +524,7 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   var N = pbr.worldNorm;
 
   // Material-specific physical refinements
+  var isConcourseFloor = false;
   if (m == 4) {
     base = texLin * (0.45 + 0.65 * vLin);
   } else if (m == 1) {
@@ -524,29 +536,48 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     let dustTop = smoothstep(0.68, 0.96, Ngeom.y) * select(0.22, 0.04, theme == 1);
     base = mix(base, vec3<f32>(0.44, 0.34, 0.22), dustTop);
     metallic = 0.0;
-    // Polished airport terrazzo floor & mezzanine inside Concourse terminal (N.y > 0.85, terrazzo tint)
+    // Polished airport terrazzo floor & mezzanine inside Concourse terminal (glossy specular + micro-aggregate)
     if (theme == 1 && useShadow && Ngeom.y > 0.85 && wp.x < 2.25 && inp.color.r > 0.46) {
-      roughness = clamp(0.25 + (roughness - 0.5) * 0.14, 0.23, 0.32);
-      N = normalize(mix(Ngeom, N, 0.22));
+      isConcourseFloor = true;
+      let aggA = vnoise2(wp.xz * 26.0);
+      let aggB = vnoise2(wp.xz * 58.0 + vec2<f32>(11.3, 4.7));
+      let speckle = (smoothstep(0.66, 0.88, aggA) - 0.28) * 0.06 + (aggB - 0.5) * 0.035;
+      base = clamp(base * (1.0 + speckle), vec3<f32>(0.02), vec3<f32>(0.94));
+      roughness = clamp(0.095 + (roughness - 0.5) * 0.06 + aggB * 0.022, 0.08, 0.13);
+      N = normalize(mix(Ngeom, N, 0.10));
     }
   } else if (m == 3 || m == 6 || m == 8) {
-    let rustPatch = smoothstep(0.50, 0.76, fbm2_fast(wp.xz * 0.45 + vec2<f32>(wp.y * 0.7, 2.1)));
+    // Heavily rusted corrugated steel: dry, flaky matte iron oxide (roughness 0.62..0.92)
+    let rustPatch = smoothstep(0.44, 0.74, fbm2_fast(wp.xz * 0.45 + vec2<f32>(wp.y * 0.7, 2.1)));
     base = mix(base, vec3<f32>(0.24, 0.085, 0.035), rustPatch * 0.45);
-    roughness = mix(0.46, 0.86, rustPatch);
-    metallic = mix(0.48, 0.14, rustPatch);
+    roughness = clamp(mix(0.64, 0.92, rustPatch), 0.62, 0.92);
+    metallic = mix(0.30, 0.06, rustPatch);
   } else if (m == 10) {
     base = vLin * (0.68 + 0.75 * texLin);
     metallic = 0.84;
-    roughness = clamp(roughness * 0.70, 0.17, 0.40);
+    roughness = clamp(roughness * 0.70, 0.18, 0.42);
+    if (!useShadow) {
+      let bGun = vnoise2(vec2<f32>(lp.z * 90.0, (lp.x + lp.y) * 520.0)) - 0.5;
+      roughness = clamp(roughness + bGun * 0.08, 0.18, 0.44);
+      N = normalize(N + vec3<f32>(0.0, bGun * 0.05, bGun * 0.02));
+    }
   } else if (m == 11) {
     base = vLin * (0.72 + 0.68 * texLin);
     metallic = 0.02;
     roughness = clamp(0.76 + (roughness - 0.5) * 0.3, 0.65, 0.94);
   } else if (m == 12) {
-    // MAT_STEEL / Brushed chrome & stainless steel: prevent chalk-white blowout on Desert Eagle slide
-    base = clamp(vLin * (0.58 + 0.52 * texLin), vec3<f32>(0.05), vec3<f32>(0.76));
+    // MAT_STEEL / Brushed satin stainless steel: fine longitudinal micro-grain, realistic dark-to-bright metallic contrast
+    let brushU = select(wp.z * 26.0, lp.z * 115.0, !useShadow);
+    let brushV = select((wp.x + wp.y) * 165.0, (lp.x + lp.y) * 640.0, !useShadow);
+    let bCoarse = vnoise2(vec2<f32>(brushU, brushV));
+    let bFine   = vnoise2(vec2<f32>(brushU * 0.42, brushV * 2.15) + vec2<f32>(7.3, 2.9));
+    let brushVal = (bCoarse * 0.62 + bFine * 0.38) - 0.5;
+    base = clamp(vLin * (0.56 + 0.48 * texLin) * (1.0 + brushVal * 0.16), vec3<f32>(0.04), vec3<f32>(0.58));
     metallic = 0.92;
-    roughness = clamp(0.20 + (roughness - 0.5) * 0.22, 0.14, 0.34);
+    roughness = clamp(0.24 + (roughness - 0.5) * 0.20 + brushVal * 0.12, 0.16, 0.40);
+    if (!useShadow) {
+      N = normalize(N + vec3<f32>(0.0, brushVal * 0.09, brushVal * 0.025));
+    }
   } else if (m == 13) {
     base = mix(vec3<f32>(0.015, 0.026, 0.038), vLin * 0.36, 0.32);
     metallic = 0.14;
@@ -559,11 +590,13 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     metallic = 0.0;
     roughness = clamp(0.74 + (roughness - 0.5) * 0.28, 0.62, 0.92);
   } else if (m == 15) {
-    // MAT_DRUM: smooth painted/rusted industrial oil drums & storage tanks
-    let rustDrum = smoothstep(0.48, 0.78, fbm2_fast(wp.xz * 0.62 + vec2<f32>(wp.y * 1.1, 3.7)));
+    // MAT_DRUM: dry weathered & rusted industrial steel pipes, drums & silos (matte flaky rust, zero wet lacquer)
+    let rustDrum = smoothstep(0.42, 0.76, fbm2_fast(wp.xz * 0.62 + vec2<f32>(wp.y * 1.1, 3.7)));
+    let isRustTint = smoothstep(0.05, 0.18, inp.color.r - inp.color.b);
+    let effRust = clamp(max(rustDrum, isRustTint * 0.78), 0.0, 1.0);
     base = mix(base, vec3<f32>(0.22, 0.08, 0.03), rustDrum * 0.38);
-    roughness = mix(0.36, 0.78, rustDrum);
-    metallic = mix(0.52, 0.22, rustDrum);
+    roughness = clamp(mix(0.62, 0.92, effRust), 0.62, 0.92);
+    metallic = mix(0.32, 0.06, effRust);
   } else if (m == 16) {
     // MAT_POLYMER (layer_10): matte micro-stippled tactical polymer & anodized weapon receiver
     base = vLin * (0.74 + 0.60 * texLin);
@@ -575,13 +608,26 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     roughness = clamp(0.41 + (roughness - 0.62) * 0.28, 0.36, 0.46);
     metallic = 0.14;
   } else if (m == 18) {
-    // MAT_STRUCT (layer_5): clean oxidized structural steel I-beams & weathered aircraft aluminum (zero rivets / zero blood-red rust)
-    let oilStreak = smoothstep(0.58, 0.84, fbm2_fast(vec2<f32>(wp.x * 1.35 + wp.z * 1.35, wp.y * 0.32)));
-    let panelVar = 0.90 + 0.18 * fbm2_fast(wp.xz * 0.48 + vec2<f32>(wp.y * 0.75, 2.3));
-    base = clamp(vLin * (0.64 + 0.54 * texLin) * panelVar, vec3<f32>(0.03), vec3<f32>(0.80));
-    base = mix(base, base * vec3<f32>(0.54, 0.52, 0.50), oilStreak * 0.26);
-    metallic = 0.74;
-    roughness = clamp(0.32 + (roughness - 0.5) * 0.24 + oilStreak * 0.15, 0.20, 0.56);
+    // MAT_STRUCT (layer_5): weathered oxidized aerospace aluminum & structural steel with riveted panel grid & oil grime
+    let oilStreak = smoothstep(0.52, 0.82, fbm2_fast(vec2<f32>(wp.x * 1.35 + wp.z * 1.35, wp.y * 0.32)));
+    let panelVar = 0.88 + 0.20 * fbm2_fast(wp.xz * 0.48 + vec2<f32>(wp.y * 0.75, 2.3));
+    let gx = abs(fract(wp.x * 0.85) - 0.5);
+    let gy = abs(fract(wp.y * 0.95) - 0.5);
+    let gz = abs(fract(wp.z * 0.85) - 0.5);
+    let panelSeam = smoothstep(0.474, 0.496, max(gx, max(gy, gz)));
+    let rivetDot  = smoothstep(0.445, 0.468, max(gx, gz)) * smoothstep(0.72, 0.92, sin(wp.x * 38.0) * sin(wp.y * 38.0 + wp.z * 38.0));
+    let maxAlb = select(0.76, 0.66, theme == 2);
+    base = clamp(vLin * (0.62 + 0.50 * texLin) * panelVar, vec3<f32>(0.03), vec3<f32>(maxAlb));
+    base = mix(base, base * vec3<f32>(0.48, 0.46, 0.44), oilStreak * 0.34);
+    base *= (1.0 - panelSeam * 0.24 - rivetDot * 0.08);
+    if (theme == 2) {
+      // Oxidized desert aerospace aluminum under golden-hour sun: matte-satin 0.38..0.58, zero blown specular bar
+      metallic = 0.60;
+      roughness = clamp(0.44 + (roughness - 0.5) * 0.20 + oilStreak * 0.14 + panelSeam * 0.08, 0.38, 0.58);
+    } else {
+      metallic = 0.66;
+      roughness = clamp(0.36 + (roughness - 0.5) * 0.22 + oilStreak * 0.14 + panelSeam * 0.06, 0.28, 0.56);
+    }
   } else if (m == 19) {
     // MAT_PATCH (layer_6): sculpted Velcro operator team accent strips (matte ripstop cloth)
     base = vLin * (0.78 + 0.52 * texLin);
@@ -600,8 +646,11 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   let ndh = max(dot(N, H), 0.0);
   let hdv = max(dot(H, V), 0.0);
 
-  // Cook-Torrance GGX PBR BRDF (dielectric F0 = 0.04 for polymer/non-metals)
-  let F0 = mix(vec3<f32>(0.04), base, metallic);
+  // Cook-Torrance GGX PBR BRDF (dielectric F0 = 0.04; glossy terrazzo boost = 0.075)
+  var F0 = mix(vec3<f32>(0.04), base, metallic);
+  if (isConcourseFloor) {
+    F0 = mix(F0, vec3<f32>(0.075), 0.92);
+  }
   let F  = F0 + (1.0 - F0) * pow(1.0 - hdv, 5.0);
   let a  = max(roughness * roughness, 0.025);
   let a2 = a * a;
@@ -609,7 +658,12 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   let D  = a2 / (3.14159265 * denom * denom + 0.0001);
   let k  = ((roughness + 1.0) * (roughness + 1.0)) * 0.125;
   let G  = (ndv / (ndv * (1.0 - k) + k)) * (ndl / (ndl * (1.0 - k) + k));
-  let spec = (D * G * F) / (4.0 * ndv * ndl + 0.001);
+  var spec = (D * G * F) / (4.0 * ndv * ndl + 0.001);
+  // Soft-compress peak direct sun specular on oxidized aircraft aluminum (prevents blinding white bar in Boneyard)
+  if (m == 18) {
+    let comp = select(0.48, 1.15, theme == 2);
+    spec = spec / (vec3<f32>(1.0) + spec * comp);
+  }
   let kD = (vec3<f32>(1.0) - F) * (1.0 - metallic);
 
   var shadow = 1.0;
@@ -662,14 +716,44 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   var envCube = mix(iblGround, iblHorizon, smoothstep(-0.26 - rBlur, 0.04 + rBlur, R.y));
   envCube = mix(envCube, iblMidSky, smoothstep(0.05, 0.34 + rBlur * 0.8, R.y));
   envCube = mix(envCube, iblZenith, smoothstep(0.30, 0.84 + rBlur * 0.4, R.y));
+  if (!useShadow && metallic > 0.7) {
+    // Desaturate sky reflections on metallic viewmodels + crisp dark Fresnel horizon dip around abs(R.y) < 0.08
+    let envLuma = dot(envCube, vec3<f32>(0.2126, 0.7152, 0.0722));
+    envCube = mix(vec3<f32>(envLuma), envCube, 0.28);
+    let horizonDip = 1.0 - 0.62 * (1.0 - smoothstep(0.015, 0.085, abs(R.y)));
+    let zenithLift = 0.86 + 0.34 * smoothstep(0.10, 0.45, R.y);
+    envCube *= horizonDip * zenithLift;
+  }
   let rAz = normalize(vec2<f32>(R.x, R.z) + vec2<f32>(0.0001));
   let lAz = normalize(vec2<f32>(L.x, L.z) + vec2<f32>(0.0001));
   let azWrap = 0.80 + 0.36 * max(dot(rAz, lAz), 0.0);
-  let rSunSharp = pow(max(dot(R, L), 0.0), mix(92.0, 8.0, roughness)) * (1.0 - roughness * 0.85) * 1.65;
+  var rSunSharp = pow(max(dot(R, L), 0.0), mix(92.0, 8.0, roughness)) * (1.0 - roughness * 0.85) * 1.65;
   let rAnisoDir = normalize(vec3<f32>(R.x, R.y * 0.64, R.z));
-  let rSunAniso = pow(max(dot(rAnisoDir, L), 0.0), mix(26.0, 4.0, roughness)) * (1.0 - roughness) * 0.52;
-  let envSpecCol = envCube * azWrap + (sunCol * 0.36) * (rSunSharp + rSunAniso) * shadow;
-  let envSpec = envSpecCol * F * (1.0 - roughness * 0.72) * select(0.92, 0.76, useShadow);
+  var rSunAniso = pow(max(dot(rAnisoDir, L), 0.0), mix(26.0, 4.0, roughness)) * (1.0 - roughness) * 0.52;
+  if (m == 18) {
+    let sunDamp = select(0.55, 0.30, theme == 2);
+    rSunSharp *= sunDamp;
+    rSunAniso *= sunDamp;
+  } else if (!useShadow && metallic > 0.7) {
+    rSunSharp *= 0.62;
+  }
+  var envSpecCol = envCube * azWrap + (sunCol * 0.36) * (rSunSharp + rSunAniso) * shadow;
+  if (isConcourseFloor && R.y > 0.02) {
+    // Analytic overhead skylight bays & linear ceiling LED strip specular reflections on polished terrazzo
+    let tCeil = (8.4 - wp.y) / max(R.y, 0.045);
+    let hitXZ = wp.xz + R.xz * tCeil;
+    let underMezz = (1.0 - smoothstep(-12.4, -11.0, wp.z)) * select(0.0, 1.0, wp.y < 1.2);
+    let bayPhase = abs(fract((hitXZ.y + 2.0) * 0.25) - 0.5);
+    let skyX = smoothstep(-14.8, -13.4, hitXZ.x) * (1.0 - smoothstep(-3.8, -2.6, hitXZ.x));
+    let skyBay = skyX * smoothstep(0.06, 0.16, bayPhase) * (1.0 - underMezz);
+    let dLedX = min(abs(hitXZ.x + 16.8), abs(hitXZ.x + 0.8));
+    let dLedZ = bayPhase * 4.0;
+    let ledStrip = (1.0 - smoothstep(0.95, 1.70, dLedX)) * exp(-dLedZ * dLedZ * 1.40) * (1.0 - underMezz * 0.65);
+    let grazingFade = smoothstep(0.02, 0.14, R.y) * (0.55 + 0.45 * (1.0 - ndv));
+    envSpecCol += (vec3<f32>(0.95, 1.15, 1.42) * skyBay * 0.75 + vec3<f32>(2.10, 2.00, 1.82) * ledStrip * 1.25) * grazingFade;
+  }
+  let floorReflGain = select(select(0.92, 0.76, useShadow), 1.18, isConcourseFloor);
+  let envSpec = envSpecCol * F * (1.0 - roughness * 0.72) * floorReflGain;
 
   // Subtle texture micro-AO (world BVH contact AO is baked in vertex colors)
   let microAO = mix(0.76, 1.04, pbr.microAO);

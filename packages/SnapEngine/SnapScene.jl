@@ -822,8 +822,8 @@ function _emit_operator!(
         bob_y = stance == Int32(2) ? 0.0f0 : snap_abs32(sin(anim)) * 0.026f0
         leg_ang = stance == Int32(2) ? 0.0f0 : (stance == Int32(1) ? sin(anim) * 0.34f0 : sin(anim) * 0.50f0)
         hip_y = stance == Int32(2) ? 0.22f0 : (stance == Int32(1) ? 0.52f0 : 0.72f0)
-        torso_pitch = stance == Int32(2) ? 1.32f0 : (stance == Int32(1) ? 0.16f0 : 0.0f0)
-        leg_pitch = stance == Int32(2) ? 1.48f0 : (stance == Int32(1) ? 0.32f0 : 0.0f0)
+        torso_pitch = stance == Int32(2) ? -1.32f0 : (stance == Int32(1) ? -0.16f0 : 0.0f0)
+        leg_pitch = stance == Int32(2) ? -1.48f0 : (stance == Int32(1) ? -0.32f0 : 0.0f0)
 
         s_torso = next_slot
         s_leg_l = next_slot + Int32(1)
@@ -950,7 +950,32 @@ function _emit_fallback_viewmodel!(
     return nothing
 end
 
-# Ground-hugging desert dust wisps + Oil Yard refinery flare volumetric charcoal smoke puffs (slots 23..28)
+@inline function _push_wisp!(
+    rs::SnapRenderState,
+    wx::Float32, wy::Float32, wz::Float32,
+    sc::Float32, alpha::Float32,
+    r::Float32, g::Float32, b::Float32,
+)::Nothing
+    cnt = rs.wisp_count
+    if cnt >= Int32(64)
+        return nothing
+    end
+    wo = cnt * Int32(8) + Int32(1)
+    @inbounds begin
+        rs.wisp_buf[wo]            = wx
+        rs.wisp_buf[wo + Int32(1)] = wy
+        rs.wisp_buf[wo + Int32(2)] = wz
+        rs.wisp_buf[wo + Int32(3)] = sc
+        rs.wisp_buf[wo + Int32(4)] = alpha
+        rs.wisp_buf[wo + Int32(5)] = r
+        rs.wisp_buf[wo + Int32(6)] = g
+        rs.wisp_buf[wo + Int32(7)] = b
+    end
+    rs.wisp_count = cnt + Int32(1)
+    return nothing
+end
+
+# Ground-hugging desert dust wisps + Oil Yard refinery flare charcoal smoke (slots 23..28) & flame wisps (29..31)
 function _emit_dust_wisps!(rs::SnapRenderState, st::SnapSimState, t32::Float32)::Nothing
     map_id = st.map_id
     w_r = map_id == MAP_CONCOURSE ? 0.84f0 : (map_id == MAP_BONEYARD ? 0.90f0 : 0.86f0)
@@ -959,10 +984,9 @@ function _emit_dust_wisps!(rs::SnapRenderState, st::SnapSimState, t32::Float32):
     w_a_mul = map_id == MAP_CONCOURSE ? 0.35f0 : 1.0f0
     flare_on = (map_id == MAP_OILYARD)
 
+    rs.wisp_count = Int32(0)
     wi = Int32(1)
-    w_out = Int32(0)
     while wi <= SNAP_MAX_WISPS
-        wo = w_out * Int32(8) + Int32(1)
         if flare_on && wi >= Int32(23)
             # 6 soft rising dark charcoal-gray volumetric smoke puffs drifting upward & downwind (-X, +Z)
             # from the Oil Yard refinery flare tip (exact snapmesh coords: x=47.6, y=32.2, z=-37.7)
@@ -979,16 +1003,7 @@ function _emit_dust_wisps!(rs::SnapRenderState, st::SnapSimState, t32::Float32):
             sr = 0.17f0 + u * 0.09f0
             sg = 0.16f0 + u * 0.08f0
             sb = 0.16f0 + u * 0.08f0
-            @inbounds begin
-                rs.wisp_buf[wo]             = wx
-                rs.wisp_buf[wo + Int32(1)]  = wy
-                rs.wisp_buf[wo + Int32(2)]  = wz
-                rs.wisp_buf[wo + Int32(3)]  = sc
-                rs.wisp_buf[wo + Int32(4)]  = alpha
-                rs.wisp_buf[wo + Int32(5)]  = sr
-                rs.wisp_buf[wo + Int32(6)]  = sg
-                rs.wisp_buf[wo + Int32(7)]  = sb
-            end
+            _push_wisp!(rs, wx, wy, wz, sc, alpha, sr, sg, sb)
         else
             @inbounds begin
                 raw_x = rs.w_x[wi] + t32 * rs.w_vx[wi] + 24.0f0
@@ -998,20 +1013,33 @@ function _emit_dust_wisps!(rs::SnapRenderState, st::SnapSimState, t32::Float32):
                 wz = rs.w_z[wi] + cos(t32 * 0.35f0 + ph) * 0.35f0
                 sc = rs.w_scale[wi]
                 alpha = (0.075f0 + 0.045f0 * (0.5f0 + 0.5f0 * sin(t32 * 0.45f0 + ph * 1.7f0))) * w_a_mul
-                rs.wisp_buf[wo]             = wx
-                rs.wisp_buf[wo + Int32(1)]  = wy
-                rs.wisp_buf[wo + Int32(2)]  = wz
-                rs.wisp_buf[wo + Int32(3)]  = sc
-                rs.wisp_buf[wo + Int32(4)]  = alpha
-                rs.wisp_buf[wo + Int32(5)]  = w_r
-                rs.wisp_buf[wo + Int32(6)]  = w_g
-                rs.wisp_buf[wo + Int32(7)]  = w_b
             end
+            _push_wisp!(rs, wx, wy, wz, sc, alpha, w_r, w_g, w_b)
         end
-        w_out += Int32(1)
         wi += Int32(1)
     end
-    rs.wisp_count = w_out
+    if flare_on
+        # 3 soft animated glowing amber-orange flame/heat wisps rising organically from NE refinery flare stack
+        fi_idx = Int32(0)
+        while fi_idx < Int32(3)
+            ff = Float32(fi_idx)
+            fu = mod(t32 * 0.85f0 + ff * 0.33333334f0, 1.0f0)
+            flick = sin(t32 * 5.8f0 + ff * 2.15f0)
+            sway  = cos(t32 * 4.4f0 + ff * 1.75f0)
+            fx_w  = 47.92f0 - fu * 0.56f0 + flick * (0.14f0 + fu * 0.16f0)
+            fy_w  = 30.15f0 + fu * 2.75f0
+            fz_w  = -37.88f0 + fu * 0.34f0 + sway * (0.12f0 + fu * 0.14f0)
+            fsc   = 1.15f0 + fu * 0.95f0 + 0.12f0 * flick
+            fin   = snap_clamp32(fu / 0.18f0, 0.0f0, 1.0f0)
+            fout  = snap_clamp32((1.0f0 - fu) / 0.42f0, 0.0f0, 1.0f0)
+            fa    = (0.28f0 + 0.08f0 * (0.5f0 + 0.5f0 * flick)) * fin * fout
+            fr_w  = 1.00f0 - fu * 0.06f0
+            fg_w  = 0.72f0 - fu * 0.38f0
+            fb_w  = 0.22f0 - fu * 0.16f0
+            _push_wisp!(rs, fx_w, fy_w, fz_w, fsc, fa, fr_w, fg_w, fb_w)
+            fi_idx += Int32(1)
+        end
+    end
     return nothing
 end
 
@@ -1490,18 +1518,21 @@ function snap_build_render_frame!(
                 fz_f = Float32(st.flag_z[f])
                 ow   = st.flag_owner[f]
             end
-            fr = 0.84f0; fg = 0.82f0; fb = 0.76f0
+            fr = 0.62f0; fg = 0.58f0; fb = 0.50f0
+            br = 0.74f0; bg = 0.60f0; bb = 0.28f0
             if ow == st.player_team && ow != Int32(0)
-                fr = 0.16f0; fg = 0.58f0; fb = 0.92f0
+                fr = 0.20f0; fg = 0.54f0; fb = 0.90f0
+                br = 0.12f0; bg = 0.18f0; bb = 0.28f0
             elseif ow != Int32(0)
-                fr = 0.88f0; fg = 0.22f0; fb = 0.16f0
+                fr = 0.84f0; fg = 0.24f0; fb = 0.20f0
+                br = 0.24f0; bg = 0.10f0; bb = 0.10f0
             end
             # Weighted steel collar base + bolted flange ring + galvanized mast + finial cap
             _push_inst!(rs, fx_f, fy_f + 0.030f0, fz_f, 0.0f0, 0.34f0, 0.030f0, 0.34f0, 0.0f0, 0.22f0, 0.24f0, 0.27f0, 12.0f0)
             _push_inst!(rs, fx_f, fy_f + 0.085f0, fz_f, 0.785f0, 0.17f0, 0.055f0, 0.17f0, 0.0f0, 0.32f0, 0.34f0, 0.38f0, 12.0f0)
             _push_inst!(rs, fx_f, fy_f + 1.88f0, fz_f, 0.0f0, 0.034f0, 1.84f0, 0.034f0, 0.0f0, 0.54f0, 0.56f0, 0.60f0, 12.0f0)
             _push_inst!(rs, fx_f, fy_f + 3.68f0, fz_f, 0.0f0, 0.056f0, 0.042f0, 0.056f0, 0.0f0, 0.28f0, 0.30f0, 0.34f0, 12.0f0)
-            # 3-segment undulating tactical cloth pennant + dark top sleeve trim
+            # 3-segment undulating tactical cloth pennant + contrast border trim
             seg_c = Int32(0)
             while seg_c < Int32(3)
                 sf_i = Float32(seg_c)
@@ -1512,8 +1543,8 @@ function snap_build_render_frame!(
                 drape_y = 3.24f0 - sf_i * 0.035f0 + cos(phase) * 0.018f0
                 h_seg = 0.37f0 - sf_i * 0.035f0
                 _push_inst!(rs, fx_f + dist_x, fy_f + drape_y, fz_f + sway_z, yaw_w, 0.20f0, h_seg, 0.016f0, 0.0f0, fr, fg, fb, 11.0f0)
-                # Dark tactical contrast border stripe along top edge
-                _push_inst!(rs, fx_f + dist_x, fy_f + drape_y + h_seg - 0.045f0, fz_f + sway_z, yaw_w, 0.20f0, 0.045f0, 0.019f0, 0.0f0, 0.12f0, 0.13f0, 0.15f0, 11.0f0)
+                # Subtle gold (neutral) or dark tactical contrast border stripe along top edge
+                _push_inst!(rs, fx_f + dist_x, fy_f + drape_y + h_seg - 0.045f0, fz_f + sway_z, yaw_w, 0.20f0, 0.045f0, 0.019f0, 0.0f0, br, bg, bb, 11.0f0)
                 seg_c += Int32(1)
             end
             # 4 grounded cardinal perimeter anchor stakes
@@ -1557,25 +1588,26 @@ function snap_build_render_frame!(
                 ow   = st.flag_owner[f]
                 pr   = st.flag_prog[f]
             end
-            fr = 0.78f0; fg = 0.76f0; fb = 0.70f0
+            fr = 0.58f0; fg = 0.54f0; fb = 0.46f0
             if ow == st.player_team && ow != Int32(0)
-                fr = 0.16f0; fg = 0.62f0; fb = 0.96f0
+                fr = 0.20f0; fg = 0.54f0; fb = 0.90f0
             elseif ow != Int32(0)
-                fr = 0.94f0; fg = 0.22f0; fb = 0.16f0
+                fr = 0.84f0; fg = 0.24f0; fb = 0.20f0
             end
             contested = (snap_abs32(pr) > 0.02f0 && snap_abs32(pr) < 0.99f0)
-            pulse = contested ? (0.45f0 + 0.35f0 * sin(t32 * 9.0f0)) : 0.56f0
-            rr = fr * pulse; rg = fg * pulse; rb = fb * pulse
+            strobe_mul = contested ? (0.36f0 + 0.28f0 * sin(t32 * 9.0f0)) : 0.46f0
+            ring_mul   = contested ? (0.82f0 + 0.18f0 * sin(t32 * 8.0f0)) : 0.90f0
+            rr = fr * ring_mul; rg = fg * ring_mul; rb = fb * ring_mul
             # Compact low-glare top strobe lens
-            _push_inst!(rs, fx_f, fy_f + 3.74f0, fz_f, 0.0f0, 0.052f0, 0.042f0, 0.052f0, 0.0f0, rr * 1.15f0, rg * 1.15f0, rb * 1.15f0, 20.0f0)
-            # 24-segment slim ground-hugging perimeter ring (radius 3.15m matching SnapSim d2 <= 10.24)
+            _push_inst!(rs, fx_f, fy_f + 3.74f0, fz_f, 0.0f0, 0.052f0, 0.042f0, 0.052f0, 0.0f0, fr * strobe_mul, fg * strobe_mul, fb * strobe_mul, 20.0f0)
+            # 24-segment grounded weathered tactical paint capture ring (radius 3.15m matching SnapSim d2 <= 10.24)
             seg = Int32(0)
             ring_r = 3.15f0
             while seg < Int32(24)
                 am = (Float32(seg) + 0.5f0) * 0.2617994f0
                 rx_s = fx_f + cos(am) * ring_r
                 rz_s = fz_f + sin(am) * ring_r
-                _push_inst!(rs, rx_s, fy_f + 0.018f0, rz_s, -am, 0.028f0, 0.012f0, 0.42f0, 0.0f0, rr, rg, rb, 20.0f0)
+                _push_inst!(rs, rx_s, fy_f + 0.016f0, rz_s, -am, 0.032f0, 0.010f0, 0.41f0, 0.0f0, rr, rg, rb, 2.0f0)
                 seg += Int32(1)
             end
             f += Int32(1)
@@ -1657,10 +1689,10 @@ function snap_build_render_frame!(
         u_z = r_x * f_y - r_y * f_x
         mat4_from_cam_basis!(ms, _MS_CAM_BASIS, cam_x, cam_y, cam_z, r_x, r_y, r_z, u_x, u_y, u_z, -f_x, -f_y, -f_z)
 
-        sight_y = w_id == WEAP_CARBINE ? 0.086f0 : (w_id == WEAP_SNIPER ? 0.084f0 : (w_id == WEAP_DEAGLE ? 0.066f0 : 0.072f0))
+        sight_y = w_id == WEAP_CARBINE ? 0.086f0 : (w_id == WEAP_SNIPER ? 0.084f0 : (w_id == WEAP_DEAGLE ? 0.070f0 : 0.072f0))
         hip_x = w_id == WEAP_DEAGLE ? 0.132f0 : (w_id == WEAP_SNIPER ? 0.185f0 : (w_id == WEAP_SMG ? 0.160f0 : 0.175f0))
-        hip_y = w_id == WEAP_DEAGLE ? -0.118f0 : (w_id == WEAP_SNIPER ? -0.168f0 : (w_id == WEAP_SMG ? -0.142f0 : -0.160f0))
-        hip_z = w_id == WEAP_DEAGLE ? 0.305f0 : (w_id == WEAP_SNIPER ? 0.34f0 : 0.33f0)
+        hip_y = w_id == WEAP_DEAGLE ? -0.078f0 : (w_id == WEAP_SNIPER ? -0.168f0 : (w_id == WEAP_SMG ? -0.142f0 : -0.160f0))
+        hip_z = w_id == WEAP_DEAGLE ? 0.395f0 : (w_id == WEAP_SNIPER ? 0.34f0 : 0.33f0)
         ads_z = w_id == WEAP_DEAGLE ? 0.225f0 : (w_id == WEAP_SNIPER ? 0.28f0 : 0.24f0)
 
         ads_e = ads * ads * (3.0f0 - 2.0f0 * ads)
@@ -1716,9 +1748,9 @@ function snap_build_render_frame!(
         oy_m = (w_id == WEAP_DEAGLE ? -0.115f0 : -0.155f0) * (1.0f0 - ads) - (w_id == WEAP_DEAGLE ? 0.068f0 : 0.080f0) * ads
         oz_m = (w_id == WEAP_DEAGLE ? 0.28f0 : 0.34f0) * (1.0f0 - ads) + (w_id == WEAP_DEAGLE ? 0.21f0 : 0.25f0) * ads
         mz = w_id == WEAP_SNIPER ? 0.74f0 : (w_id == WEAP_DEAGLE ? 0.24f0 : (w_id == WEAP_SMG ? 0.27f0 : 0.58f0))
-        m_scale = 0.045f0 + _rs_rand01!(rs) * 0.035f0
-        _push_weapon_part!(rs, cam_x, cam_y, cam_z, eff_yaw, eff_pitch, ox_m, oy_m + 0.01f0, oz_m + mz, m_scale, m_scale * 0.55f0, m_scale * 1.4f0, 1.0f0, 0.88f0, 0.42f0, 20.0f0, 0.0f0)
-        _push_weapon_part!(rs, cam_x, cam_y, cam_z, eff_yaw, eff_pitch, ox_m, oy_m + 0.01f0, oz_m + mz, m_scale * 0.55f0, m_scale, m_scale * 1.1f0, 1.0f0, 0.72f0, 0.22f0, 20.0f0, 0.0f0)
+        m_scale = 0.024f0 + _rs_rand01!(rs) * 0.014f0
+        _push_weapon_part!(rs, cam_x, cam_y, cam_z, eff_yaw, eff_pitch, ox_m, oy_m + 0.012f0, oz_m + mz, m_scale * 1.45f0, m_scale * 0.22f0, m_scale * 1.35f0, 1.0f0, 0.90f0, 0.55f0, 20.0f0, 0.0f0)
+        _push_weapon_part!(rs, cam_x, cam_y, cam_z, eff_yaw, eff_pitch, ox_m, oy_m + 0.012f0, oz_m + mz, m_scale * 0.22f0, m_scale * 1.35f0, m_scale * 1.10f0, 1.0f0, 0.74f0, 0.28f0, 20.0f0, 0.0f0)
         cy = cos(eff_yaw); syw = sin(eff_yaw)
         ml_x = cam_x + syw * cp * (oz_m + mz) + cy * ox_m
         ml_y = cam_y + sp * (oz_m + mz) + oy_m

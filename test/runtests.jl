@@ -423,6 +423,60 @@ end
     end
 end
 
+@testset "Multiplayer Server-Side Hit Claim Sanity Checks (Range <= 180m & Rolling Burst <= 24/s)" begin
+    reset_multiplayer!()
+    c1 = _mp_make_mock_conn("s-1")
+    c2 = _mp_make_mock_conn("s-2")
+    c3 = _mp_make_mock_conn("s-3")
+    c4 = _mp_make_mock_conn("s-4")
+    try
+        mp_handle_join!(c1, Dict("room" => "SANITY", "callsign" => "SHOOTER", "isPrivate" => true))
+        mp_handle_join!(c2, Dict("room" => "SANITY", "callsign" => "TARGET2", "isPrivate" => true))
+        mp_handle_join!(c3, Dict("room" => "SANITY", "callsign" => "TARGET3", "isPrivate" => true))
+        mp_handle_join!(c4, Dict("room" => "SANITY", "callsign" => "TARGET4", "isPrivate" => true))
+        mp_handle_start_match!(c1) # FFA: all players hostile
+
+        # 1. Out-of-range (> 180m) hit claim is rejected cleanly
+        mp_handle_binary!(c1, encode_pose_packet(1, 0, 0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, 100.0f0, 0, 0))
+        mp_handle_binary!(c2, encode_pose_packet(2, 0, 0, 200.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, 100.0f0, 0, 0))
+        @test mp_handle_binary!(c1, encode_hit_claim_packet(1, 2, 0, 40.0f0, 0)) === nothing
+        @test MP_ROOMS["SANITY"].players["s-2"].hp == 100.0f0
+
+        # 2. Legitimate long-range sightline (120m <= 180m) passes
+        mp_handle_binary!(c2, encode_pose_packet(2, 0, 0, 120.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, 100.0f0, 0, 0))
+        ev_ok = mp_handle_binary!(c1, encode_hit_claim_packet(1, 2, 0, 35.0f0, 1))
+        @test ev_ok !== nothing
+        @test decode_hit_event_packet(ev_ok).new_hp == UInt8(65)
+
+        # 3. Legitimate multi-kill frag burst against 3 enemies in rapid succession passes
+        mp_handle_binary!(c2, encode_pose_packet(2, 0, 0, 10.0f0, 0.0f0, 5.0f0, 0.0f0, 0.0f0, 65.0f0, 0, 0))
+        mp_handle_binary!(c3, encode_pose_packet(3, 0, 0, 11.0f0, 0.0f0, 5.0f0, 0.0f0, 0.0f0, 100.0f0, 0, 0))
+        mp_handle_binary!(c4, encode_pose_packet(4, 0, 0, 12.0f0, 0.0f0, 5.0f0, 0.0f0, 0.0f0, 100.0f0, 0, 0))
+        ev_f2 = mp_handle_binary!(c1, encode_hit_claim_packet(1, 2, 0, 140.0f0, 5))
+        ev_f3 = mp_handle_binary!(c1, encode_hit_claim_packet(1, 3, 0, 140.0f0, 5))
+        ev_f4 = mp_handle_binary!(c1, encode_hit_claim_packet(1, 4, 0, 140.0f0, 5))
+        @test ev_f2 !== nothing && (decode_hit_event_packet(ev_f2).flags & MP_HIT_KILLED) != 0x00
+        @test ev_f3 !== nothing && (decode_hit_event_packet(ev_f3).flags & MP_HIT_KILLED) != 0x00
+        @test ev_f4 !== nothing && (decode_hit_event_packet(ev_f4).flags & MP_HIT_KILLED) != 0x00
+        @test MP_ROOMS["SANITY"].players["s-1"].kills == Int32(3)
+
+        # 4. Packet-flood burst exceeding 24 hit claims per rolling 1.0s window is rejected
+        # Respawn s-2 and fire small 1-dmg hits up to the remaining budget (24 total in window, 4 already used -> 20 more allowed)
+        mp_handle_binary!(c2, encode_pose_packet(2, 0, 0, 8.0f0, 0.0f0, 5.0f0, 0.0f0, 0.0f0, 100.0f0, 0, 1))
+        for _ in 1:20
+            @test mp_handle_binary!(c1, encode_hit_claim_packet(1, 2, 0, 1.0f0, 0)) !== nothing
+        end
+        # 25th hit in the same 1.0s window must be blocked
+        @test mp_handle_binary!(c1, encode_hit_claim_packet(1, 2, 0, 1.0f0, 0)) === nothing
+    finally
+        _mp_drop_mock_conn(c1)
+        _mp_drop_mock_conn(c2)
+        _mp_drop_mock_conn(c3)
+        _mp_drop_mock_conn(c4)
+        reset_multiplayer!()
+    end
+end
+
 @testset "Multiplayer Live RFC 6455 WebSocket + GET /api/rooms Integration" begin
     shutdown_multiplayer!()
     init_multiplayer!(; start_ticker = false)
