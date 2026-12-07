@@ -254,8 +254,8 @@ fn ign(p : vec2<f32>) -> f32 {
 
 fn sampleShadowVogel(wp : vec3<f32>, N : vec3<f32>, ndl : f32, fragXY : vec2<f32>) -> f32 {
   // Calibrated for 48m / 2048px shadow frustum (0.02344m/texel):
-  // Zero inner-arena self-shadowing gloom + crisp sunlit cast shadow edges.
-  let normalOff = N * (0.045 + 0.055 * (1.0 - ndl));
+  // Tightly grounded cast shadows with zero peter-panning and zero acne.
+  let normalOff = N * (0.024 + 0.034 * (1.0 - ndl));
   let lp = u.lightViewProj * vec4<f32>(wp + normalOff, 1.0);
   let ndc = lp.xyz / lp.w;
   let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
@@ -267,10 +267,9 @@ fn sampleShadowVogel(wp : vec3<f32>, N : vec3<f32>, ndl : f32, fragXY : vec2<f32
   let edgeZ = select(0.0, 1.0, z >= 0.0 && z <= 1.0);
   let fade  = edgeX * edgeY * edgeZ;
 
-  let texel = 1.0 / 2048.0;
   let rotAng = ign(fragXY) * 6.2831853;
-  let radius = 1.65 * texel;
-  let bias = 0.00085 + 0.0012 * (1.0 - ndl);
+  let radius = 1.25 / 2048.0;
+  let bias = 0.00046 + 0.00068 * (1.0 - ndl);
   var vis = 0.0;
   for (var i = 0; i < 12; i++) {
     let fi = f32(i);
@@ -341,6 +340,70 @@ fn sampleTriplanarPBR(
   return out;
 }
 
+fn sampleSandStochasticPBR(
+  p : vec3<f32>,
+  dp_dx : vec3<f32>,
+  dp_dy : vec3<f32>,
+  N : vec3<f32>,
+  normStrength : f32
+) -> PBRSample {
+  var bw = pow(abs(N), vec3<f32>(5.0));
+  bw = bw / (bw.x + bw.y + bw.z + 0.0001);
+
+  let layer0 : i32 = 0;
+
+  // Dual-scale 37-degree rotated stochastic XZ blending destroys repetitive sand stripes
+  let uv1 = p.xz * 0.24;
+  let dx1 = dp_dx.xz * 0.24;
+  let dy1 = dp_dy.xz * 0.24;
+
+  let rot37  = mat2x2<f32>(0.7986, -0.6018, 0.6018, 0.7986);
+  let rot37T = mat2x2<f32>(0.7986,  0.6018, -0.6018, 0.7986);
+  let uv2 = (rot37 * p.xz) * 0.13 + vec2<f32>(3.7, 1.9);
+  let dx2 = (rot37 * dp_dx.xz) * 0.13;
+  let dy2 = (rot37 * dp_dy.xz) * 0.13;
+
+  let w = smoothstep(0.25, 0.75, fbm2_fast(p.xz * 0.09));
+
+  let aY1 = textureSampleGrad(texAlb, pbrSamp, uv1, layer0, dx1, dy1);
+  let aY2 = textureSampleGrad(texAlb, pbrSamp, uv2, layer0, dx2, dy2);
+  let nY1 = textureSampleGrad(texNrm, pbrSamp, uv1, layer0, dx1, dy1);
+  let nY2 = textureSampleGrad(texNrm, pbrSamp, uv2, layer0, dx2, dy2);
+
+  let aY  = mix(aY1, aY2, w);
+  let rmY = mix(nY1.zw, nY2.zw, w);
+  let tY1 = (nY1.xy * 2.0 - 1.0) * normStrength;
+  let tY2 = rot37T * ((nY2.xy * 2.0 - 1.0) * normStrength);
+  let tY  = mix(tY1, tY2, w);
+
+  // Side tri-planar axes for sculpted desert rocks and mesa embankments
+  let uvX = p.zy * 0.24; let dxX = dp_dx.zy * 0.24; let dyX = dp_dy.zy * 0.24;
+  let uvZ = p.xy * 0.24; let dxZ = dp_dx.xy * 0.24; let dyZ = dp_dy.xy * 0.24;
+  let aX = textureSampleGrad(texAlb, pbrSamp, uvX, layer0, dxX, dyX);
+  let aZ = textureSampleGrad(texAlb, pbrSamp, uvZ, layer0, dxZ, dyZ);
+  let nX = textureSampleGrad(texNrm, pbrSamp, uvX, layer0, dxX, dyX);
+  let nZ = textureSampleGrad(texNrm, pbrSamp, uvZ, layer0, dxZ, dyZ);
+
+  let alb = aX * bw.x + aY * bw.y + aZ * bw.z;
+  let rm  = nX.zw * bw.x + rmY * bw.y + nZ.zw * bw.z;
+
+  let tX = (nX.xy * 2.0 - 1.0) * normStrength;
+  let tZ = (nZ.xy * 2.0 - 1.0) * normStrength;
+
+  let wNX = vec3<f32>(N.x, N.y + tX.y, N.z + tX.x);
+  let wNY = vec3<f32>(N.x + tY.x, N.y, N.z + tY.y);
+  let wNZ = vec3<f32>(N.x + tZ.x, N.y + tZ.y, N.z);
+  let blendedN = normalize(wNX * bw.x + wNY * bw.y + wNZ * bw.z);
+
+  var out : PBRSample;
+  out.albedo = alb.rgb;
+  out.microAO = alb.a;
+  out.worldNorm = blendedN;
+  out.roughness = clamp(rm.x, 0.08, 0.98);
+  out.metallic  = clamp(rm.y, 0.0, 0.98);
+  return out;
+}
+
 fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   // Compute derivatives in uniform control flow before any branch
   let wp = inp.worldPos;
@@ -348,9 +411,9 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   let dwp_dx = dpdx(wp); let dwp_dy = dpdy(wp);
   let dlp_dx = dpdx(lp); let dlp_dy = dpdy(lp);
 
-  // Emissive material (tracers, muzzle flash, red-dot optic, nav strobes)
+  // Emissive material (tracers, muzzle flash, red-dot optic, nav strobes: crisp, non-blown glow)
   if (inp.matId >= 19.5) {
-    return vec4<f32>(pow(max(inp.color, vec3<f32>(0.0)), vec3<f32>(1.8)) * 2.8, 1.0);
+    return vec4<f32>(pow(max(inp.color, vec3<f32>(0.0)), vec3<f32>(1.9)) * 2.25, 1.0);
   }
 
   let Ngeom = normalize(inp.worldNorm);
@@ -367,7 +430,7 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   var uvScale = 0.45;
   var normStr = 0.72;
   var useLocal = false;
-  if (m == 1) { layer = 0; uvScale = 0.30; normStr = 0.85; }
+  if (m == 1) { layer = 0; uvScale = 0.24; normStr = 0.85; }
   else if (m == 2) { layer = 1; uvScale = 0.38; normStr = 0.78; }
   else if (m == 3 || m == 6 || m == 8) { layer = 2; uvScale = 0.48; normStr = 0.75; }
   else if (m == 4) { layer = 3; uvScale = 0.72; normStr = 0.58; }
@@ -378,6 +441,7 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   else if (m == 14) { layer = 8; uvScale = 0.68; normStr = 0.72; }
   else if (m == 15) { layer = 9; uvScale = 0.55; normStr = 0.65; }
   else if (m == 16) { layer = 10; uvScale = 14.0; normStr = 0.62; useLocal = true; }
+  else if (m == 17) { layer = 10; uvScale = 6.0; normStr = 0.22; }
 
   // Tighten viewmodel micro-detail scale (2.8x finer for metal/fabric/brass; polymer stays 14.0)
   if (!useShadow && m != 16) {
@@ -388,7 +452,12 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   let sampleP  = select(wp, lp, useLocal);
   let sampleDx = select(dwp_dx, dlp_dx, useLocal);
   let sampleDy = select(dwp_dy, dlp_dy, useLocal);
-  let pbr = sampleTriplanarPBR(sampleP, sampleDx, sampleDy, Ngeom, layer, uvScale, normStr);
+  var pbr : PBRSample;
+  if (m == 1) {
+    pbr = sampleSandStochasticPBR(sampleP, sampleDx, sampleDy, Ngeom, normStr);
+  } else {
+    pbr = sampleTriplanarPBR(sampleP, sampleDx, sampleDy, Ngeom, layer, uvScale, normStr);
+  }
 
   // Combine vertex-baked color & BVH AO with 512x512 linear PBR micro-detail albedo
   let texLin = pow(max(pbr.albedo, vec3<f32>(0.01)), vec3<f32>(2.2));
@@ -447,6 +516,11 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     base = vLin * (0.74 + 0.60 * texLin);
     roughness = clamp(0.42 + (roughness - 0.5) * 0.32, 0.42, 0.58);
     metallic = 0.0;
+  } else if (m == 17) {
+    // MAT_ARCH (layer_10): clean modern architectural painted metal & laminate (zero rust/pitting)
+    base = vLin * (0.78 + 0.28 * texLin);
+    roughness = clamp(0.41 + (roughness - 0.62) * 0.28, 0.36, 0.46);
+    metallic = 0.14;
   }
 
   // Grounded non-emissive hit feedback on shot operators (eliminates HDR white-ghost bloom)
@@ -477,25 +551,28 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     shadow = sampleShadowVogel(wp, Ngeom, max(dot(Ngeom, L), 0.0), inp.clipPos.xy);
   }
 
-  // Bold sunlit directional radiance vs cool-ochre shadow fill (authentic MW2 daylight contrast)
-  var sunCol  = vec3<f32>(1.0, 0.91, 0.74) * 3.15;
+  // Bold sunlit directional radiance vs rich cool-ochre shadow fill (4.5x-6x daylight contrast)
+  var sunCol  = vec3<f32>(1.0, 0.90, 0.72) * 3.85;
   var skyCol  = vec3<f32>(0.34, 0.48, 0.68);
   var sandCol = vec3<f32>(0.48, 0.34, 0.20);
+  var worldEnvScale = 0.34;
   if (theme == 1) {
     sunCol  = vec3<f32>(1.0, 0.96, 0.89) * 3.10;
     skyCol  = vec3<f32>(0.38, 0.56, 0.82);
     sandCol = vec3<f32>(0.36, 0.37, 0.40);
+    worldEnvScale = 0.42;
   } else if (theme == 2) {
-    sunCol  = vec3<f32>(1.0, 0.80, 0.52) * 3.35;
+    sunCol  = vec3<f32>(1.0, 0.80, 0.56) * 3.95;
     skyCol  = vec3<f32>(0.32, 0.42, 0.64);
     sandCol = vec3<f32>(0.54, 0.33, 0.17);
+    worldEnvScale = 0.32;
   }
 
   let direct = (kD * base / 3.14159265 + spec) * sunCol * ndl * shadow;
 
   // Hemisphere IBL (cool sky fill + warm ground bounce) balanced for crisp cast shadows
   let hemi = N.y * 0.5 + 0.5;
-  let envScale = select(0.52, 0.44, useShadow);
+  let envScale = select(0.52, worldEnvScale, useShadow);
   let envDiff = mix(sandCol, skyCol, hemi) * envScale * (1.0 - metallic * 0.72);
   let R = reflect(-V, N);
   let rHemi = smoothstep(-0.25, 0.55, R.y);

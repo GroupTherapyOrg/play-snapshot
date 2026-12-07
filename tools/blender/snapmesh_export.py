@@ -374,7 +374,7 @@ class SnapMeshBuilder:
         bvh_ao=True,
         ao_rays=18,
         ao_max_dist=None,
-        ao_strength=0.68,
+        ao_strength=None,
         verify_inner_terrain=False,
         verify_exterior_terrain=False,
     ):
@@ -438,7 +438,9 @@ class SnapMeshBuilder:
             hemi_dirs = _make_hemisphere_dirs(ao_rays)
 
         if ao_max_dist is None:
-            ao_max_dist = 3.2 if self.world_ao_mode else 0.42
+            ao_max_dist = 2.0 if self.world_ao_mode else 0.42
+        if ao_strength is None:
+            ao_strength = 0.42 if self.world_ao_mode else 0.68
         ray_offset = 0.024 if self.world_ao_mode else 0.004
         min_hit = 0.008 if self.world_ao_mode else 0.0015
         pos_quant = 40.0 if self.world_ao_mode else 250.0  # 2.5cm bin for world, 4mm bin for operator/weapon
@@ -530,16 +532,17 @@ class SnapMeshBuilder:
                                     # Stronger contact falloff near intersections & crevices
                                     fall = 1.0 - hit_dist * inv_md
                                     occ += fall * math.sqrt(fall)
-                            ray_ao = max(0.30, 1.0 - (occ / float(ao_rays)) * ao_strength)
+                            ray_floor = 0.45 if self.world_ao_mode else 0.30
+                            ray_ao = max(ray_floor, 1.0 - (occ / float(ao_rays)) * ao_strength)
                             ao_cache[ckey] = ray_ao
                             ray_evals += 1
 
                     if self.world_ao_mode:
-                        # Combine true BVH contact AO with soft sky wrap and architectural weathering variation
-                        up_ao = 0.88 + 0.14 * (n.y * 0.5 + 0.5)
+                        # Combine tight BVH contact AO with bright open-sky wrap and subtle weathering
+                        up_ao = 0.92 + 0.10 * (n.y * 0.5 + 0.5)
                         w_n = noise.noise(v.co * 0.36 + Vector((1.7, 0.9, 3.3)))
-                        w_var = 0.94 + 0.09 * w_n
-                        ao = min(1.08, max(0.30, ray_ao * up_ao * w_var))
+                        w_var = 0.97 + 0.06 * w_n
+                        ao = min(1.06, max(0.42, ray_ao * up_ao * w_var))
                     else:
                         h_t = (v.co.y - min_y) / span_y
                         up_ao = 0.84 + 0.18 * (n.y * 0.5 + 0.5)

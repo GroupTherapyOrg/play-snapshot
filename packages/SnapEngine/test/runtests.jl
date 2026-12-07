@@ -663,12 +663,19 @@ end
     @test s_tac == STANCE_CROUCH
     @test (ext_tac & BTN_EXTRA_MELEE) != Int32(0)
 
-    # Scroll wheel weapon wrap across 4 weapons (0 -> 1 and 0 -> 3)
-    st.weapon = WEAP_CARBINE
-    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), Int32(0), Int32(0), 1.0, 0.016)
-    @test ui.in_req_weapon == WEAP_SNIPER
-    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), Int32(0), Int32(0), -1.0, 0.016)
+    # Authentic MW2 Class Loadout Integrity: Digit1 = Primary, Digit2 = Secondary (Deagle),
+    # Digit3/Digit4 never hijack class weapons, and Mouse Wheel toggles Primary <-> Secondary via BTN_EXTRA_SWAP!
+    st.class_primary = WEAP_SNIPER; st.class_secondary = WEAP_DEAGLE; st.weapon = WEAP_SNIPER
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_WEAP2, Int32(0), 0.0, 0.016)
     @test ui.in_req_weapon == WEAP_DEAGLE
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_WEAP1, Int32(0), 0.0, 0.016)
+    @test ui.in_req_weapon == WEAP_SNIPER
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), KEY_MASK_WEAP3 | KEY_MASK_WEAP4, Int32(0), 0.0, 0.016)
+    @test ui.in_req_weapon == Int32(-1)
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), Int32(0), Int32(0), 1.0, 0.016)
+    @test ui.in_req_weapon == Int32(-1) && (ui.in_btn_extra & BTN_EXTRA_SWAP) != Int32(0)
+    snap_ui_process_input!(ui, st, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), Int32(0), Int32(0), -1.0, 0.016)
+    @test ui.in_req_weapon == Int32(-1) && (ui.in_btn_extra & BTN_EXTRA_SWAP) != Int32(0)
 
     # Gamepad 0.085 aim-assist pull + invert_y check
     st.px = 0.0; st.py = 0.0; st.pz = 14.0; st.yaw = 0.0; st.pitch = 0.0; st.eye_h = PLR_STAND_EYE
@@ -759,6 +766,139 @@ end
     check_concrete(snap_ui_recompute_stats!, (SnapUIState,))
     check_concrete(snap_ui_mouse_scale, (SnapUIState,))
     check_concrete(snap_ui_pad_speed, (SnapUIState,))
+    check_concrete(_emit_dust_wisps!, (SnapRenderState, SnapSimState, Float32))
+    check_concrete(snap_ui_clear_killfeed!, (SnapUIState,))
+    check_concrete(snap_ui_push_killfeed!, (SnapUIState, Int32, Int32, Int32, Int32))
+end
+
+@testset "SnapEngine Round 3: Smooth Killcam, Flare Smoke, Boneyard Sun, CaC Slots, Private Step, Menu Nav & Persistent Killfeed" begin
+    st = create_empty_snap_state()
+    ensure_snap_buffers!(st)
+    rs = create_snap_render_state()
+    ui = create_snap_ui_state()
+
+    # 1. Oil Yard Flare Volumetric Charcoal Smoke Wisps (slots 23..28) + Boneyard Lifted Sun Elevation (sun_y == 0.68)
+    snap_init_map!(st, MAP_OILYARD, MODE_FFA)
+    snap_start_match!(st, WEAP_CARBINE)
+    snap_build_render_frame!(rs, st, 0.016, 2.0, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    @test rs.wisp_count == SNAP_MAX_WISPS
+    @test rs.post_uni_buf[2] == 0.0f0 # zero red damage tint at full HP spawn!
+    # Slot 23..28 are charcoal smoke rising from Oil Yard flare tip (x ~ 40..48, y >= 32, z ~ -38..-33, dark gray r,g,b < 0.30)
+    for wi in 23:28
+        wo = (wi - 1) * 8 + 1
+        @test rs.wisp_buf[wo] > 38.0f0 && rs.wisp_buf[wo] < 49.0f0
+        @test rs.wisp_buf[wo + 1] >= 32.0f0
+        @test rs.wisp_buf[wo + 2] < -32.0f0 && rs.wisp_buf[wo + 2] > -39.0f0
+        @test rs.wisp_buf[wo + 5] < 0.30f0 && rs.wisp_buf[wo + 6] < 0.30f0 && rs.wisp_buf[wo + 7] < 0.30f0
+    end
+
+    snap_init_map!(st, MAP_BONEYARD, MODE_FFA)
+    snap_start_match!(st, WEAP_CARBINE)
+    snap_build_render_frame!(rs, st, 0.016, 2.0, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    @test isapprox(rs.uni_buf[54], 0.68f0; atol=1.0f-4) # lifted golden-hour Boneyard sun_y
+
+    # 2. Smooth Interpolated Final Killcam + Bot Killer POV + kc_bot_alive mask
+    st.kc_active = Int32(1); st.kc_count = Int32(2)
+    st.kc_play_idx = Int32(1); st.kc_play_idx1 = Int32(2); st.kc_play_frac = 0.5f0
+    st.kc_killer_id = Int32(0)
+    st.kc_px[1] = 2.0; st.kc_px[2] = 6.0
+    st.kc_py[1] = 0.0; st.kc_py[2] = 2.0
+    st.kc_pz[1] = -4.0; st.kc_pz[2] = -8.0
+    st.kc_yaw[1] = 0.0; st.kc_yaw[2] = 0.4
+    st.kc_pitch[1] = 0.0; st.kc_pitch[2] = 0.2
+    st.kc_ads[1] = 0.0; st.kc_ads[2] = 1.0
+    st.kc_weap_buf[1] = WEAP_CARBINE
+    st.kc_bot_alive[1] = Int32(1) # only bot 1 alive in frame 1
+    st.kc_bx[1] = 1.0; st.kc_bx[Int(SNAP_NUM_BOTS) + 1] = 5.0
+    snap_build_render_frame!(rs, st, 0.016, 2.1, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    @test isapprox(rs.uni_buf[49], 4.0f0; atol=1.0f-4)
+    @test isapprox(rs.uni_buf[50], Float32(1.0 + PLR_STAND_EYE); atol=1.0f-4)
+    @test isapprox(rs.uni_buf[51], -6.0f0; atol=1.0f-4)
+    # Bot Killer POV (kc_killer_id = 1): camera sits at bot 1 interpolated eye & bot 1 mesh is hidden!
+    st.kc_killer_id = Int32(1); st.kc_weap = WEAP_SMG
+    st.kc_by[1] = 0.5; st.kc_by[Int(SNAP_NUM_BOTS) + 1] = 0.5
+    st.kc_bz[1] = -2.0; st.kc_bz[Int(SNAP_NUM_BOTS) + 1] = -6.0
+    snap_build_render_frame!(rs, st, 0.016, 2.2, 16.0f0 / 9.0f0, 0.0, 0.0, 0.0, Int32(1), Int32(1), Int32(1), Int32(1))
+    @test isapprox(rs.uni_buf[49], 3.0f0; atol=1.0f-4)
+    @test isapprox(rs.uni_buf[51], -4.0f0; atol=1.0f-4)
+    @test rs.vm_draw_weapon == WEAP_SMG
+    st.kc_active = Int32(0)
+
+    # 3. UI_ACT_PRIVATE_STEP (+1/-1 map, +2/-2 mode, +3/-3 score_limit step 5, +4/-4 bot_count wrap 0..6)
+    snap_ui_action!(ui, st, UI_ACT_ENTER_PRIVATE, Int32(0))
+    m0 = ui.map_id
+    snap_ui_action!(ui, st, UI_ACT_PRIVATE_STEP, Int32(1))
+    @test ui.map_id == (m0 + Int32(1)) % Int32(3)
+    snap_ui_action!(ui, st, UI_ACT_PRIVATE_STEP, Int32(-1))
+    @test ui.map_id == m0
+    g0 = ui.mode_id
+    snap_ui_action!(ui, st, UI_ACT_PRIVATE_STEP, Int32(2))
+    @test ui.mode_id == (g0 + Int32(1)) % Int32(4)
+    snap_ui_action!(ui, st, UI_ACT_PRIVATE_STEP, Int32(-2))
+    @test ui.mode_id == g0
+    ui.score_limit = Int32(5)
+    snap_ui_action!(ui, st, UI_ACT_PRIVATE_STEP, Int32(-3))
+    @test ui.score_limit == Int32(5) # clamped at 5
+    snap_ui_action!(ui, st, UI_ACT_PRIVATE_STEP, Int32(3))
+    @test ui.score_limit == Int32(10)
+    ui.bot_count = Int32(0)
+    snap_ui_action!(ui, st, UI_ACT_PRIVATE_STEP, Int32(-4))
+    @test ui.bot_count == SNAP_NUM_BOTS # wraps 0 -> 6
+    snap_ui_action!(ui, st, UI_ACT_PRIVATE_STEP, Int32(4))
+    @test ui.bot_count == Int32(0) # wraps 6 -> 0
+
+    # 4. 3 Real Create-a-Class Slots (UI_ACT_CAC_SLOT 0=Assault, 1=Sniper, 2=Breacher + custom persistence)
+    snap_ui_action!(ui, st, UI_ACT_CAC_SLOT, Int32(1))
+    @test ui.cac_slot == Int32(1) && ui.weapon == WEAP_SNIPER && ui.perk1 == Int32(0) && ui.perk2 == Int32(0) && ui.perk3 == Int32(0)
+    snap_ui_action!(ui, st, UI_ACT_CAC_SLOT, Int32(2))
+    @test ui.cac_slot == Int32(2) && ui.weapon == WEAP_SMG && ui.perk1 == Int32(1) && ui.perk2 == Int32(1) && ui.perk3 == Int32(1)
+    # Customize slot 0 perk2 -> Lightweight (1), switch away and back -> persists!
+    snap_ui_action!(ui, st, UI_ACT_CAC_SLOT, Int32(0))
+    @test ui.weapon == WEAP_CARBINE && ui.perk2 == Int32(0)
+    snap_ui_action!(ui, st, UI_ACT_SET_PERK2, Int32(1))
+    snap_ui_action!(ui, st, UI_ACT_CAC_SLOT, Int32(1))
+    @test ui.perk2 == Int32(0)
+    snap_ui_action!(ui, st, UI_ACT_CAC_SLOT, Int32(0))
+    @test ui.perk2 == Int32(1)
+
+    # 5. Menu Nav Enter/Activate (arg=0) across screens + Choose Class hover_class sync
+    snap_ui_action!(ui, st, UI_ACT_SET_SCREEN, UI_MAIN)
+    snap_ui_action!(ui, st, UI_ACT_MENU_FOCUS, Int32(1)) # Private Match
+    @test snap_ui_action!(ui, st, UI_ACT_MENU_NAV, Int32(0)) == UI_LOBBY
+    @test ui.is_private == Int32(1)
+    @test snap_ui_action!(ui, st, UI_ACT_MENU_NAV, Int32(0)) == UI_CHOOSE_CLASS
+    @test ui.hover_class == Int32(0)
+    snap_ui_action!(ui, st, UI_ACT_MENU_NAV, Int32(1))
+    @test ui.menu_focus == Int32(1) && ui.hover_class == Int32(1)
+    @test snap_ui_action!(ui, st, UI_ACT_MENU_NAV, Int32(0)) == UI_PLAYING
+
+    # 6. Persistent 4-Slot Killfeed Ring Buffer in SnapUIState (ingest, FIFO wrap, 6.0s decay, clear on launch)
+    @test ui.kf_count == Int32(0)
+    for k in 1:5
+        st.ev_kf_count = Int32(1)
+        st.ev_kf_killer[1] = Int32(0); st.ev_kf_victim[1] = Int32(k); st.ev_kf_weap[1] = WEAP_CARBINE; st.ev_kf_head[1] = Int32(0)
+        snap_ui_tick!(ui, st, 0.016)
+    end
+    st.ev_kf_count = Int32(0)
+    @test ui.kf_count == Int32(4)
+    @test ui.kf_victim[1] == Int32(2) && ui.kf_victim[4] == Int32(5)
+    # Age past 6.0s -> expires cleanly
+    for _ in 1:130
+        snap_ui_tick!(ui, st, 0.05)
+    end
+    @test ui.kf_count == Int32(0)
+
+    # 7. Scoreboard Exact Julia Scores (ui.sb_scores) including Active Remote Human Slot 8!
+    st.score = Int32(150); st.kills = Int32(3); st.deaths = Int32(1)
+    snap_set_remote_player!(st, Int32(8), Int32(1), 4.0, 0.0, 4.0, 0.0, 0.0, 100.0, Int32(2), WEAP_SMG, Int32(0), Int32(7), Int32(2))
+    snap_ui_sort_scoreboard!(ui, st)
+    @test ui.sb_order[1] == Int32(108) && ui.sb_scores[1] == Int32(350) && ui.sb_kills[1] == Int32(7) && ui.sb_deaths[1] == Int32(2)
+
+    # Zero allocations for all Round 3 hot paths
+    @test (@allocated _emit_dust_wisps!(rs, st, 2.5f0)) == 0
+    @test (@allocated snap_ui_push_killfeed!(ui, Int32(0), Int32(108), WEAP_DEAGLE, Int32(1))) == 0
+    @test (@allocated snap_ui_sort_scoreboard!(ui, st)) == 0
+    @test (@allocated snap_ui_tick!(ui, st, 0.016)) == 0
 end
 
 @testset "SnapEngine Zero Em-Dash Audit" begin

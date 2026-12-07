@@ -414,6 +414,38 @@ mutable struct SnapSimState
     bot_alert_x::Vector{Float64}
     bot_alert_z::Vector{Float64}
     bot_goal_wp::Vector{Int32}
+
+    # Round 3: Smooth 100ms remote interpolation, 8-slot mapping, MP kill credit & smooth killcam
+    rem_slot::Vector{Int32}
+    rem_prev_x::Vector{Float64}
+    rem_prev_y::Vector{Float64}
+    rem_prev_z::Vector{Float64}
+    rem_prev_yaw::Vector{Float64}
+    rem_prev_pitch::Vector{Float64}
+    rem_tgt_x::Vector{Float64}
+    rem_tgt_y::Vector{Float64}
+    rem_tgt_z::Vector{Float64}
+    rem_tgt_yaw::Vector{Float64}
+    rem_tgt_pitch::Vector{Float64}
+    rem_interp_t::Vector{Float32}
+    ev_kill::Int32
+    mp_kf_count::Int32
+    mp_kf_killer::Vector{Int32}
+    mp_kf_victim::Vector{Int32}
+    mp_kf_weap::Vector{Int32}
+    mp_kf_head::Vector{Int32}
+    mp_ev_kill::Int32
+    mp_ev_hit::Int32
+    mp_ev_streak::Int32
+    mp_ev_medal::Int32
+    mp_ev_hurt::Int32
+    mp_ev_died::Int32
+    mp_ev_wallbang::Int32
+    kc_play_idx1::Int32
+    kc_play_frac::Float32
+    kc_killer_id::Int32
+    kc_bot_alive::Vector{Int32}
+    kc_byaw::Vector{Float64}
 end
 
 function create_empty_snap_state()::SnapSimState
@@ -459,6 +491,15 @@ function create_empty_snap_state()::SnapSimState
         Int32(0), Int32[], Int32[], Int32[], Int32[],
         # Round 2: Floyd-Warshall & tactical bots
         Int32[], Float64[], Int32[], Int32[], Int32[], Float64[], Float64[], Float64[], Float64[], Float64[], Int32[],
+        # Round 3: Smooth remote interpolation, 8-slot mapping, MP latches & smooth killcam
+        Int32[],
+        Float64[], Float64[], Float64[], Float64[], Float64[],
+        Float64[], Float64[], Float64[], Float64[], Float64[],
+        Float32[],
+        Int32(0),
+        Int32(0), Int32[], Int32[], Int32[], Int32[],
+        Int32(0), Int32(0), Int32(0), Int32(0), Int32(0), Int32(0), Int32(0),
+        Int32(1), 0.0f0, Int32(-1), Int32[], Float64[],
     )
 end
 
@@ -1789,9 +1830,23 @@ function _recompute_active_bot_count!(st::SnapSimState)::Nothing
     return nothing
 end
 
+@inline function snap_find_remote_slot(st::SnapSimState, server_slot::Int32)::Int32
+    if server_slot < Int32(1) || server_slot > Int32(8)
+        return Int32(0)
+    end
+    r = Int32(1)
+    while r <= MAX_REMOTES
+        @inbounds if st.rem_active[r] == Int32(1) && st.rem_slot[r] == server_slot
+            return r
+        end
+        r += Int32(1)
+    end
+    return Int32(0)
+end
+
 function snap_set_remote_player!(
     st::SnapSimState,
-    idx::Int32,
+    slot::Int32,
     active::Int32,
     x::Float64,
     y::Float64,
@@ -1806,16 +1861,108 @@ function snap_set_remote_player!(
     deaths::Int32,
 )::Nothing
     ensure_snap_buffers!(st)
-    if idx < Int32(1) || idx > MAX_REMOTES
+    if slot < Int32(1) || slot > Int32(8)
         return nothing
     end
+
+    # Compact 1..7 remote mapping supporting all 8 server human slots (1..8)
+    idx = snap_find_remote_slot(st, slot)
+    if active == Int32(0)
+        if idx == Int32(0) && slot <= MAX_REMOTES
+            @inbounds if st.rem_active[slot] == Int32(1) && (st.rem_slot[slot] == Int32(0) || st.rem_slot[slot] == slot)
+                idx = slot
+            end
+        end
+        if idx >= Int32(1) && idx <= MAX_REMOTES
+            @inbounds begin
+                st.rem_active[idx]   = Int32(0)
+                st.rem_slot[idx]     = Int32(0)
+                st.rem_interp_t[idx] = 0.0f0
+                st.rem_fire_t[idx]   = 0.0
+                st.rem_hit_t[idx]    = 0.0
+                st.rem_hp[idx]       = 0.0
+            end
+        end
+        _recompute_active_bot_count!(st)
+        return nothing
+    end
+
+    was_active = idx > Int32(0)
+    if !was_active
+        if slot <= MAX_REMOTES && (@inbounds st.rem_active[slot] == Int32(0))
+            idx = slot
+        else
+            r = Int32(1)
+            while r <= MAX_REMOTES
+                @inbounds if st.rem_active[r] == Int32(0)
+                    idx = r
+                    break
+                end
+                r += Int32(1)
+            end
+        end
+        if idx == Int32(0)
+            return nothing
+        end
+    end
+
     @inbounds begin
-        st.rem_active[idx] = active != Int32(0) ? Int32(1) : Int32(0)
-        st.rem_x[idx]      = x
-        st.rem_y[idx]      = y
-        st.rem_z[idx]      = z
-        st.rem_yaw[idx]    = yaw
-        st.rem_pitch[idx]  = pitch
+        if was_active
+            dx = x - st.rem_x[idx]
+            dy = y - st.rem_y[idx]
+            dz = z - st.rem_z[idx]
+            if (dx * dx + dy * dy + dz * dz) > 25.0
+                # Large respawn/teleport snap: avoid lerping across the map
+                st.rem_prev_x[idx]     = x
+                st.rem_prev_y[idx]     = y
+                st.rem_prev_z[idx]     = z
+                st.rem_prev_yaw[idx]   = yaw
+                st.rem_prev_pitch[idx] = pitch
+                st.rem_tgt_x[idx]      = x
+                st.rem_tgt_y[idx]      = y
+                st.rem_tgt_z[idx]      = z
+                st.rem_tgt_yaw[idx]    = yaw
+                st.rem_tgt_pitch[idx]  = pitch
+                st.rem_x[idx]          = x
+                st.rem_y[idx]          = y
+                st.rem_z[idx]          = z
+                st.rem_yaw[idx]        = yaw
+                st.rem_pitch[idx]      = pitch
+                st.rem_interp_t[idx]   = 0.055f0
+            else
+                # Snapshot current interpolated pose -> prev, store new pose -> tgt, reset interp timer
+                st.rem_prev_x[idx]     = st.rem_x[idx]
+                st.rem_prev_y[idx]     = st.rem_y[idx]
+                st.rem_prev_z[idx]     = st.rem_z[idx]
+                st.rem_prev_yaw[idx]   = st.rem_yaw[idx]
+                st.rem_prev_pitch[idx] = st.rem_pitch[idx]
+                st.rem_tgt_x[idx]      = x
+                st.rem_tgt_y[idx]      = y
+                st.rem_tgt_z[idx]      = z
+                st.rem_tgt_yaw[idx]    = yaw
+                st.rem_tgt_pitch[idx]  = pitch
+                st.rem_interp_t[idx]   = 0.0f0
+            end
+        else
+            st.rem_prev_x[idx]     = x
+            st.rem_prev_y[idx]     = y
+            st.rem_prev_z[idx]     = z
+            st.rem_prev_yaw[idx]   = yaw
+            st.rem_prev_pitch[idx] = pitch
+            st.rem_tgt_x[idx]      = x
+            st.rem_tgt_y[idx]      = y
+            st.rem_tgt_z[idx]      = z
+            st.rem_tgt_yaw[idx]    = yaw
+            st.rem_tgt_pitch[idx]  = pitch
+            st.rem_x[idx]          = x
+            st.rem_y[idx]          = y
+            st.rem_z[idx]          = z
+            st.rem_yaw[idx]        = yaw
+            st.rem_pitch[idx]      = pitch
+            st.rem_interp_t[idx]   = 0.055f0
+        end
+        st.rem_active[idx] = Int32(1)
+        st.rem_slot[idx]   = slot
         st.rem_hp[idx]     = hp
         st.rem_team[idx]   = team
         st.rem_weap[idx]   = weap
@@ -1956,27 +2103,45 @@ function ensure_snap_buffers!(st::SnapSimState)::Nothing
     st.rem_weap   = zeros(Int32, nr)
     st.rem_fire_t = zeros(Float64, nr)
     st.rem_hit_t  = zeros(Float64, nr)
-    st.rem_kills  = zeros(Int32, nr)
-    st.rem_deaths = zeros(Int32, nr)
+    st.rem_kills      = zeros(Int32, nr)
+    st.rem_deaths     = zeros(Int32, nr)
+    st.rem_slot       = zeros(Int32, nr)
+    st.rem_prev_x     = zeros(Float64, nr)
+    st.rem_prev_y     = zeros(Float64, nr)
+    st.rem_prev_z     = zeros(Float64, nr)
+    st.rem_prev_yaw   = zeros(Float64, nr)
+    st.rem_prev_pitch = zeros(Float64, nr)
+    st.rem_tgt_x      = zeros(Float64, nr)
+    st.rem_tgt_y      = zeros(Float64, nr)
+    st.rem_tgt_z      = zeros(Float64, nr)
+    st.rem_tgt_yaw    = zeros(Float64, nr)
+    st.rem_tgt_pitch  = zeros(Float64, nr)
+    st.rem_interp_t   = zeros(Float32, nr)
 
     nkc = Int(KC_LEN)
-    st.kc_px       = zeros(Float64, nkc)
-    st.kc_py       = zeros(Float64, nkc)
-    st.kc_pz       = zeros(Float64, nkc)
-    st.kc_yaw      = zeros(Float64, nkc)
-    st.kc_pitch    = zeros(Float64, nkc)
-    st.kc_weap_buf = zeros(Int32,   nkc)
-    st.kc_ads      = zeros(Float64, nkc)
-    st.kc_fire     = zeros(Int32,   nkc)
-    st.kc_bx       = zeros(Float64, nkc * nb)
-    st.kc_by       = zeros(Float64, nkc * nb)
-    st.kc_bz       = zeros(Float64, nkc * nb)
+    st.kc_px        = zeros(Float64, nkc)
+    st.kc_py        = zeros(Float64, nkc)
+    st.kc_pz        = zeros(Float64, nkc)
+    st.kc_yaw       = zeros(Float64, nkc)
+    st.kc_pitch     = zeros(Float64, nkc)
+    st.kc_weap_buf  = zeros(Int32,   nkc)
+    st.kc_ads       = zeros(Float64, nkc)
+    st.kc_fire      = zeros(Int32,   nkc)
+    st.kc_bx        = zeros(Float64, nkc * nb)
+    st.kc_by        = zeros(Float64, nkc * nb)
+    st.kc_bz        = zeros(Float64, nkc * nb)
+    st.kc_bot_alive = zeros(Int32,   nkc)
+    st.kc_byaw      = zeros(Float64, nkc * nb)
 
     nkf = Int(SNAP_KF_SLOTS)
     st.ev_kf_killer = zeros(Int32, nkf)
     st.ev_kf_victim = zeros(Int32, nkf)
     st.ev_kf_weap   = zeros(Int32, nkf)
     st.ev_kf_head   = zeros(Int32, nkf)
+    st.mp_kf_killer = zeros(Int32, nkf)
+    st.mp_kf_victim = zeros(Int32, nkf)
+    st.mp_kf_weap   = zeros(Int32, nkf)
+    st.mp_kf_head   = zeros(Int32, nkf)
 
     nt = Int(SNAP_MAX_TRACERS)
     st.tr_x0   = zeros(Float64, nt)
@@ -2322,7 +2487,7 @@ function snap_start_match!(st::SnapSimState, weapon_id::Int32)::Nothing
     st.sprinting = Int32(0)
     st.sprint_rem = IW4_SPRINT_TIME
     st.land_slow = 0.0; st.sprint_out = 0.0; st.on_ladder = Int32(0); st.coyote_t = 0.0; st.jump_buf_t = 0.0; st.prev_jump = Int32(0)
-    st.hp = 100.0; st.regen_delay = 0.0; st.hurt_flash = 0.0; st.respawn_timer = 0.0
+    st.hp = 100.0; st.max_hp = 100.0; st.regen_delay = 0.0; st.hurt_flash = 0.0; st.hurt_dir = 0.0; st.respawn_timer = 0.0
     if weapon_id >= WEAP_CARBINE && weapon_id <= WEAP_SMG
         st.class_primary = weapon_id
         st.weapon = weapon_id
@@ -2355,10 +2520,14 @@ function snap_start_match!(st::SnapSimState, weapon_id::Int32)::Nothing
     st.ev_harrier_shot = Int32(0)
     st.ev_strike_launch = Int32(0); st.ev_strike_impact = Int32(0)
     st.ev_bot_shot = Int32(0); st.bot_kill_killer = Int32(-1); st.bot_kill_victim = Int32(-1)
-    st.ev_kf_count = Int32(0)
+    st.ev_hurt = Int32(0); st.ev_kill = Int32(0); st.ev_kf_count = Int32(0)
+    st.mp_kf_count = Int32(0)
+    st.mp_ev_kill = Int32(0); st.mp_ev_hit = Int32(0); st.mp_ev_streak = Int32(0)
+    st.mp_ev_medal = Int32(0); st.mp_ev_hurt = Int32(0); st.mp_ev_died = Int32(0); st.mp_ev_wallbang = Int32(0)
     st.ev_hit_remote_idx = Int32(-1); st.ev_hit_remote_dmg = 0.0; st.ev_hit_remote_head = Int32(0)
     st.kc_head = Int32(1); st.kc_count = Int32(0); st.kc_active = Int32(0); st.kc_play_t = 0.0
-    st.kc_play_idx = Int32(1); st.kc_killer = Int32(-1); st.kc_victim = Int32(-1); st.kc_weap = Int32(0)
+    st.kc_play_idx = Int32(1); st.kc_play_idx1 = Int32(1); st.kc_play_frac = 0.0f0
+    st.kc_killer = Int32(-1); st.kc_killer_id = Int32(-1); st.kc_victim = Int32(-1); st.kc_weap = Int32(0)
     st.first_blood_done = Int32(0); st.last_kill_time = -99.0; st.multi_kill = Int32(0)
     _reset_ammo!(st)
 
@@ -2397,7 +2566,7 @@ function _respawn_player!(st::SnapSimState)::Nothing
     st.sprint_rem = IW4_SPRINT_TIME
     st.land_slow = 0.0; st.sprint_out = 0.0
     st.mantle_t = 0.0; st.air_peak_y = st.py; st.jump_fatigue = 0.0
-    st.hp = 100.0; st.regen_delay = 0.0; st.hurt_flash = 0.0; st.fall_punch = 0.0
+    st.hp = 100.0; st.max_hp = 100.0; st.regen_delay = 0.0; st.hurt_flash = 0.0; st.hurt_dir = 0.0; st.fall_punch = 0.0
     st.flinch_pitch = 0.0; st.flinch_yaw = 0.0
     st.reload_timer = 0.0; st.ads = 0.0; st.player_stun_t = 0.0f0
     st.melee_timer = 0.0f0; st.melee_lunge_t = 0.0f0
@@ -2423,15 +2592,21 @@ function _record_killcam_frame!(st::SnapSimState)::Nothing
         st.kc_fire[idx]     = st.ev_shot > Int32(0) ? Int32(1) : Int32(0)
     end
     base = (idx - Int32(1)) * SNAP_NUM_BOTS
+    alive_mask = Int32(0)
     b = Int32(1)
     while b <= SNAP_NUM_BOTS
         @inbounds begin
-            st.kc_bx[base + b] = st.bot_x[b]
-            st.kc_by[base + b] = st.bot_y[b]
-            st.kc_bz[base + b] = st.bot_z[b]
+            st.kc_bx[base + b]   = st.bot_x[b]
+            st.kc_by[base + b]   = st.bot_y[b]
+            st.kc_bz[base + b]   = st.bot_z[b]
+            st.kc_byaw[base + b] = st.bot_yaw[b]
+            if st.bot_alive[b] == Int32(1)
+                alive_mask |= (Int32(1) << (b - Int32(1)))
+            end
         end
         b += Int32(1)
     end
+    @inbounds st.kc_bot_alive[idx] = alive_mask
     nxt = idx + Int32(1)
     if nxt > KC_LEN; nxt = Int32(1); end
     st.kc_head = nxt
@@ -2447,11 +2622,16 @@ function _trigger_final_killcam!(st::SnapSimState, killer::Int32, victim::Int32,
     end
     # Ensure at least the winning frame is recorded in the replay buffer
     _record_killcam_frame!(st)
-    st.kc_active = Int32(1)
-    st.kc_play_t = 0.0
-    st.kc_killer = killer
-    st.kc_victim = victim
-    st.kc_weap   = weap
+    st.kc_active    = Int32(1)
+    st.kc_play_t    = 0.0
+    st.kc_play_frac = 0.0f0
+    st.kc_killer    = killer
+    st.kc_killer_id = killer
+    st.kc_victim    = victim
+    st.kc_weap      = weap
+    oldest = st.kc_count < KC_LEN ? Int32(1) : st.kc_head
+    st.kc_play_idx  = oldest
+    st.kc_play_idx1 = oldest
     return nothing
 end
 
@@ -2463,9 +2643,9 @@ function _tick_killcam!(st::SnapSimState, dt::Float64)::Nothing
         st.mode = Int32(2)
         return nothing
     end
-    # 3.6s replay: 1.0x speed for [0, 2.6s], 0.65x slow-mo on the final second [2.6, 3.6s]
-    eff_t = t < 2.6 ? t : (2.6 + (t - 2.6) * 0.65)
-    frac = snap_clamp(eff_t / 3.25, 0.0, 1.0)
+    # 3.6s replay: 1.0x speed for [0, 2.4s], 0.45x slow-mo on the final [2.4s, 3.6s]
+    eff_t = t < 2.4 ? t : (2.4 + (t - 2.4) * 0.45)
+    frac = snap_clamp(eff_t / 2.94, 0.0, 1.0)
     cnt = st.kc_count
     if cnt <= Int32(0)
         st.kc_active = Int32(0)
@@ -2473,30 +2653,43 @@ function _tick_killcam!(st::SnapSimState, dt::Float64)::Nothing
         return nothing
     end
     oldest = cnt < KC_LEN ? Int32(1) : st.kc_head
-    offset = Int32(floor(frac * Float64(cnt - Int32(1))))
-    if offset >= cnt; offset = cnt - Int32(1); end
-    frame_idx = ((oldest - Int32(1) + offset) % KC_LEN) + Int32(1)
-    st.kc_play_idx = frame_idx
+    pos = frac * Float64(cnt - Int32(1))
+    off0 = unsafe_trunc(Int32, floor(pos))
+    if off0 < Int32(0); off0 = Int32(0); end
+    if off0 >= cnt; off0 = cnt - Int32(1); end
+    off1 = (off0 + Int32(1) < cnt) ? (off0 + Int32(1)) : off0
+    sub64 = snap_clamp(pos - Float64(off0), 0.0, 1.0)
+    sub32 = Float32(sub64)
+
+    f0 = ((oldest - Int32(1) + off0) % KC_LEN) + Int32(1)
+    f1 = ((oldest - Int32(1) + off1) % KC_LEN) + Int32(1)
+    st.kc_play_idx  = f0
+    st.kc_play_idx1 = f1
+    st.kc_play_frac = sub32
 
     @inbounds begin
-        st.px     = st.kc_px[frame_idx]
-        st.py     = st.kc_py[frame_idx]
-        st.pz     = st.kc_pz[frame_idx]
-        st.yaw    = st.kc_yaw[frame_idx]
-        st.pitch  = st.kc_pitch[frame_idx]
-        st.weapon = st.kc_weap_buf[frame_idx]
-        st.ads    = st.kc_ads[frame_idx]
-        if st.kc_fire[frame_idx] == Int32(1)
+        st.px     = st.kc_px[f0] + (st.kc_px[f1] - st.kc_px[f0]) * sub64
+        st.py     = st.kc_py[f0] + (st.kc_py[f1] - st.kc_py[f0]) * sub64
+        st.pz     = st.kc_pz[f0] + (st.kc_pz[f1] - st.kc_pz[f0]) * sub64
+        st.yaw    = snap_wrap_angle(st.kc_yaw[f0] + snap_wrap_angle(st.kc_yaw[f1] - st.kc_yaw[f0]) * sub64)
+        st.pitch  = st.kc_pitch[f0] + (st.kc_pitch[f1] - st.kc_pitch[f0]) * sub64
+        st.weapon = st.kc_weap_buf[f0]
+        st.ads    = st.kc_ads[f0] + (st.kc_ads[f1] - st.kc_ads[f0]) * sub64
+        if st.kc_fire[f0] == Int32(1)
             st.muzzle_flash = 0.05
         end
+        amask = st.kc_bot_alive[f0]
     end
-    base = (frame_idx - Int32(1)) * SNAP_NUM_BOTS
+    base0 = (f0 - Int32(1)) * SNAP_NUM_BOTS
+    base1 = (f1 - Int32(1)) * SNAP_NUM_BOTS
     b = Int32(1)
     while b <= SNAP_NUM_BOTS
         @inbounds begin
-            st.bot_x[b] = st.kc_bx[base + b]
-            st.bot_y[b] = st.kc_by[base + b]
-            st.bot_z[b] = st.kc_bz[base + b]
+            st.bot_x[b]   = st.kc_bx[base0 + b] + (st.kc_bx[base1 + b] - st.kc_bx[base0 + b]) * sub64
+            st.bot_y[b]   = st.kc_by[base0 + b] + (st.kc_by[base1 + b] - st.kc_by[base0 + b]) * sub64
+            st.bot_z[b]   = st.kc_bz[base0 + b] + (st.kc_bz[base1 + b] - st.kc_bz[base0 + b]) * sub64
+            st.bot_yaw[b] = snap_wrap_angle(st.kc_byaw[base0 + b] + snap_wrap_angle(st.kc_byaw[base1 + b] - st.kc_byaw[base0 + b]) * sub64)
+            st.bot_alive[b] = (amask & (Int32(1) << (b - Int32(1)))) != Int32(0) ? Int32(1) : Int32(0)
         end
         b += Int32(1)
     end
@@ -2594,6 +2787,7 @@ function _award_player_kill!(st::SnapSimState, bot_idx::Int32, headshot::Bool, k
     st.hit_timer = 0.24
     st.hit_kind = headshot ? Int32(4) : Int32(3)
     st.ev_hit = st.hit_kind
+    st.ev_kill = Int32(1)
     st.ev_kill_bot = bot_idx - Int32(1)
     _push_killfeed!(st, Int32(0), bot_idx, kill_weap, headshot ? Int32(1) : Int32(0))
 
@@ -2645,6 +2839,151 @@ end
 
 function _award_player_kill!(st::SnapSimState, bot_idx::Int32, headshot::Bool)::Nothing
     return _award_player_kill!(st, bot_idx, headshot, st.weapon)
+end
+
+@inline function _push_mp_killfeed!(st::SnapSimState, killer::Int32, victim::Int32, weap::Int32, head::Int32)::Nothing
+    _push_killfeed!(st, killer, victim, weap, head)
+    cnt = st.mp_kf_count
+    if cnt < SNAP_KF_SLOTS
+        slot = cnt + Int32(1)
+        @inbounds begin
+            st.mp_kf_killer[slot] = killer
+            st.mp_kf_victim[slot] = victim
+            st.mp_kf_weap[slot]   = weap
+            st.mp_kf_head[slot]   = head
+        end
+        st.mp_kf_count = slot
+    end
+    return nothing
+end
+
+# Authoritative server-confirmed remote human kill credit (P0-3)
+function snap_mp_credit_kill!(
+    st::SnapSimState,
+    target_slot::Int32,
+    is_head::Int32,
+    is_wallbang::Int32,
+    weap::Int32,
+)::Nothing
+    ensure_snap_buffers!(st)
+    head = is_head != Int32(0)
+    st.kills += Int32(1)
+    st.streak += Int32(1)
+    if st.streak > st.best_streak
+        st.best_streak = st.streak
+    end
+
+    # MW2 scoring (+50 kill, +100 headshot; TDM adds +1 team score)
+    st.score += head ? Int32(100) : Int32(50)
+    if st.mode_id == MODE_TDM
+        if st.player_team == Int32(1)
+            st.team_score_a += Int32(1)
+        else
+            st.team_score_b += Int32(1)
+        end
+    end
+
+    hk = head ? Int32(4) : Int32(3)
+    st.hit_timer = 0.24
+    st.hit_kind  = hk
+    st.ev_hit    = hk
+    st.ev_kill   = Int32(1)
+    st.mp_ev_hit  = hk
+    st.mp_ev_kill = Int32(1)
+    if is_wallbang != Int32(0)
+        st.ev_wallbang    = Int32(1)
+        st.mp_ev_wallbang = Int32(1)
+    end
+
+    # Medals (First Blood / Double / Multi / Quickscope / Headshot)
+    medal = Int32(0)
+    if st.first_blood_done == Int32(0)
+        st.first_blood_done = Int32(1)
+        medal = Int32(1)
+    elseif (st.sim_time - st.last_kill_time) < 3.5
+        st.multi_kill += Int32(1)
+        medal = st.multi_kill >= Int32(2) ? Int32(4) : Int32(3)
+    else
+        st.multi_kill = Int32(0)
+        if weap == WEAP_SNIPER && st.ads > 0.7 && (st.sim_time - st.ads_just_time) < 0.55
+            medal = Int32(5)
+        elseif head
+            medal = Int32(2)
+        end
+    end
+    st.last_kill_time = st.sim_time
+    if medal > Int32(0)
+        st.ev_medal    = medal
+        st.mp_ev_medal = medal
+    end
+
+    # Killstreaks (3 = UAV, 5 = Precision Airstrike, 7 = Harrier)
+    if st.streak == Int32(3) && st.uav_ready == Int32(0)
+        st.uav_ready = Int32(1); st.ev_streak = Int32(1); st.mp_ev_streak = Int32(1)
+    elseif st.streak == Int32(5) && st.strike_ready == Int32(0)
+        st.strike_ready = Int32(1); st.ev_streak = Int32(3); st.mp_ev_streak = Int32(3)
+    elseif st.streak == Int32(7) && st.streak_harrier_ready == Int32(0)
+        st.streak_harrier_ready = Int32(1); st.ev_streak = Int32(5); st.mp_ev_streak = Int32(5)
+    end
+
+    _push_mp_killfeed!(st, Int32(0), Int32(100) + target_slot, weap, head ? Int32(1) : Int32(0))
+
+    won = false
+    if st.mode_id == MODE_TDM
+        won = (st.team_score_a >= st.score_limit || st.team_score_b >= st.score_limit)
+    elseif st.mode_id == MODE_FFA || st.mode_id == MODE_1V1
+        won = (st.kills >= st.score_limit)
+    end
+    if won
+        _trigger_final_killcam!(st, Int32(0), Int32(100) + target_slot, weap)
+    end
+    return nothing
+end
+
+# Authoritative incoming remote human damage, directional hurt indicator, flinch & death (P0-3)
+function snap_mp_apply_dmg!(
+    st::SnapSimState,
+    dmg::Float32,
+    killed::Int32,
+    shooter_slot::Int32,
+    weap::Int32,
+)::Nothing
+    ensure_snap_buffers!(st)
+    if st.mode != Int32(1) || st.respawn_timer > 0.0 || st.kc_active == Int32(1)
+        return nothing
+    end
+    st.hp -= Float64(dmg)
+    st.regen_delay = 5.0
+    st.hurt_flash = 0.72
+    st.ev_hurt = Int32(1)
+    st.mp_ev_hurt = Int32(1)
+
+    r = snap_find_remote_slot(st, shooter_slot)
+    if r > Int32(0)
+        @inbounds begin
+            fx = st.rem_x[r]
+            fz = st.rem_z[r]
+        end
+        st.hurt_dir = snap_wrap_angle(atan(fx - st.px, -(fz - st.pz)) - st.yaw)
+    else
+        st.hurt_dir = 0.0
+    end
+
+    u, nr = snap_rand01(st.rng); st.rng = nr
+    kick = (st.weapon == WEAP_SNIPER && st.ads > 0.5) ? 0.052 : 0.032
+    st.flinch_pitch = snap_clamp(st.flinch_pitch + kick, -0.18, 0.18)
+    st.flinch_yaw   = snap_clamp(st.flinch_yaw + (u - 0.5) * kick * 0.9, -0.14, 0.14)
+
+    if killed != Int32(0) || st.hp <= 0.0
+        st.hp = 0.0
+        st.deaths += Int32(1)
+        st.streak = Int32(0)
+        st.respawn_timer = 1.8
+        st.ev_player_died = Int32(1)
+        st.mp_ev_died = Int32(1)
+        _push_mp_killfeed!(st, Int32(100) + shooter_slot, Int32(0), weap, Int32(0))
+    end
+    return nothing
 end
 
 # Scan hostile bots & active hostile remotes along ray [min_t, max_t]
@@ -2811,18 +3150,18 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
                 st.ev_hit = st.hit_kind
             end
         elseif hit_kind == Int32(2)
-            st.ev_hit_remote_idx  = hit_idx
-            st.ev_hit_remote_dmg  = dmg
-            st.ev_hit_remote_head = hit_head ? Int32(1) : Int32(0)
             @inbounds begin
+                rslot = st.rem_slot[hit_idx] > Int32(0) ? st.rem_slot[hit_idx] : hit_idx
                 st.rem_hit_t[hit_idx] = 0.16
                 rem_after = st.rem_hp[hit_idx] - dmg
             end
+            st.ev_hit_remote_idx  = rslot
+            st.ev_hit_remote_dmg  = dmg
+            st.ev_hit_remote_head = hit_head ? Int32(1) : Int32(0)
             if rem_after <= 0.0
                 st.hit_timer = 0.24
                 st.hit_kind = hit_head ? Int32(4) : Int32(3)
                 st.ev_hit = st.hit_kind
-                _push_killfeed!(st, Int32(0), Int32(100) + hit_idx, w, hit_head ? Int32(1) : Int32(0))
             else
                 st.hit_timer = 0.16
                 st.hit_kind = hit_head ? Int32(2) : Int32(1)
@@ -2907,14 +3246,16 @@ function _do_player_melee!(st::SnapSimState)::Nothing
             end
             _award_player_kill!(st, best_idx, false, WEAP_MELEE)
         else
-            st.ev_hit_remote_idx  = best_idx
+            @inbounds begin
+                rslot = st.rem_slot[best_idx] > Int32(0) ? st.rem_slot[best_idx] : best_idx
+                st.rem_hit_t[best_idx] = 0.22
+            end
+            st.ev_hit_remote_idx  = rslot
             st.ev_hit_remote_dmg  = 150.0
             st.ev_hit_remote_head = Int32(0)
-            @inbounds st.rem_hit_t[best_idx] = 0.22
             st.hit_timer = 0.24
             st.hit_kind = Int32(3)
             st.ev_hit = Int32(3)
-            _push_killfeed!(st, Int32(0), Int32(100) + best_idx, WEAP_MELEE, Int32(0))
         end
     end
     return nothing
@@ -3033,7 +3374,8 @@ function _detonate_frag!(st::SnapSimState)::Nothing
             d = sqrt((rx - fx) * (rx - fx) + (ry + 0.9 - fy) * (ry + 0.9 - fy) + (rz - fz) * (rz - fz))
             if d < 6.5 && _has_los(st, fx, fy + 0.25, fz, rx, ry + 0.95, rz)
                 dmg = 190.0 * (1.0 - d / 6.5)
-                st.ev_hit_remote_idx = r; st.ev_hit_remote_dmg = dmg; st.ev_hit_remote_head = Int32(0)
+                @inbounds rslot = st.rem_slot[r] > Int32(0) ? st.rem_slot[r] : r
+                st.ev_hit_remote_idx = rslot; st.ev_hit_remote_dmg = dmg; st.ev_hit_remote_head = Int32(0)
                 @inbounds st.rem_hit_t[r] = 0.22
                 st.hit_timer = 0.18; st.hit_kind = Int32(1); st.ev_hit = Int32(1)
             end
@@ -3894,9 +4236,26 @@ function snap_tick!(
     st.ev_strike_launch = Int32(0); st.ev_strike_impact = Int32(0)
     st.ev_bot_shot = Int32(0); st.bot_kill_killer = Int32(-1); st.bot_kill_victim = Int32(-1)
     st.ev_melee = Int32(0); st.ev_frag_boom = Int32(0); st.ev_stun_boom = Int32(0)
-    st.ev_wallbang = Int32(0); st.ev_harrier_shot = Int32(0)
+    st.ev_wallbang = Int32(0); st.ev_harrier_shot = Int32(0); st.ev_kill = Int32(0)
     st.ev_kf_count = Int32(0)
     st.ev_hit_remote_idx = Int32(-1); st.ev_hit_remote_dmg = 0.0; st.ev_hit_remote_head = Int32(0)
+
+    # Flush between-frame authoritative multiplayer events so UI/HUD consume them cleanly once
+    if st.mp_kf_count > Int32(0)
+        mi = Int32(1)
+        while mi <= st.mp_kf_count
+            @inbounds _push_killfeed!(st, st.mp_kf_killer[mi], st.mp_kf_victim[mi], st.mp_kf_weap[mi], st.mp_kf_head[mi])
+            mi += Int32(1)
+        end
+        st.mp_kf_count = Int32(0)
+    end
+    if st.mp_ev_kill != Int32(0);     st.ev_kill = st.mp_ev_kill;         st.mp_ev_kill = Int32(0); end
+    if st.mp_ev_hit != Int32(0);      st.ev_hit = st.mp_ev_hit;           st.mp_ev_hit = Int32(0); end
+    if st.mp_ev_streak != Int32(0);   st.ev_streak = st.mp_ev_streak;     st.mp_ev_streak = Int32(0); end
+    if st.mp_ev_medal != Int32(0);    st.ev_medal = st.mp_ev_medal;       st.mp_ev_medal = Int32(0); end
+    if st.mp_ev_hurt != Int32(0);     st.ev_hurt = st.mp_ev_hurt;         st.mp_ev_hurt = Int32(0); end
+    if st.mp_ev_died != Int32(0);     st.ev_player_died = st.mp_ev_died;  st.mp_ev_died = Int32(0); end
+    if st.mp_ev_wallbang != Int32(0); st.ev_wallbang = st.mp_ev_wallbang; st.mp_ev_wallbang = Int32(0); end
 
     # Final Killcam playback takes over smoothly before Victory screen
     if st.kc_active == Int32(1)
@@ -3924,10 +4283,27 @@ function snap_tick!(
     st.flinch_pitch = st.flinch_pitch * flinch_dec
     st.flinch_yaw   = st.flinch_yaw   * flinch_dec
 
-    # Decay remote player visual flash timers
+    # Smooth 100ms remote interpolation (0.055s blend window) + decay visual flash timers
     ri = Int32(1)
     while ri <= MAX_REMOTES
         @inbounds begin
+            if st.rem_active[ri] == Int32(1)
+                nt = st.rem_interp_t[ri] + dt32
+                if nt > 0.055f0
+                    nt = 0.055f0
+                end
+                st.rem_interp_t[ri] = nt
+                alpha = Float64(nt / 0.055f0)
+                if alpha > 1.0
+                    alpha = 1.0
+                end
+                st.rem_x[ri]     = st.rem_prev_x[ri] + (st.rem_tgt_x[ri] - st.rem_prev_x[ri]) * alpha
+                st.rem_y[ri]     = st.rem_prev_y[ri] + (st.rem_tgt_y[ri] - st.rem_prev_y[ri]) * alpha
+                st.rem_z[ri]     = st.rem_prev_z[ri] + (st.rem_tgt_z[ri] - st.rem_prev_z[ri]) * alpha
+                dyaw_r           = snap_wrap_angle(st.rem_tgt_yaw[ri] - st.rem_prev_yaw[ri])
+                st.rem_yaw[ri]   = snap_wrap_angle(st.rem_prev_yaw[ri] + dyaw_r * alpha)
+                st.rem_pitch[ri] = st.rem_prev_pitch[ri] + (st.rem_tgt_pitch[ri] - st.rem_prev_pitch[ri]) * alpha
+            end
             if st.rem_fire_t[ri] > 0.0
                 st.rem_fire_t[ri] = st.rem_fire_t[ri] > dt ? st.rem_fire_t[ri] - dt : 0.0
             end
@@ -4025,11 +4401,13 @@ function snap_tick!(
         _call_harrier!(st)
     end
 
-    # Weapon switching & class loadout swap integrity
+    # Weapon switching & strict MW2 class loadout swap integrity (Primary <-> Secondary only!)
     if (new_extra & BTN_EXTRA_SWAP) != Int32(0)
         snap_swap_weapon!(st, Int32(0))
-    elseif req_weapon >= WEAP_CARBINE && req_weapon <= WEAP_DEAGLE && req_weapon != st.weapon
-        equip_weapon!(st, req_weapon)
+    elseif req_weapon == st.class_primary && req_weapon != st.weapon
+        snap_swap_weapon!(st, Int32(1))
+    elseif req_weapon == st.class_secondary && req_weapon != st.weapon
+        snap_swap_weapon!(st, Int32(2))
     end
     if st.switch_timer > 0.0
         st.switch_timer = st.switch_timer > dt ? st.switch_timer - dt : 0.0

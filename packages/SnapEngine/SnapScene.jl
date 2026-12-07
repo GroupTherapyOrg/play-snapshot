@@ -394,27 +394,33 @@ function snap_spawn_impact!(
             rs.p_vyaw[idx]    = 0.0f0
             rs.p_vpitch[idx]  = 0.0f0
             if is_spark
-                rs.p_sx[idx] = 0.018f0
-                rs.p_sy[idx] = 0.018f0
-                rs.p_sz[idx] = 0.065f0
-                rs.p_ttl[idx] = 0.24f0
-                rs.p_max_ttl[idx] = 0.24f0
+                rs.p_sx[idx] = 0.010f0
+                rs.p_sy[idx] = 0.010f0
+                rs.p_sz[idx] = 0.055f0
+                rs.p_ttl[idx] = 0.20f0
+                rs.p_max_ttl[idx] = 0.20f0
                 rs.p_r[idx] = 1.0f0
-                rs.p_g[idx] = 0.76f0
-                rs.p_b[idx] = 0.25f0
+                rs.p_g[idx] = 0.88f0
+                rs.p_b[idx] = 0.52f0
                 rs.p_mat[idx] = 20.0f0
             else
-                ds = 0.07f0 + r_sz * 0.07f0
-                rs.p_sx[idx] = ds
-                rs.p_sy[idx] = ds
-                rs.p_sz[idx] = ds
-                rs.p_ttl[idx] = 0.55f0
-                rs.p_max_ttl[idx] = 0.55f0
                 if hit_bot
-                    rs.p_r[idx] = 0.58f0
-                    rs.p_g[idx] = 0.10f0
-                    rs.p_b[idx] = 0.08f0
+                    ds = 0.035f0 + r_sz * 0.030f0
+                    rs.p_sx[idx] = ds
+                    rs.p_sy[idx] = ds
+                    rs.p_sz[idx] = ds
+                    rs.p_ttl[idx] = 0.24f0
+                    rs.p_max_ttl[idx] = 0.24f0
+                    rs.p_r[idx] = 0.48f0
+                    rs.p_g[idx] = 0.18f0
+                    rs.p_b[idx] = 0.15f0
                 else
+                    ds = 0.065f0 + r_sz * 0.065f0
+                    rs.p_sx[idx] = ds
+                    rs.p_sy[idx] = ds
+                    rs.p_sz[idx] = ds
+                    rs.p_ttl[idx] = 0.48f0
+                    rs.p_max_ttl[idx] = 0.48f0
                     rs.p_r[idx] = 0.76f0
                     rs.p_g[idx] = 0.67f0
                     rs.p_b[idx] = 0.52f0
@@ -903,6 +909,71 @@ function _emit_fallback_viewmodel!(
     return nothing
 end
 
+# Ground-hugging desert dust wisps + Oil Yard refinery flare volumetric charcoal smoke puffs (slots 23..28)
+function _emit_dust_wisps!(rs::SnapRenderState, st::SnapSimState, t32::Float32)::Nothing
+    map_id = st.map_id
+    w_r = map_id == MAP_CONCOURSE ? 0.84f0 : (map_id == MAP_BONEYARD ? 0.90f0 : 0.86f0)
+    w_g = map_id == MAP_CONCOURSE ? 0.88f0 : (map_id == MAP_BONEYARD ? 0.66f0 : 0.72f0)
+    w_b = map_id == MAP_CONCOURSE ? 0.94f0 : (map_id == MAP_BONEYARD ? 0.42f0 : 0.52f0)
+    w_a_mul = map_id == MAP_CONCOURSE ? 0.35f0 : 1.0f0
+    flare_on = (map_id == MAP_OILYARD)
+
+    wi = Int32(1)
+    w_out = Int32(0)
+    while wi <= SNAP_MAX_WISPS
+        wo = w_out * Int32(8) + Int32(1)
+        if flare_on && wi >= Int32(23)
+            # 6 soft rising dark charcoal-gray volumetric smoke puffs drifting upward & downwind (-X, +Z)
+            # from the Oil Yard refinery flare tip (exact snapmesh coords: x=47.6, y=32.2, z=-37.7)
+            si = wi - Int32(23)
+            sf = Float32(si)
+            u = mod(t32 * 0.14f0 + sf * 0.16666667f0, 1.0f0)
+            wx = 47.6f0 - u * 7.8f0 + sin(t32 * 0.70f0 + sf * 1.15f0) * 0.45f0
+            wy = 32.2f0 + u * 9.2f0
+            wz = -37.7f0 + u * 4.2f0 + cos(t32 * 0.55f0 + sf * 1.35f0) * 0.40f0
+            sc = 1.60f0 + u * 3.60f0
+            fade_in  = snap_clamp32(u / 0.15f0, 0.0f0, 1.0f0)
+            fade_out = snap_clamp32((1.0f0 - u) / 0.45f0, 0.0f0, 1.0f0)
+            alpha = 0.28f0 * fade_in * fade_out
+            sr = 0.17f0 + u * 0.09f0
+            sg = 0.16f0 + u * 0.08f0
+            sb = 0.16f0 + u * 0.08f0
+            @inbounds begin
+                rs.wisp_buf[wo]             = wx
+                rs.wisp_buf[wo + Int32(1)]  = wy
+                rs.wisp_buf[wo + Int32(2)]  = wz
+                rs.wisp_buf[wo + Int32(3)]  = sc
+                rs.wisp_buf[wo + Int32(4)]  = alpha
+                rs.wisp_buf[wo + Int32(5)]  = sr
+                rs.wisp_buf[wo + Int32(6)]  = sg
+                rs.wisp_buf[wo + Int32(7)]  = sb
+            end
+        else
+            @inbounds begin
+                raw_x = rs.w_x[wi] + t32 * rs.w_vx[wi] + 24.0f0
+                wx = mod(raw_x, 48.0f0) - 24.0f0
+                ph = rs.w_phase[wi]
+                wy = rs.w_y[wi] + sin(t32 * 0.65f0 + ph) * 0.22f0
+                wz = rs.w_z[wi] + cos(t32 * 0.35f0 + ph) * 0.35f0
+                sc = rs.w_scale[wi]
+                alpha = (0.075f0 + 0.045f0 * (0.5f0 + 0.5f0 * sin(t32 * 0.45f0 + ph * 1.7f0))) * w_a_mul
+                rs.wisp_buf[wo]             = wx
+                rs.wisp_buf[wo + Int32(1)]  = wy
+                rs.wisp_buf[wo + Int32(2)]  = wz
+                rs.wisp_buf[wo + Int32(3)]  = sc
+                rs.wisp_buf[wo + Int32(4)]  = alpha
+                rs.wisp_buf[wo + Int32(5)]  = w_r
+                rs.wisp_buf[wo + Int32(6)]  = w_g
+                rs.wisp_buf[wo + Int32(7)]  = w_b
+            end
+        end
+        w_out += Int32(1)
+        wi += Int32(1)
+    end
+    rs.wisp_count = w_out
+    return nothing
+end
+
 function snap_build_render_frame!(
     rs::SnapRenderState,
     st::SnapSimState,
@@ -921,16 +992,45 @@ function snap_build_render_frame!(
     t32 = Float32(time_sec)
     safe_aspect = aspect > 0.1f0 ? aspect : 1.0f0
     in_killcam = (st.kc_active != Int32(0) && st.kc_count > Int32(0))
-    kc_idx = Int32(1)
+    kc_idx  = Int32(1)
+    kc_idx1 = Int32(1)
+    kc_frac = 0.0f0
+    kc_bot_pov = false
     if in_killcam
-        kci = st.kc_play_idx
-        kc_idx = (kci >= Int32(1) && kci <= KC_LEN) ? kci : Int32(1)
+        kci0 = st.kc_play_idx
+        kc_idx = (kci0 >= Int32(1) && kci0 <= KC_LEN) ? kci0 : Int32(1)
+        kci1 = st.kc_play_idx1
+        kc_idx1 = (kci1 >= Int32(1) && kci1 <= KC_LEN) ? kci1 : kc_idx
+        kc_frac = snap_clamp32(st.kc_play_frac, 0.0f0, 1.0f0)
+        kc_bot_pov = (st.kc_killer_id >= Int32(1) && st.kc_killer_id <= SNAP_NUM_BOTS)
     end
+    kc_frac64 = Float64(kc_frac)
 
-    # 1. Camera dynamics: Final Killcam replay override OR smooth step-up/down, landing spring dip, strafe roll, sprint FOV
-    ads = in_killcam ? Float32(@inbounds st.kc_ads[kc_idx]) : Float32(st.ads)
-    w_id = in_killcam ? (@inbounds st.kc_weap_buf[kc_idx]) : st.weapon
-    target_cam_y = in_killcam ? Float32((@inbounds st.kc_py[kc_idx]) + PLR_STAND_EYE) : Float32(st.py + st.eye_h)
+    # 1. Camera dynamics: Smooth interpolated Final Killcam (+ Bot Killer POV) OR smooth step-up/down, spring dip, roll, FOV
+    ads = Float32(st.ads)
+    w_id = st.weapon
+    target_cam_y = Float32(st.py + st.eye_h)
+    if in_killcam
+        if kc_bot_pov
+            kb = st.kc_killer_id
+            kb0 = (kc_idx - Int32(1)) * SNAP_NUM_BOTS + kb
+            kb1 = (kc_idx1 - Int32(1)) * SNAP_NUM_BOTS + kb
+            @inbounds y_lerp = st.kc_by[kb0] + (st.kc_by[kb1] - st.kc_by[kb0]) * kc_frac64
+            target_cam_y = Float32(y_lerp + PLR_STAND_EYE)
+            ads = 0.0f0
+            w_id = (st.kc_weap >= WEAP_CARBINE && st.kc_weap <= WEAP_DEAGLE) ? st.kc_weap : WEAP_CARBINE
+        else
+            @inbounds begin
+                a0 = st.kc_ads[kc_idx]
+                a1 = st.kc_ads[kc_idx1]
+                py0 = st.kc_py[kc_idx]
+                py1 = st.kc_py[kc_idx1]
+                w_id = st.kc_weap_buf[kc_idx]
+            end
+            ads = Float32(a0 + (a1 - a0) * kc_frac64)
+            target_cam_y = Float32(py0 + (py1 - py0) * kc_frac64 + PLR_STAND_EYE)
+        end
+    end
 
     if in_killcam || st.mode != rs.prev_cam_mode || rs.cam_y_snapped == Int32(0) || snap_abs32(target_cam_y - rs.smooth_cam_y) > 2.2f0
         rs.smooth_cam_y    = target_cam_y
@@ -983,12 +1083,32 @@ function snap_build_render_frame!(
     cam_y = 0.0f0
     cam_z = 0.0f0
     if in_killcam
-        @inbounds begin
-            eff_yaw   = Float32(st.kc_yaw[kc_idx])
-            eff_pitch = snap_clamp32(Float32(st.kc_pitch[kc_idx]), -1.483f0, 1.483f0)
-            cam_x     = Float32(st.kc_px[kc_idx])
+        if kc_bot_pov
+            kb = st.kc_killer_id
+            kb0 = (kc_idx - Int32(1)) * SNAP_NUM_BOTS + kb
+            kb1 = (kc_idx1 - Int32(1)) * SNAP_NUM_BOTS + kb
+            @inbounds begin
+                bx0 = st.kc_bx[kb0]; bx1 = st.kc_bx[kb1]
+                bz0 = st.kc_bz[kb0]; bz1 = st.kc_bz[kb1]
+                yw0 = st.kc_byaw[kb0]; yw1 = st.kc_byaw[kb1]
+            end
+            cam_x     = Float32(bx0 + (bx1 - bx0) * kc_frac64)
             cam_y     = target_cam_y
-            cam_z     = Float32(st.kc_pz[kc_idx])
+            cam_z     = Float32(bz0 + (bz1 - bz0) * kc_frac64)
+            eff_yaw   = Float32(snap_wrap_angle(yw0 + snap_wrap_angle(yw1 - yw0) * kc_frac64))
+            eff_pitch = 0.0f0
+        else
+            @inbounds begin
+                px0 = st.kc_px[kc_idx]; px1 = st.kc_px[kc_idx1]
+                pz0 = st.kc_pz[kc_idx]; pz1 = st.kc_pz[kc_idx1]
+                yw0 = st.kc_yaw[kc_idx]; yw1 = st.kc_yaw[kc_idx1]
+                pt0 = st.kc_pitch[kc_idx]; pt1 = st.kc_pitch[kc_idx1]
+            end
+            cam_x     = Float32(px0 + (px1 - px0) * kc_frac64)
+            cam_y     = target_cam_y
+            cam_z     = Float32(pz0 + (pz1 - pz0) * kc_frac64)
+            eff_yaw   = Float32(snap_wrap_angle(yw0 + snap_wrap_angle(yw1 - yw0) * kc_frac64))
+            eff_pitch = snap_clamp32(Float32(pt0 + (pt1 - pt0) * kc_frac64), -1.483f0, 1.483f0)
         end
     else
         eff_yaw = Float32(st.yaw + st.recoil_yaw + st.sway_yaw + st.flinch_yaw)
@@ -1103,15 +1223,16 @@ function snap_build_render_frame!(
         sun_x = 0.48f0; sun_y = 0.82f0; sun_z = 0.31f0
         fog_r = 0.76f0; fog_g = 0.82f0; fog_b = 0.90f0
     elseif map_id == MAP_BONEYARD
-        sun_x = 0.68f0; sun_y = 0.56f0; sun_z = 0.47f0
+        sun_x = 0.60f0; sun_y = 0.68f0; sun_z = 0.42f0
         fog_r = 0.88f0; fog_g = 0.62f0; fog_b = 0.38f0
     end
     mat4_lookat!(ms, _MS_LIGHT_VIEW, sun_x * 48.0f0, sun_y * 48.0f0, sun_z * 48.0f0, 0.0f0, 2.5f0, 0.0f0, 0.0f0, 1.0f0, 0.0f0)
     mat4_ortho!(ms, _MS_LIGHT_PROJ, -24.0f0, 24.0f0, -24.0f0, 24.0f0, 4.0f0, 96.0f0)
     mat4_mul!(rs.uni_buf, Int32(33), ms, _MS_LIGHT_PROJ, ms, _MS_LIGHT_VIEW)
 
-    stun_flash = snap_clamp32(st.player_stun_t / 2.2f0, 0.0f0, 1.0f0)
-    dmg_pulse  = snap_clamp32(snap_max32(Float32(st.hurt_flash), (100.0f0 - Float32(st.hp)) / 100.0f0 * 0.7f0), 0.0f0, 1.0f0)
+    live_fx    = (st.mode == Int32(1) && !in_killcam)
+    stun_flash = live_fx ? snap_clamp32(st.player_stun_t / 2.2f0, 0.0f0, 1.0f0) : 0.0f0
+    dmg_pulse  = live_fx ? snap_clamp32(snap_max32(Float32(st.hurt_flash), (100.0f0 - Float32(st.hp)) / 100.0f0 * 0.7f0), 0.0f0, 1.0f0) : 0.0f0
 
     @inbounds begin
         rs.uni_buf[49] = cam_x; rs.uni_buf[50] = cam_y; rs.uni_buf[51] = cam_z; rs.uni_buf[52] = t32
@@ -1166,18 +1287,41 @@ function snap_build_render_frame!(
 
     team_mode = (st.mode_id == MODE_TDM || st.mode_id == MODE_DOM) ? Int32(1) : Int32(0)
 
-    # Articulated Bot Operators (reads replay coords from kc_bx/by/bz during Final Killcam!)
+    # Articulated Bot Operators (smoothly lerped kc_bx/by/bz/byaw + kc_bot_alive mask during Final Killcam!)
     bot_lim = st.active_bot_count < Int32(0) ? Int32(0) : (st.active_bot_count > SNAP_NUM_BOTS ? SNAP_NUM_BOTS : st.active_bot_count)
-    kc_base = (kc_idx - Int32(1)) * SNAP_NUM_BOTS
+    kc_base0 = (kc_idx - Int32(1)) * SNAP_NUM_BOTS
+    kc_base1 = (kc_idx1 - Int32(1)) * SNAP_NUM_BOTS
+    kc_amask = in_killcam ? (@inbounds st.kc_bot_alive[kc_idx]) : Int32(0)
     b = Int32(1)
     while b <= bot_lim
         @inbounds alive = st.bot_alive[b]
-        if alive == Int32(1) || in_killcam
+        show_bot = false
+        if in_killcam
+            if !(kc_bot_pov && b == st.kc_killer_id)
+                if kc_amask != Int32(0)
+                    show_bot = (kc_amask & (Int32(1) << (b - Int32(1)))) != Int32(0)
+                else
+                    show_bot = (alive == Int32(1))
+                end
+            end
+        else
+            show_bot = (alive == Int32(1))
+        end
+        if show_bot
             @inbounds begin
-                bx   = in_killcam ? Float32(st.kc_bx[kc_base + b]) : Float32(st.bot_x[b])
-                by   = in_killcam ? Float32(st.kc_by[kc_base + b]) : Float32(st.bot_y[b])
-                bz   = in_killcam ? Float32(st.kc_bz[kc_base + b]) : Float32(st.bot_z[b])
-                byaw = Float32(st.bot_yaw[b])
+                if in_killcam
+                    bx = Float32(st.kc_bx[kc_base0 + b] + (st.kc_bx[kc_base1 + b] - st.kc_bx[kc_base0 + b]) * kc_frac64)
+                    by = Float32(st.kc_by[kc_base0 + b] + (st.kc_by[kc_base1 + b] - st.kc_by[kc_base0 + b]) * kc_frac64)
+                    bz = Float32(st.kc_bz[kc_base0 + b] + (st.kc_bz[kc_base1 + b] - st.kc_bz[kc_base0 + b]) * kc_frac64)
+                    yw0 = st.kc_byaw[kc_base0 + b]
+                    yw1 = st.kc_byaw[kc_base1 + b]
+                    byaw = Float32(snap_wrap_angle(yw0 + snap_wrap_angle(yw1 - yw0) * kc_frac64))
+                else
+                    bx   = Float32(st.bot_x[b])
+                    by   = Float32(st.bot_y[b])
+                    bz   = Float32(st.bot_z[b])
+                    byaw = Float32(st.bot_yaw[b])
+                end
                 anim = Float32(st.bot_anim[b])
                 hit_f = st.bot_hit_flash[b] > 0.0 ? 1.0f0 : 0.0f0
                 is_ally = (team_mode == Int32(1) && st.bot_team[b] == st.player_team) ? Int32(1) : Int32(0)
@@ -1374,11 +1518,11 @@ function snap_build_render_frame!(
                 x0 = Float32(st.tr_x0[ti]); y0 = Float32(st.tr_y0[ti]); z0 = Float32(st.tr_z0[ti])
                 x1 = Float32(st.tr_x1[ti]); y1 = Float32(st.tr_y1[ti]); z1 = Float32(st.tr_z1[ti])
                 if kind == Int32(1)
-                    _push_segment!(rs, x0, y0, z0, x1, y1, z1, 0.016f0, 1.0f0, 0.90f0, 0.48f0)
+                    _push_segment!(rs, x0, y0, z0, x1, y1, z1, 0.011f0, 1.0f0, 0.92f0, 0.62f0)
                 elseif kind == Int32(2)
-                    _push_segment!(rs, x0, y0, z0, x1, y1, z1, 0.020f0, 1.0f0, 0.28f0, 0.18f0)
+                    _push_segment!(rs, x0, y0, z0, x1, y1, z1, 0.012f0, 1.0f0, 0.42f0, 0.24f0)
                 elseif kind == Int32(3)
-                    _push_segment!(rs, x0, y0, z0, x1, y1, z1, 0.14f0, 1.0f0, 0.78f0, 0.30f0)
+                    _push_segment!(rs, x0, y0, z0, x1, y1, z1, 0.095f0, 1.0f0, 0.80f0, 0.36f0)
                 end
             end
         end
@@ -1401,37 +1545,8 @@ function snap_build_render_frame!(
         pi_idx += Int32(1)
     end
 
-    # Soft ground-hugging airborne wisps tinted by map_id (packed into wisp_buf: x, y, z, scale, alpha, r, g, b)
-    w_r = map_id == MAP_CONCOURSE ? 0.84f0 : (map_id == MAP_BONEYARD ? 0.90f0 : 0.86f0)
-    w_g = map_id == MAP_CONCOURSE ? 0.88f0 : (map_id == MAP_BONEYARD ? 0.66f0 : 0.72f0)
-    w_b = map_id == MAP_CONCOURSE ? 0.94f0 : (map_id == MAP_BONEYARD ? 0.42f0 : 0.52f0)
-    w_a_mul = map_id == MAP_CONCOURSE ? 0.35f0 : 1.0f0
-
-    wi = Int32(1)
-    w_out = Int32(0)
-    while wi <= SNAP_MAX_WISPS
-        @inbounds begin
-            raw_x = rs.w_x[wi] + t32 * rs.w_vx[wi] + 24.0f0
-            wx = mod(raw_x, 48.0f0) - 24.0f0
-            ph = rs.w_phase[wi]
-            wy = rs.w_y[wi] + sin(t32 * 0.65f0 + ph) * 0.22f0
-            wz = rs.w_z[wi] + cos(t32 * 0.35f0 + ph) * 0.35f0
-            sc = rs.w_scale[wi]
-            alpha = (0.075f0 + 0.045f0 * (0.5f0 + 0.5f0 * sin(t32 * 0.45f0 + ph * 1.7f0))) * w_a_mul
-            wo = w_out * Int32(8) + Int32(1)
-            rs.wisp_buf[wo]             = wx
-            rs.wisp_buf[wo + Int32(1)]  = wy
-            rs.wisp_buf[wo + Int32(2)]  = wz
-            rs.wisp_buf[wo + Int32(3)]  = sc
-            rs.wisp_buf[wo + Int32(4)]  = alpha
-            rs.wisp_buf[wo + Int32(5)]  = w_r
-            rs.wisp_buf[wo + Int32(6)]  = w_g
-            rs.wisp_buf[wo + Int32(7)]  = w_b
-        end
-        w_out += Int32(1)
-        wi += Int32(1)
-    end
-    rs.wisp_count = w_out
+    # Soft ground-hugging airborne wisps + Oil Yard flare volumetric smoke puffs
+    _emit_dust_wisps!(rs, st, t32)
 
     # 5. First-Person Viewmodel (slot 63) + Swap Dip + Melee Knife Slash + Muzzle Flash Point Light
     rs.vm_draw_weapon = w_id

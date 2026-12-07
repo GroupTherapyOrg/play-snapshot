@@ -882,4 +882,141 @@ end
     @test tick_allocs == 0
 end
 
-println("ALL Round 1 + Round 2 SnapSim Physics, 3 Maps, 4 Modes, Full MW2 Combat Sandbox, Smart Bots & WasmTarget tests PASSED!")
+@testset "15. Round 3: Loadout Integrity, Clean Spawn, 8-Slot Smooth MP, Kill Credit, Smooth Killcam & Audit" begin
+    st = create_empty_snap_state()
+    ensure_snap_buffers!(st)
+
+    # 1. Clean spawn reset: zero red damage tint, flinch, or stun bleeding into spawn
+    snap_init_map!(st, MAP_OILYARD, MODE_FFA)
+    snap_start_match!(st, WEAP_SNIPER)
+    st.hp = 35.0; st.hurt_flash = 0.72; st.hurt_dir = 1.2
+    st.flinch_pitch = 0.08; st.flinch_yaw = -0.05; st.player_stun_t = 1.4f0
+    reset_sim!(st)
+    @test st.hp == 100.0
+    @test st.hurt_flash == 0.0
+    @test st.hurt_dir == 0.0
+    @test st.flinch_pitch == 0.0
+    @test st.flinch_yaw == 0.0
+    @test st.player_stun_t == 0.0f0
+
+    # Strict class loadout integrity in snap_tick!: Sniper class cannot swap to unequipped SMG/Carbine via req_weapon
+    @test st.class_primary == WEAP_SNIPER && st.class_secondary == WEAP_DEAGLE
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), WEAP_SMG, Int32(0), Int32(0))
+    @test st.weapon == WEAP_SNIPER
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), WEAP_DEAGLE, Int32(0), Int32(0))
+    @test st.weapon == WEAP_DEAGLE
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), WEAP_SNIPER, Int32(0), Int32(0))
+    @test st.weapon == WEAP_SNIPER
+
+    # 2. Compact 1..7 Remote Mapping supporting Server Slot 8 + Smooth 100ms Interpolation (incl. shortest-arc yaw)
+    snap_set_remote_player!(st, Int32(8), Int32(1), 2.0, 0.0, -4.0, 3.05, 0.0, 100.0, Int32(2), WEAP_CARBINE, Int32(0), Int32(1), Int32(0))
+    r8 = snap_find_remote_slot(st, Int32(8))
+    @test r8 >= Int32(1) && r8 <= MAX_REMOTES
+    @test st.rem_slot[r8] == Int32(8)
+    @test isapprox(st.rem_x[r8], 2.0; atol=1e-6)
+
+    # Pose update for already-active remote slot 8 (crossing +-pi yaw boundary!)
+    snap_set_remote_player!(st, Int32(8), Int32(1), 4.0, 0.0, -4.0, -3.05, 0.1, 100.0, Int32(2), WEAP_CARBINE, Int32(0), Int32(1), Int32(0))
+    @test st.rem_interp_t[r8] == 0.0f0
+    @test isapprox(st.rem_prev_x[r8], 2.0; atol=1e-6)
+    @test isapprox(st.rem_tgt_x[r8], 4.0; atol=1e-6)
+    snap_tick!(st, 0.0275, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    # Halfway through 0.055s window: x ~ 3.0, yaw crossed pi (abs(yaw) > 3.0, never jumped through 0!)
+    @test isapprox(st.rem_x[r8], 3.0; atol=0.05)
+    @test abs(st.rem_yaw[r8]) > 3.0
+    snap_tick!(st, 0.030, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test isapprox(st.rem_x[r8], 4.0; atol=1e-4)
+
+    # 3. Authoritative Remote Kill Credit (snap_mp_credit_kill!) in TDM + Streak + Killfeed + Between-Frame Flush
+    snap_init_map!(st, MAP_OILYARD, MODE_TDM)
+    snap_start_match!(st, WEAP_CARBINE)
+    snap_mp_credit_kill!(st, Int32(8), Int32(1), Int32(1), WEAP_CARBINE)
+    @test st.kills == Int32(1)
+    @test st.score == Int32(100) # headshot kill
+    @test st.streak == Int32(1)
+    @test st.team_score_a == Int32(1)
+    @test st.ev_kill == Int32(1)
+    @test st.hit_kind == Int32(4)
+    @test isapprox(st.hit_timer, 0.24; atol=1e-6)
+    @test st.ev_wallbang == Int32(1)
+    @test st.ev_medal == Int32(1) # First Blood
+    @test st.ev_kf_count == Int32(1)
+    @test st.ev_kf_killer[1] == Int32(0) && st.ev_kf_victim[1] == Int32(108) && st.ev_kf_weap[1] == WEAP_CARBINE && st.ev_kf_head[1] == Int32(1)
+    # Between-frame latch flushes cleanly into next tick (then clears on following tick!)
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.ev_kill == Int32(1) && st.ev_kf_count >= Int32(1) && st.ev_kf_victim[1] == Int32(108)
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.ev_kill == Int32(0)
+
+    # 3-kill streak awards UAV
+    snap_mp_credit_kill!(st, Int32(8), Int32(0), Int32(0), WEAP_DEAGLE)
+    snap_mp_credit_kill!(st, Int32(8), Int32(0), Int32(0), WEAP_DEAGLE)
+    @test st.kills == Int32(3) && st.streak == Int32(3) && st.uav_ready == Int32(1) && st.ev_streak == Int32(1)
+
+    # 4. Authoritative Incoming MP Damage, Directional Hurt Arc, Flinch & Death (snap_mp_apply_dmg!)
+    snap_set_remote_player!(st, Int32(8), Int32(1), st.px + 6.0, st.py, st.pz, 0.0, 0.0, 100.0, Int32(2), WEAP_SMG, Int32(1), Int32(0), Int32(0))
+    st.yaw = 0.0; st.hp = 100.0; st.flinch_pitch = 0.0
+    snap_mp_apply_dmg!(st, 42.0f0, Int32(0), Int32(8), WEAP_SMG)
+    @test isapprox(st.hp, 58.0; atol=1e-4)
+    @test isapprox(st.hurt_flash, 0.72; atol=1e-6)
+    @test isapprox(st.hurt_dir, pi * 0.5; atol=0.05) # shooter directly to +X (right)
+    @test st.flinch_pitch > 0.02
+    snap_mp_apply_dmg!(st, 60.0f0, Int32(1), Int32(8), WEAP_SMG)
+    @test st.hp == 0.0 && st.deaths == Int32(1) && st.ev_player_died == Int32(1)
+    @test st.ev_kf_killer[st.ev_kf_count] == Int32(108) && st.ev_kf_victim[st.ev_kf_count] == Int32(0) && st.ev_kf_weap[st.ev_kf_count] == WEAP_SMG
+    # Clear remote slot 8
+    snap_set_remote_player!(st, Int32(8), Int32(0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(2), WEAP_SMG, Int32(0), Int32(0), Int32(0))
+    @test snap_find_remote_slot(st, Int32(8)) == Int32(0)
+
+    # 5. Smooth 0.45x Slow-Mo Interpolated Final Killcam + kc_bot_alive bitmask + kc_killer_id
+    snap_init_map!(st, MAP_OILYARD, MODE_FFA)
+    snap_start_match!(st, WEAP_CARBINE)
+    st.bot_alive[1] = Int32(1); st.bot_alive[2] = Int32(0); st.bot_alive[3] = Int32(1)
+    for k in 1:10
+        st.px = Float64(k) * 0.5
+        st.bot_x[1] = Float64(k) * 0.4
+        _record_killcam_frame!(st)
+    end
+    @test (st.kc_bot_alive[1] & Int32(1)) != Int32(0)
+    @test (st.kc_bot_alive[1] & Int32(2)) == Int32(0)
+    @test (st.kc_bot_alive[1] & Int32(4)) != Int32(0)
+    _trigger_final_killcam!(st, Int32(1), Int32(0), WEAP_SMG)
+    @test st.kc_active == Int32(1) && st.kc_killer_id == Int32(1)
+    _tick_killcam!(st, 2.55) # inside 0.45x slow-mo window [2.4, 3.6s]
+    @test st.kc_play_idx >= Int32(1) && st.kc_play_idx1 >= Int32(1)
+    @test st.kc_play_frac >= 0.0f0 && st.kc_play_frac <= 1.0f0
+
+    # 6. Round 3 WasmTarget Type Stability & Zero Allocations + Zero Em-Dash Audit
+    function _check_wasm_typed3(f, sig, expect_ret)
+        ct = code_typed(f, sig)
+        @test length(ct) == 1
+        ir, ret_t = ct[1]
+        @test ret_t === expect_ret
+        bad = 0
+        for (stmt, t) in zip(ir.code, ir.ssavaluetypes)
+            stmt isa Core.GotoNode && continue
+            stmt isa Core.GotoIfNot && continue
+            stmt isa Core.ReturnNode && continue
+            if stmt isa Expr && stmt.head === :invoke
+                continue
+            end
+            if t === Any || (t isa Union)
+                bad += 1
+            end
+        end
+        @test bad == 0
+    end
+    _check_wasm_typed3(snap_find_remote_slot, (SnapSimState, Int32), Int32)
+    _check_wasm_typed3(snap_mp_credit_kill!, (SnapSimState, Int32, Int32, Int32, Int32), Nothing)
+    _check_wasm_typed3(snap_mp_apply_dmg!, (SnapSimState, Float32, Int32, Int32, Int32), Nothing)
+    snap_start_match!(st, WEAP_CARBINE)
+    snap_set_remote_player!(st, Int32(8), Int32(1), 1.0, 0.0, 2.0, 0.0, 0.0, 100.0, Int32(2), WEAP_CARBINE, Int32(0), Int32(0), Int32(0))
+    @test (@allocated snap_set_remote_player!(st, Int32(8), Int32(1), 1.5, 0.0, 2.0, 0.1, 0.0, 100.0, Int32(2), WEAP_CARBINE, Int32(0), Int32(0), Int32(0))) == 0
+    @test (@allocated snap_mp_credit_kill!(st, Int32(8), Int32(0), Int32(0), WEAP_CARBINE)) == 0
+    @test (@allocated snap_mp_apply_dmg!(st, 10.0f0, Int32(0), Int32(8), WEAP_CARBINE)) == 0
+    sim_src = read(joinpath(@__DIR__, "..", "SnapSim.jl"), String)
+    @test !occursin("\u2014", sim_src)
+    @test !occursin("\u2013", sim_src)
+end
+
+println("ALL Round 1 + Round 2 + Round 3 SnapSim Physics, 3 Maps, 4 Modes, Smooth MP, Smooth Killcam & WasmTarget tests PASSED!")

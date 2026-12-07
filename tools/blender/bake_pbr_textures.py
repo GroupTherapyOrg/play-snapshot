@@ -222,11 +222,11 @@ def main():
 
     h0 = ripple * 0.40 + n_macro * 0.24 + n_fine * 0.14 + n_grit * 0.05 + pebbles * 0.34 + gravel * 0.16
     ochre_t = np.clip(n_macro * 0.65 + n_mid * 0.35, 0.0, 1.0)
-    sand_base = 0.78 + ripple * 0.14 + (n_fine - 0.5) * 0.12 + (n_grit - 0.5) * 0.05
-    r0 = sand_base * (0.98 + 0.08 * ochre_t) * (1.0 - pebbles * 0.20 - gravel * 0.10)
-    g0 = sand_base * (0.91 + 0.04 * ochre_t) * (1.0 - pebbles * 0.18 - gravel * 0.10)
-    b0 = sand_base * (0.79 - 0.03 * ochre_t) * (1.0 - pebbles * 0.13 - gravel * 0.09)
-    ao0 = np.clip(0.84 + ripple * 0.14 - pebbles * 0.18, 0.38, 1.0)
+    sand_base = 0.875 + ripple * 0.11 + (n_fine - 0.5) * 0.10 + (n_grit - 0.5) * 0.04
+    r0 = np.clip(sand_base * (0.97 + 0.06 * ochre_t) * (1.0 - pebbles * 0.14 - gravel * 0.07), 0.0, 0.995)
+    g0 = np.clip(sand_base * (0.915 + 0.04 * ochre_t) * (1.0 - pebbles * 0.13 - gravel * 0.07), 0.0, 0.995)
+    b0 = np.clip(sand_base * (0.82 - 0.02 * ochre_t) * (1.0 - pebbles * 0.10 - gravel * 0.06), 0.0, 0.995)
+    ao0 = np.clip(0.88 + ripple * 0.10 - pebbles * 0.14, 0.45, 1.0)
     rough0 = np.clip(0.88 - pebbles * 0.14 + (1.0 - n_grit) * 0.06, 0.74, 0.98)
     metal0 = np.zeros_like(h0, dtype=np.float32)
     total_bytes += save_layer(0, "Desert Sand & Dry Gravel", r0, g0, b0, ao0, h0, 4.8, rough0, metal0)

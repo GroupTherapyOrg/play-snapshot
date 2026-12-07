@@ -21,7 +21,8 @@ import json
 import math
 import os
 import sys
-from mathutils import Vector, noise
+import bmesh
+from mathutils import Matrix, Vector, noise
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
@@ -49,6 +50,7 @@ MAT_GLASS   = 13  # layer_7: Tinted Airport / Cockpit Glass
 MAT_WOOD    = 14  # layer_8: Weathered Industrial Timber / Crates / Pallets
 MAT_DRUM    = 15  # layer_9: Smooth Painted Industrial Steel (drums, vehicles, nacelles)
 MAT_POLYMER = 16  # layer_10: Matte Tactical Polymer / Molded Plastic
+MAT_ARCH    = 17  # Clean modern painted aluminum / brushed architectural laminate
 MAT_EMISS   = 20  # Linear HDR emissive
 
 # Convert world (x, y, z) -> exporter Z-mirrored coords so export() negates Z back to exact world Z
@@ -161,7 +163,7 @@ def _add_weather_fn(base_rgb, top_y=4.0, dust=0.14):
     return fn
 
 
-def _add_distant_plane_silhouette(b, cx, cz, base_y, yaw=0.0, scale=1.0, body_col=(0.82, 0.83, 0.85), tail_col=(0.18, 0.28, 0.48)):
+def _add_distant_plane_silhouette(b, cx, cz, base_y, yaw=0.0, scale=1.0, body_col=(0.82, 0.83, 0.85), tail_col=(0.20, 0.34, 0.54), tail_mat=MAT_ARCH):
     """Low-poly distant parked commercial airliner silhouette for airport/boneyard exterior backdrops."""
     ca, sa = math.cos(yaw), math.sin(yaw)
     def P(lx, ly, lz):
@@ -177,11 +179,549 @@ def _add_distant_plane_silhouette(b, cx, cz, base_y, yaw=0.0, scale=1.0, body_co
     b.add_box(P(-8.5, 1.9, 0.5), (8.0 * scale, 0.22 * scale, 2.2 * scale), body_col, MAT_STEEL, rot_xyz=(0, -yaw + 0.26, 0))
     b.add_box(P( 8.5, 1.9, 0.5), (8.0 * scale, 0.22 * scale, 2.2 * scale), body_col, MAT_STEEL, rot_xyz=(0, -yaw - 0.26, 0))
     # Tail fin & horizontal stabilizers
-    b.add_box(P(0, 5.4, 12.6), (0.22 * scale, 3.0 * scale, 2.0 * scale), tail_col, MAT_BLUE, rot_xyz=(0.25, -yaw, 0))
+    b.add_box(P(0, 5.4, 12.6), (0.22 * scale, 3.0 * scale, 2.0 * scale), tail_col, tail_mat, rot_xyz=(0.25, -yaw, 0))
     b.add_box(P(0, 2.8, 13.4), (4.6 * scale, 0.16 * scale, 1.2 * scale), body_col, MAT_STEEL, rot_xyz=(0, -yaw, 0))
     # Twin under-wing engines
     for sx in (-4.8, 4.8):
         b.add_cyl(P(sx, 1.35, -1.8), P(sx, 1.35, 1.2), 0.72 * scale, 0.65 * scale, segs=10, color=(0.35, 0.37, 0.40), mat_id=MAT_DRUM)
+
+
+
+def _add_oriented_box(b, center_w, bx, by, bz, half_size, color, mat_id=MAT_STEEL,
+                      bevel=0.0, segments=1, smooth_deg=42.0):
+    """Add an oriented box in exact world space (converted via W()) with orthonormal basis (bx, by, bz)."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=2.0)
+    sx, sy, sz = half_size
+    bmesh.ops.scale(bm, vec=(sx, sy, sz), verts=bm.verts)
+    if bevel > 0.0:
+        max_b = min(sx, sy, sz) * 0.45
+        bmesh.ops.bevel(
+            bm,
+            geom=list(bm.edges),
+            offset=min(bevel, max_b),
+            segments=segments,
+            profile=0.5,
+            affect='EDGES',
+            clamp_overlap=True,
+        )
+    # Build transform directly in exporter (Z-mirrored) coordinates
+    cx, cy, cz = center_w
+    ex = Vector((bx[0], bx[1], -bx[2]))
+    ey = Vector((by[0], by[1], -by[2]))
+    ez = Vector((bz[0], bz[1], -bz[2]))
+    m = Matrix((
+        (ex.x, ey.x, ez.x,  cx),
+        (ex.y, ey.y, ez.y,  cy),
+        (ex.z, ey.z, ez.z, -cz),
+        (0.0,  0.0,  0.0,  1.0),
+    ))
+    bmesh.ops.transform(bm, matrix=m, verts=bm.verts)
+    eff_smooth = max(smooth_deg, 55.0) if bevel > 0.0 else smooth_deg
+    b._finalize_bm(bm, color, mat_id, eff_smooth)
+
+
+def _add_airport_counter(b, spec, x0, x1, y0, y1, z0, z1, front_col, silver_col, lam_col,
+                         col_mat, label="", add_monitors=True, facing="+Z"):
+    """Modern architectural airport counter/kiosk with brushed silver toe-kick, navy body, warm laminate top."""
+    cx = 0.5 * (x0 + x1)
+    cz = 0.5 * (z0 + z1)
+    hx = 0.5 * (x1 - x0)
+    hz = 0.5 * (z1 - z0)
+    h = y1 - y0
+    # 1. Recessed brushed-silver toe-kick base
+    tk_h = min(0.14, h * 0.14)
+    b.add_box(W(cx, y0 + 0.5 * tk_h - 0.02, cz), (max(0.05, hx - 0.05), 0.5 * tk_h + 0.02, max(0.05, hz - 0.05)),
+              silver_col, MAT_ARCH, bevel=0.01, segments=1)
+    # 2. Main clean painted architectural body
+    top_h = 0.08
+    body_y0 = y0 + tk_h
+    body_y1 = y1 - top_h
+    b.add_box(W(cx, 0.5 * (body_y0 + body_y1), cz), (hx - 0.01, 0.5 * (body_y1 - body_y0), hz - 0.01),
+              front_col, MAT_ARCH, bevel=0.018, segments=1)
+    # 3. Brushed silver horizontal reveal trim band at mid-height
+    b.add_box(W(cx, body_y0 + 0.52 * (body_y1 - body_y0), cz), (hx + 0.008, 0.025, hz + 0.008),
+              silver_col, MAT_ARCH, bevel=0.006, segments=1)
+    # 4. Warm off-white cantilevered laminate countertop
+    b.add_box(W(cx, y1 - 0.5 * top_h, cz), (hx + 0.03, 0.5 * top_h, hz + 0.03),
+              lam_col, MAT_ARCH, bevel=0.016, segments=2)
+    # 5. Subtle desktop check-in terminal monitors & stanchion trim (purely visual, sleek low-profile)
+    if add_monitors:
+        span_x = x1 - x0
+        span_z = z1 - z0
+        if span_x >= span_z:
+            n_mon = max(1, min(3, int(span_x / 2.2)))
+            for mi in range(n_mon):
+                t = (mi + 0.5) / float(n_mon)
+                mx = x0 + 0.55 + (span_x - 1.10) * t if n_mon > 1 else cx
+                b.add_box(W(mx, y1 + 0.06, cz), (0.06, 0.06, 0.06), silver_col, MAT_ARCH)
+                b.add_box(W(mx, y1 + 0.22, cz), (0.24, 0.14, 0.025), (0.14, 0.16, 0.19), MAT_POLYMER, bevel=0.008, segments=1)
+                b.add_box(W(mx, y1 + 0.22, cz + (0.026 if facing == "+Z" else -0.026)), (0.20, 0.11, 0.006),
+                          (0.18, 0.42, 0.68), MAT_EMISS)
+        else:
+            n_mon = max(1, min(2, int(span_z / 2.0)))
+            for mi in range(n_mon):
+                t = (mi + 0.5) / float(n_mon)
+                mz = z0 + 0.55 + (span_z - 1.10) * t if n_mon > 1 else cz
+                b.add_box(W(cx, y1 + 0.06, mz), (0.06, 0.06, 0.06), silver_col, MAT_ARCH)
+                b.add_box(W(cx, y1 + 0.22, mz), (0.025, 0.14, 0.24), (0.14, 0.16, 0.19), MAT_POLYMER, bevel=0.008, segments=1)
+    # Exact 1:1 collider AABB preserved!
+    spec.add_aabb(x0, x1, y0, y1, z0, z1, col_mat, label=label)
+
+
+def _add_airport_bench(b, cx, cy, cz, n_seats=4, rot_y=0.0, silver_col=(0.76, 0.79, 0.82),
+                       seat_col=(0.20, 0.26, 0.36)):
+    """Modern beam-mounted airport terminal seating row with brushed stainless base & looped armrests."""
+    ca, sa = math.cos(rot_y), math.sin(rot_y)
+    bx = (ca, 0.0, sa)
+    by = (0.0, 1.0, 0.0)
+    bz = (-sa, 0.0, ca)
+
+    def P(lx, ly, lz):
+        return (cx + lx * ca - lz * sa, cy + ly, cz + lx * sa + lz * ca)
+
+    seat_w = 0.56
+    total_w = n_seats * seat_w
+    # Central horizontal brushed-silver support beam
+    _add_oriented_box(b, P(0.0, 0.34, 0.0), bx, by, bz, (total_w * 0.49, 0.042, 0.045), silver_col, MAT_ARCH, bevel=0.01)
+    # Sculpted stainless A-frame legs at both ends (and center if 4+ seats)
+    leg_xs = [-total_w * 0.40, total_w * 0.40] if n_seats < 4 else [-total_w * 0.42, 0.0, total_w * 0.42]
+    for lx in leg_xs:
+        _add_oriented_box(b, P(lx, 0.025, 0.0), bx, by, bz, (0.045, 0.025, 0.30), silver_col, MAT_ARCH, bevel=0.008)
+        b.add_cyl(W(*P(lx, 0.04, -0.24)), W(*P(lx, 0.34, -0.02)), 0.026, 0.026, segs=8, color=silver_col, mat_id=MAT_ARCH)
+        b.add_cyl(W(*P(lx, 0.04,  0.24)), W(*P(lx, 0.34,  0.02)), 0.026, 0.026, segs=8, color=silver_col, mat_id=MAT_ARCH)
+    # Individual ergonomic seat cushions & reclined backrests
+    for si in range(n_seats):
+        sx = -0.5 * total_w + (si + 0.5) * seat_w
+        _add_oriented_box(b, P(sx, 0.43, 0.05), bx, by, bz, (0.245, 0.036, 0.23), seat_col, MAT_POLYMER, bevel=0.018, segments=2)
+        # Reclined backrest
+        tilt = 0.18
+        ct, st = math.cos(tilt), math.sin(tilt)
+        by_r = (st * sa, ct, -st * ca)
+        bz_r = (-ct * sa, st, ct * ca)
+        _add_oriented_box(b, P(sx, 0.68, -0.21), bx, by_r, bz_r, (0.245, 0.22, 0.034), seat_col, MAT_POLYMER, bevel=0.018, segments=2)
+        # Stainless backrest support spine
+        b.add_cyl(W(*P(sx, 0.36, -0.02)), W(*P(sx, 0.64, -0.22)), 0.020, 0.020, segs=6, color=silver_col, mat_id=MAT_ARCH)
+    # Looped brushed-silver armrests between every seat & at both outer ends
+    for ai in range(n_seats + 1):
+        ax = -0.5 * total_w + ai * seat_w
+        _add_oriented_box(b, P(ax, 0.60, 0.02), bx, by, bz, (0.018, 0.018, 0.22), silver_col, MAT_ARCH, bevel=0.006)
+        b.add_cyl(W(*P(ax, 0.36, -0.18)), W(*P(ax, 0.60, -0.18)), 0.016, 0.016, segs=6, color=silver_col, mat_id=MAT_ARCH)
+        b.add_cyl(W(*P(ax, 0.36,  0.20)), W(*P(ax, 0.60,  0.20)), 0.016, 0.016, segs=6, color=silver_col, mat_id=MAT_ARCH)
+
+
+def _add_luggage_cluster(b, spec, lx, lz, hx, hy, hz, primary_col, silver_col, dark_col, label=""):
+    """Multi-piece contoured rolling suitcases, trolley frame, and travel duffel inside exact collider AABB."""
+    h_tot = hy * 2.0
+    # Stainless steel baggage trolley platform & arched push-bar frame
+    b.add_box(W(lx, 0.14, lz), (hx * 0.96, 0.045, hz * 0.94), silver_col, MAT_ARCH, bevel=0.015, segments=1)
+    b.add_box(W(lx, 0.14, lz), (hx * 0.99, 0.028, hz * 0.98), dark_col, MAT_POLYMER, bevel=0.012, segments=1)
+    for (wx, wz) in ((-hx * 0.78, -hz * 0.72), (hx * 0.78, -hz * 0.72), (-hx * 0.78, hz * 0.72), (hx * 0.78, hz * 0.72)):
+        b.add_cyl(W(lx + wx, 0.06, lz + wz - 0.04), W(lx + wx, 0.06, lz + wz + 0.04), 0.065, 0.065, segs=10, color=dark_col, mat_id=MAT_POLYMER)
+    # Trolley upright chrome push-frame at one end
+    for sz_p in (-hz * 0.72, hz * 0.72):
+        b.add_cyl(W(lx - hx * 0.88, 0.14, lz + sz_p), W(lx - hx * 0.88, h_tot * 1.04, lz + sz_p), 0.022, 0.022, segs=8, color=silver_col, mat_id=MAT_ARCH)
+    b.add_cyl(W(lx - hx * 0.88, h_tot * 1.04, lz - hz * 0.72), W(lx - hx * 0.88, h_tot * 1.04, lz + hz * 0.72), 0.024, 0.024, segs=8, color=silver_col, mat_id=MAT_ARCH)
+
+    # 2 large contoured hardshell suitcases standing/stacked on trolley
+    palettes = [
+        primary_col,
+        (0.20, 0.30, 0.44),
+        (0.46, 0.20, 0.20),
+        (0.24, 0.26, 0.29),
+    ]
+    c1, c2, c3, c4 = palettes[0], palettes[1], palettes[2], palettes[3]
+    # Base wide suitcase (left/back)
+    b.add_box(W(lx - hx * 0.28, 0.50, lz - hz * 0.12), (hx * 0.50, 0.32, hz * 0.62), c1, MAT_POLYMER, bevel=0.065, segments=2)
+    # Ribbed molding bands + dark compression straps on suitcase 1
+    for ry in (0.34, 0.50, 0.66):
+        b.add_box(W(lx - hx * 0.28, ry, lz - hz * 0.12), (hx * 0.515, 0.016, hz * 0.635), dark_col, MAT_POLYMER)
+    # Base upright hardshell spinner suitcase (right)
+    b.add_box(W(lx + hx * 0.44, 0.58, lz + hz * 0.08), (hx * 0.36, 0.40, hz * 0.58), c2, MAT_POLYMER, bevel=0.060, segments=2, rot_xyz=(0, 0.14, 0))
+    # Extended telescoping chrome handle on upright spinner
+    for sh in (-0.11, 0.11):
+        b.add_cyl(W(lx + hx * 0.44, 0.96, lz + hz * 0.08 + sh), W(lx + hx * 0.44, h_tot + 0.18, lz + hz * 0.08 + sh),
+                  0.012, 0.012, segs=6, color=silver_col, mat_id=MAT_ARCH)
+    b.add_box(W(lx + hx * 0.44, h_tot + 0.19, lz + hz * 0.08), (0.022, 0.022, 0.13), dark_col, MAT_POLYMER, bevel=0.008, segments=1)
+    # Stacked burgundy carry-on suitcase resting horizontally on base suitcase
+    b.add_box(W(lx - hx * 0.22, 0.98, lz - hz * 0.06), (hx * 0.44, 0.17, hz * 0.48), c3, MAT_POLYMER, bevel=0.055, segments=2, rot_xyz=(0, -0.18, 0))
+    # Soft sculpted canvas travel duffel bag perched on top
+    b.add_subsurf_box(W(lx + hx * 0.10, h_tot + 0.11, lz - hz * 0.10), (hx * 0.34, 0.16, hz * 0.32),
+                      (0.42, 0.34, 0.24), MAT_CLOTH, levels=1, rot_xyz=(0, 0.28, 0),
+                      crease_amp=0.015, crease_freq=4.0, smooth_deg=82.0)
+    # Exact 1:1 collider AABB preserved!
+    spec.add_aabb(lx - hx, lx + hx, 0.0, h_tot, lz - hz, lz + hz, MAT_POLYMER, label=label)
+
+
+def _add_hangar_door_trim(b, axis, pos_fixed, span_a, span_b, height, wall_thick,
+                          c_dark, c_steel, c_yellow, is_main_bay=True):
+    """Add steel header lintels, vertical jamb posts, and rolled shutter housing boxes around hangar bay openings."""
+    mid = 0.5 * (span_a + span_b)
+    half_span = 0.5 * (span_b - span_a)
+    jamb_t = 0.16 if is_main_bay else 0.12
+    lintel_h = 0.22 if is_main_bay else 0.16
+    shutter_h = 0.54 if is_main_bay else 0.34
+    shutter_r = 0.26 if is_main_bay else 0.17
+    protrude = wall_thick * 0.5 + (0.28 if is_main_bay else 0.18)
+
+    if axis == 'X':
+        # Wall lies at X = pos_fixed, opening spans Z in [span_a, span_b]
+        for zj in (span_a, span_b):
+            b.add_box(W(pos_fixed, height * 0.5, zj), (wall_thick * 0.58, height * 0.5 + 0.04, jamb_t * 0.5),
+                      c_dark, MAT_STEEL, bevel=0.015, segments=1)
+            # Side roller guide tracks
+            for sgn in (-1.0, 1.0):
+                b.add_box(W(pos_fixed + sgn * (wall_thick * 0.55), height * 0.5, zj),
+                          (0.055, height * 0.5, 0.07), c_steel, MAT_STEEL, bevel=0.008, segments=1)
+        # Heavy steel header lintel
+        b.add_box(W(pos_fixed, height + lintel_h * 0.5, mid),
+                  (wall_thick * 0.64, lintel_h * 0.5, half_span + jamb_t), c_dark, MAT_STEEL, bevel=0.02, segments=1)
+        # Rolled steel shutter housing box + visible rolled corrugated drum on BOTH faces (or yard-facing side)
+        b.add_box(W(pos_fixed, height + lintel_h + shutter_h * 0.45, mid),
+                  (protrude, shutter_h * 0.5, half_span + 0.18), c_steel, MAT_STEEL, bevel=0.035, segments=1)
+        b.add_cyl(W(pos_fixed, height + lintel_h + 0.06, span_a - 0.05),
+                  W(pos_fixed, height + lintel_h + 0.06, span_b + 0.05),
+                  shutter_r, shutter_r, segs=14, color=c_dark, mat_id=MAT_DRUM)
+        # End-cap motor housing box on one side
+        b.add_box(W(pos_fixed, height + lintel_h + shutter_h * 0.42, span_b + 0.30),
+                  (protrude * 0.85, shutter_h * 0.36, 0.18), c_dark, MAT_STEEL, bevel=0.02, segments=1)
+        if is_main_bay:
+            # Safety-yellow bumper bollards tucked tight at left/right bay jambs
+            for zj, z_off in ((span_a, -0.26), (span_b, 0.26)):
+                b.add_cyl(W(pos_fixed, -0.02, zj + z_off), W(pos_fixed, 1.05, zj + z_off),
+                          0.11, 0.11, segs=12, color=c_yellow, mat_id=MAT_HAZARD)
+                b.add_cyl(W(pos_fixed, 0.96, zj + z_off), W(pos_fixed, 1.08, zj + z_off),
+                          0.115, 0.09, segs=12, color=c_dark, mat_id=MAT_STEEL)
+    else:
+        # Wall lies at Z = pos_fixed, opening spans X in [span_a, span_b]
+        for xj in (span_a, span_b):
+            b.add_box(W(xj, height * 0.5, pos_fixed), (jamb_t * 0.5, height * 0.5 + 0.04, wall_thick * 0.58),
+                      c_dark, MAT_STEEL, bevel=0.015, segments=1)
+        b.add_box(W(mid, height + lintel_h * 0.5, pos_fixed),
+                  (half_span + jamb_t, lintel_h * 0.5, wall_thick * 0.64), c_dark, MAT_STEEL, bevel=0.02, segments=1)
+        b.add_box(W(mid, height + lintel_h + shutter_h * 0.45, pos_fixed),
+                  (half_span + 0.14, shutter_h * 0.5, protrude), c_steel, MAT_STEEL, bevel=0.03, segments=1)
+        b.add_cyl(W(span_a - 0.04, height + lintel_h + 0.04, pos_fixed),
+                  W(span_b + 0.04, height + lintel_h + 0.04, pos_fixed),
+                  shutter_r, shutter_r, segs=12, color=c_dark, mat_id=MAT_DRUM)
+
+
+def _add_hero_jet_nacelle(b, nx, nz, yaw_n, c_alum, c_dark, c_steel):
+    """Hero stripped jet turbofan nacelle: tapered intake lip, recessed dark duct, nose spinner & 16 titanium fan blades."""
+    ca, sa = math.cos(yaw_n), math.sin(yaw_n)
+    cy = 0.96
+    # Local orthonormal basis in world space:
+    # ax = forward->aft axis (ca, 0, sa), rgt = (-sa, 0, ca), up = (0, 1, 0)
+    ax = (ca, 0.0, sa)
+    rgt = (-sa, 0.0, ca)
+    up = (0.0, 1.0, 0.0)
+
+    def P(s, r_off=0.0, u_off=0.0):
+        return (
+            nx + s * ax[0] + r_off * rgt[0] + u_off * up[0],
+            cy + s * ax[1] + r_off * rgt[1] + u_off * up[1],
+            nz + s * ax[2] + r_off * rgt[2] + u_off * up[2],
+        )
+
+    c_cowl = (0.58, 0.61, 0.65)
+    c_titanium = (0.66, 0.70, 0.76)
+    c_lip = (0.80, 0.82, 0.85)
+
+    # 1. Tapered aerodynamic polished aluminum intake cowling lip (front s = -1.38..-1.08)
+    b.add_tube(W(*P(-1.38)), W(*P(-1.24)), 0.88, 0.75, segs=24, color=c_lip, mat_id=MAT_STEEL, smooth_deg=75.0)
+    b.add_tube(W(*P(-1.24)), W(*P(-1.02)), 0.96, 0.72, segs=24, color=c_lip, mat_id=MAT_STEEL, smooth_deg=75.0)
+    # 2. Barrel-contoured outer aerodynamic nacelle cowling (mid swell + aft taper)
+    b.add_tube(W(*P(-1.02)), W(*P( 0.42)), 0.99, 0.74, segs=24, color=c_cowl, mat_id=MAT_DRUM, smooth_deg=75.0)
+    b.add_tube(W(*P( 0.42)), W(*P( 1.28)), 0.92, 0.68, segs=24, color=(0.50, 0.53, 0.57), mat_id=MAT_DRUM, smooth_deg=75.0)
+    # Raised cowling service latch seam rings
+    for s_ring, rr in ((-0.36, 1.015), (0.42, 1.005)):
+        b.add_tube(W(*P(s_ring - 0.035)), W(*P(s_ring + 0.035)), rr, rr - 0.04, segs=24, color=c_dark, mat_id=MAT_STEEL)
+    # 3. Deep dark recessed inner intake acoustic duct + rear fan bulkhead
+    b.add_tube(W(*P(-1.12)), W(*P(0.24)), 0.735, 0.705, segs=24, color=c_dark, mat_id=MAT_GUNMET, smooth_deg=75.0)
+    b.add_cyl(W(*P(0.14)), W(*P(0.36)), 0.71, 0.71, segs=20, color=(0.08, 0.09, 0.10), mat_id=MAT_GUNMET)
+    # 4. Central metallic nose spinner cone (tapered bright aluminum cone + hub drum)
+    b.add_cyl(W(*P(-0.74)), W(*P(-0.26)), 0.025, 0.23, segs=18, color=c_lip, mat_id=MAT_STEEL, smooth_deg=80.0)
+    b.add_cyl(W(*P(-0.26)), W(*P( 0.16)), 0.23,  0.25, segs=18, color=c_dark, mat_id=MAT_GUNMET)
+    # White/silver aerodynamic spiral collar on nose spinner
+    b.add_cyl(W(*P(-0.62)), W(*P(-0.54)), 0.075, 0.11, segs=16, color=(0.88, 0.89, 0.90), mat_id=MAT_STEEL)
+    # 5. 16 ANGLED RADIAL TITANIUM FAN BLADES spanning hub (r=0.20) to duct wall (r=0.70)
+    pitch = 0.58  # ~33 deg aerodynamic blade pitch
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    for bi in range(16):
+        ang = bi * (2.0 * math.pi / 16.0)
+        cb, sb = math.cos(ang), math.sin(ang)
+        # Radial vector along blade span
+        rad_v = (
+            rgt[0] * cb + up[0] * sb,
+            rgt[1] * cb + up[1] * sb,
+            rgt[2] * cb + up[2] * sb,
+        )
+        # Tangential vector perpendicular to radial & axial
+        tan_v = (
+            -rgt[0] * sb + up[0] * cb,
+            -rgt[1] * sb + up[1] * cb,
+            -rgt[2] * sb + up[2] * cb,
+        )
+        # Pitched chord & thickness vectors rotated around radial span axis
+        ch_v = (
+            ax[0] * cp + tan_v[0] * sp,
+            ax[1] * cp + tan_v[1] * sp,
+            ax[2] * cp + tan_v[2] * sp,
+        )
+        th_v = (
+            -ax[0] * sp + tan_v[0] * cp,
+            -ax[1] * sp + tan_v[1] * cp,
+            -ax[2] * sp + tan_v[2] * cp,
+        )
+        r_mid = 0.455
+        b_center = P(-0.14, r_mid * cb, r_mid * sb)
+        _add_oriented_box(
+            b, b_center, rad_v, ch_v, th_v,
+            (0.245, 0.088, 0.0085), c_titanium, MAT_STEEL, bevel=0.002, segments=1, smooth_deg=38.0,
+        )
+    # 6. Rear burnt-steel turbine exhaust core nozzle + inner cone plug + top pylon stub
+    b.add_cyl(W(*P(0.65)), W(*P(1.48)), 0.50, 0.28, segs=18, color=(0.30, 0.30, 0.34), mat_id=MAT_GUNMET)
+    b.add_cyl(W(*P(1.25)), W(*P(1.70)), 0.24, 0.05, segs=14, color=(0.24, 0.22, 0.24), mat_id=MAT_GUNMET)
+    _add_oriented_box(b, P(0.05, 0.0, 1.00), ax, up, rgt, (0.62, 0.14, 0.16), c_dark, MAT_STEEL, bevel=0.02, segments=1)
+
+
+def _add_hero_forklift(b, spec, fx, fz, c_yellow, c_dark, c_steel, c_alum):
+    """Hero sculpted yellow industrial forklift with counterweight, engine vents, ROPS cage, hydraulic mast & forks."""
+    # Exact 1:1 collider AABB preserved!
+    spec.add_aabb(fx - 1.25, fx + 1.25, 0.0, 1.35, fz - 0.88, fz + 0.88, MAT_INVIS, label="yellow_forklift")
+
+    # 1. Lower dark-steel chassis frame + underbody axles
+    b.add_box(W(fx - 0.05, 0.34, fz), (1.06, 0.14, 0.64), c_dark, MAT_STEEL, bevel=0.02, segments=1)
+    b.add_cyl(W(fx + 0.74, 0.38, fz - 0.86), W(fx + 0.74, 0.38, fz + 0.86), 0.08, 0.08, segs=10, color=c_dark, mat_id=MAT_STEEL)
+    b.add_cyl(W(fx - 0.78, 0.32, fz - 0.82), W(fx - 0.78, 0.32, fz + 0.82), 0.07, 0.07, segs=10, color=c_dark, mat_id=MAT_STEEL)
+
+    # 2. Sculpted yellow counterweight body + sloped engine hood + side fenders
+    # Main heavy rounded rear counterweight block
+    b.add_box(W(fx - 0.78, 0.76, fz), (0.44, 0.42, 0.74), c_yellow, MAT_DRUM, bevel=0.14, segments=2)
+    b.add_cyl(W(fx - 1.10, 0.36, fz), W(fx - 1.10, 1.14, fz), 0.62, 0.56, segs=16, color=c_yellow, mat_id=MAT_DRUM)
+    # Mid sloped yellow engine compartment hood under operator seat
+    b.add_box(W(fx - 0.18, 0.72, fz), (0.42, 0.30, 0.68), c_yellow, MAT_DRUM, bevel=0.06, segments=2)
+    # Front dashboard cowl & step-through side skirts flanking operator footwell
+    b.add_box(W(fx + 0.62, 0.82, fz), (0.28, 0.44, 0.68), c_yellow, MAT_DRUM, bevel=0.05, segments=2)
+    for zs in (-0.64, 0.64):
+        b.add_box(W(fx + 0.24, 0.46, fz + zs), (0.36, 0.16, 0.10), c_yellow, MAT_DRUM, bevel=0.03, segments=1)
+    # Dark charcoal recessed radiator & side engine cooling vents + upright exhaust pipe
+    for vi in range(4):
+        vy = 0.56 + vi * 0.13
+        b.add_box(W(fx - 1.46, vy, fz), (0.24, 0.032, 0.36), c_dark, MAT_STEEL, bevel=0.008, segments=1)
+        for zs in (-0.70, 0.70):
+            b.add_box(W(fx - 0.22, vy, fz + zs), (0.30, 0.028, 0.025), c_dark, MAT_STEEL)
+    b.add_cyl(W(fx - 1.18, 1.05, fz - 0.46), W(fx - 1.24, 1.72, fz - 0.46), 0.036, 0.032, segs=8, color=c_dark, mat_id=MAT_STEEL)
+
+    # 3. Operator bucket seat, angled steering column, circular steering wheel & hydraulic control levers
+    b.add_box(W(fx - 0.24, 1.10, fz), (0.24, 0.065, 0.26), (0.14, 0.14, 0.15), MAT_POLYMER, bevel=0.03, segments=2)
+    b.add_box(W(fx - 0.46, 1.38, fz), (0.065, 0.26, 0.25), (0.14, 0.14, 0.15), MAT_POLYMER, bevel=0.03, segments=2, rot_xyz=(0, 0, 0.18))
+    # Dashboard console + steering column + tilted steering wheel
+    b.add_box(W(fx + 0.48, 1.24, fz), (0.18, 0.12, 0.44), c_dark, MAT_POLYMER, bevel=0.025, segments=1, rot_xyz=(0, 0, -0.32))
+    b.add_cyl(W(fx + 0.56, 1.02, fz), W(fx + 0.28, 1.48, fz), 0.032, 0.028, segs=8, color=c_dark, mat_id=MAT_STEEL)
+    b.add_tube(W(fx + 0.31, 1.45, fz), W(fx + 0.25, 1.51, fz), 0.18, 0.145, segs=16, color=(0.12, 0.12, 0.13), mat_id=MAT_POLYMER)
+    for li, lz_off in enumerate((-0.24, -0.15, -0.06)):
+        b.add_cyl(W(fx + 0.46, 1.26, fz + lz_off), W(fx + 0.38, 1.50, fz + lz_off), 0.012, 0.010, segs=6, color=c_steel, mat_id=MAT_STEEL)
+        b.add_sphere(W(fx + 0.38, 1.51, fz + lz_off), 0.022, c_dark, MAT_POLYMER, segs=8, rings=6)
+
+    # 4. Overhead 4-post steel ROPS safety cage with slatted top guard & amber beacon
+    for zs in (-0.64, 0.64):
+        # Front angled ROPS posts
+        b.add_cyl(W(fx + 0.74, 1.18, fz + zs), W(fx + 0.52, 2.38, fz + zs), 0.044, 0.042, segs=8, color=c_dark, mat_id=MAT_STEEL)
+        # Rear angled ROPS posts
+        b.add_cyl(W(fx - 0.94, 1.14, fz + zs), W(fx - 0.72, 2.38, fz + zs), 0.048, 0.044, segs=8, color=c_dark, mat_id=MAT_STEEL)
+        # Top longitudinal cage rails
+        b.add_cyl(W(fx - 0.74, 2.38, fz + zs), W(fx + 0.54, 2.38, fz + zs), 0.044, 0.044, segs=8, color=c_dark, mat_id=MAT_STEEL)
+    # Front & rear top ROPS crossbars
+    for xr in (-0.72, 0.52):
+        b.add_cyl(W(fx + xr, 2.38, fz - 0.66), W(fx + xr, 2.38, fz + 0.66), 0.044, 0.044, segs=8, color=c_dark, mat_id=MAT_STEEL)
+    # 6 slatted steel top guard bars across the overhead cage
+    for si in range(6):
+        sz_bar = -0.50 + si * 0.20
+        b.add_box(W(fx - 0.10, 2.40, fz + sz_bar), (0.62, 0.026, 0.022), c_dark, MAT_STEEL)
+    # Amber rooftop safety strobe beacon
+    b.add_cyl(W(fx - 0.66, 2.42, fz), W(fx - 0.66, 2.58, fz), 0.068, 0.056, segs=10, color=(1.0, 0.62, 0.10), mat_id=MAT_EMISS)
+
+    # 5. Twin vertical hydraulic mast channels, central lift cylinder & load backrest carriage
+    for mz in (-0.42, 0.42):
+        # Outer C-channel rail
+        b.add_box(W(fx + 1.16, 1.56, fz + mz), (0.095, 1.38, 0.068), c_dark, MAT_STEEL, bevel=0.012, segments=1)
+        # Inner sliding rail channel
+        b.add_box(W(fx + 1.24, 1.62, fz + mz * 0.84), (0.055, 1.32, 0.042), c_steel, MAT_STEEL, bevel=0.008, segments=1)
+    for my in (0.44, 1.58, 2.86):
+        b.add_box(W(fx + 1.16, my, fz), (0.075, 0.065, 0.44), c_dark, MAT_STEEL, bevel=0.01, segments=1)
+    # Central hydraulic lift cylinder barrel & polished chrome ram rod
+    b.add_cyl(W(fx + 1.10, 0.36, fz), W(fx + 1.10, 1.95, fz), 0.068, 0.068, segs=12, color=c_dark, mat_id=MAT_STEEL)
+    b.add_cyl(W(fx + 1.10, 1.95, fz), W(fx + 1.10, 2.82, fz), 0.042, 0.042, segs=12, color=c_alum, mat_id=MAT_STEEL)
+    # Slatted steel carriage backrest
+    b.add_box(W(fx + 1.31, 0.68, fz), (0.032, 0.48, 0.56), c_dark, MAT_STEEL, bevel=0.008, segments=1)
+    for by_c in (0.28, 0.58, 0.88, 1.14):
+        b.add_box(W(fx + 1.33, by_c, fz), (0.036, 0.035, 0.56), c_dark, MAT_STEEL)
+    for bz_c in (-0.48, -0.24, 0.0, 0.24, 0.48):
+        b.add_box(W(fx + 1.33, 0.72, fz + bz_c), (0.030, 0.44, 0.022), c_dark, MAT_STEEL)
+
+    # 6. Two tapered steel forks resting cleanly near ground
+    for fz_m in (-0.34, 0.34):
+        # Vertical fork shank hooked onto carriage
+        b.add_box(W(fx + 1.37, 0.38, fz + fz_m), (0.036, 0.30, 0.068), c_steel, MAT_STEEL, bevel=0.008, segments=1)
+        # Tapered horizontal fork blade (heel thick -> sleek tapered tip near ground y=0.08!)
+        b.add_box(W(fx + 1.66, 0.095, fz + fz_m), (0.31, 0.028, 0.068), c_steel, MAT_STEEL, bevel=0.008, segments=1)
+        b.add_box(W(fx + 2.16, 0.082, fz + fz_m), (0.24, 0.015, 0.062), c_steel, MAT_STEEL, bevel=0.006, segments=1, rot_xyz=(0, 0, -0.04))
+
+    # 7. 4 chunky treaded rubber wheels with yellow hubs (larger front drive, smaller rear steer)
+    wheels = [
+        (fx + 0.74, 0.40, fz - 0.80, 0.40, 0.14),
+        (fx + 0.74, 0.40, fz + 0.80, 0.40, 0.14),
+        (fx - 0.78, 0.32, fz - 0.76, 0.32, 0.12),
+        (fx - 0.78, 0.32, fz + 0.76, 0.32, 0.12),
+    ]
+    for (wx, wy, wz, wr, ww) in wheels:
+        # Chunky rubber tire
+        b.add_cyl(W(wx, wy, wz - ww), W(wx, wy, wz + ww), wr, wr, segs=18, color=(0.11, 0.11, 0.12), mat_id=MAT_POLYMER)
+        # Molded tire sidewall shoulders
+        b.add_cyl(W(wx, wy, wz - ww - 0.018), W(wx, wy, wz + ww + 0.018), wr * 0.86, wr * 0.86, segs=18, color=(0.14, 0.14, 0.15), mat_id=MAT_POLYMER)
+        # Painted yellow steel wheel hub
+        b.add_cyl(W(wx, wy, wz - ww - 0.026), W(wx, wy, wz + ww + 0.026), wr * 0.52, wr * 0.52, segs=14, color=c_yellow, mat_id=MAT_DRUM)
+        # Dark center axle hub cap
+        b.add_cyl(W(wx, wy, wz - ww - 0.036), W(wx, wy, wz + ww + 0.036), wr * 0.22, wr * 0.22, segs=10, color=c_dark, mat_id=MAT_STEEL)
+
+
+def _add_hero_boneyard_fuselage(b, spec, c_alum, c_olive, c_rust, c_dark, c_steel):
+    """
+    Hero curved cylindrical ribbed aluminum walk-through airliner fuselage (X in [-5.2, 5.2], Z in [-2.05, 2.05]).
+    Preserves EXACT 1:1 walkable floor, doorway, and firing-window colliders in map_specs.json!
+    """
+    # 1. Preserve EXACT 7 AABB colliders (1:1 parity with map_specs.json!)
+    spec.add_aabb(-5.2, -1.8, 0.0,  2.55, -2.05, -1.55, MAT_INVIS, label="fus_n_w")
+    spec.add_aabb( 1.8,  5.2, 0.0,  2.55, -2.05, -1.55, MAT_INVIS, label="fus_n_e")
+    spec.add_aabb(-1.8,  1.8, 0.0,  1.08, -2.05, -1.55, MAT_INVIS, label="fus_n_win_sill")
+    spec.add_aabb(-5.2, -1.8, 0.0,  2.55,  1.55,  2.05, MAT_INVIS, label="fus_s_w")
+    spec.add_aabb( 1.8,  5.2, 0.0,  2.55,  1.55,  2.05, MAT_INVIS, label="fus_s_e")
+    spec.add_aabb(-1.8,  1.8, 0.0,  1.08,  1.55,  2.05, MAT_INVIS, label="fus_s_win_sill")
+    spec.add_aabb(-5.2,  5.2, 2.55, 3.05, -1.95,  1.95, MAT_INVIS, label="fus_roof")
+
+    # 2. Internal cabin floor planks & dual recessed seat-track rails (flush Y = 0.0..0.05m)
+    for zi in range(-3, 4):
+        pz = zi * 0.44
+        col_pl = (0.36, 0.37, 0.39) if (zi % 2 == 0) else (0.31, 0.32, 0.35)
+        b.add_box(W(0.0, 0.02, pz), (5.16, 0.028, 0.205), col_pl, MAT_STEEL, bevel=0.005, segments=1)
+    for tz in (-0.92, -0.32, 0.32, 0.92):
+        b.add_box(W(0.0, 0.048, tz), (5.14, 0.010, 0.028), c_dark, MAT_GUNMET)
+
+    # 3. Curved elliptical cylindrical fuselage shell geometry
+    # Ellipse center (yc=1.22, zc=0.0), outer radii (ry=1.96, rz=2.04), wall thickness 0.16m
+    yc = 1.22
+    ry_out, rz_out = 1.96, 2.04
+    wall_t = 0.16
+    ry_mid, rz_mid = ry_out - wall_t * 0.5, rz_out - wall_t * 0.5
+
+    # Angles from South floor (-38 deg) up over crown (90 deg) to North floor (218 deg)
+    # 18 smooth angular arc segments around the barrel!
+    ang_start = math.radians(-38.0)
+    ang_end   = math.radians(218.0)
+    n_seg = 18
+
+    def _add_hull_arc_strip(x_a, x_b, a0, a1, col, mat_id=MAT_STEEL, rad_off=0.0, thick=wall_t):
+        am = 0.5 * (a0 + a1)
+        p0y = yc + (ry_mid + rad_off) * math.sin(a0)
+        p0z = (rz_mid + rad_off) * math.cos(a0)
+        p1y = yc + (ry_mid + rad_off) * math.sin(a1)
+        p1z = (rz_mid + rad_off) * math.cos(a1)
+        cy_s = 0.5 * (p0y + p1y)
+        cz_s = 0.5 * (p0z + p1z)
+        dy = p1y - p0y
+        dz = p1z - p0z
+        seg_len = math.hypot(dy, dz)
+        ty, tz = dy / max(1e-6, seg_len), dz / max(1e-6, seg_len)
+        # Outward radial normal in YZ plane
+        ny, nz = -tz, ty
+        # Verify outward normal points away from (yc, 0)
+        if ny * (cy_s - yc) + nz * cz_s < 0.0:
+            ny, nz = -ny, -nz
+        _add_oriented_box(
+            b,
+            (0.5 * (x_a + x_b), cy_s, cz_s),
+            (1.0, 0.0, 0.0),
+            (0.0, ty, tz),
+            (0.0, ny, nz),
+            (0.5 * (x_b - x_a), seg_len * 0.52, thick * 0.5),
+            col, mat_id, bevel=0.012, segments=1, smooth_deg=60.0,
+        )
+
+    c_alum_roof = (0.74, 0.75, 0.77)
+    c_alum_belly = (0.58, 0.60, 0.63)
+
+    for si in range(n_seg):
+        a0 = ang_start + (ang_end - ang_start) * (si / float(n_seg))
+        a1 = ang_start + (ang_end - ang_start) * ((si + 1) / float(n_seg))
+        ym = yc + ry_mid * math.sin(0.5 * (a0 + a1))
+        # Subtle panel tone gradation from bright upper crown to weathered lower belly
+        seg_col = c_alum_roof if ym > 2.3 else (c_alum if ym > 1.0 else c_alum_belly)
+        in_window_band = (1.04 < ym < 2.48)
+        if in_window_band:
+            # West & East solid curved hull walls; center X in [-1.8, 1.8] is OPEN firing window!
+            _add_hull_arc_strip(-5.20, -1.80, a0, a1, seg_col, MAT_STEEL)
+            _add_hull_arc_strip( 1.80,  5.20, a0, a1, seg_col, MAT_STEEL)
+        else:
+            # Continuous curved hull floor-skirt sill (y <= 1.06) and arched barrel roof vault (y >= 2.38)
+            _add_hull_arc_strip(-5.20,  5.20, a0, a1, seg_col, MAT_STEEL)
+
+    # Window sill & header aluminum trim bars framing the North & South open firing windows (X in [-1.8, 1.8])
+    for sgn in (-1.0, 1.0):
+        b.add_box(W(0.0, 1.08, sgn * 1.96), (1.84, 0.055, 0.14), c_dark, MAT_STEEL, bevel=0.012, segments=1)
+        b.add_box(W(0.0, 2.40, sgn * 1.62), (1.84, 0.055, 0.14), c_dark, MAT_STEEL, bevel=0.012, segments=1)
+
+    # 4. Internal curved structural aircraft frame ribs (C-rings in zinc-chromate olive primer!)
+    rib_xs = (-5.08, -3.55, -1.84, -0.60, 0.60, 1.84, 3.55, 5.08)
+    for xr in rib_xs:
+        is_mid = (-1.75 < xr < 1.75)
+        for si in range(n_seg):
+            a0 = ang_start + (ang_end - ang_start) * (si / float(n_seg))
+            a1 = ang_start + (ang_end - ang_start) * ((si + 1) / float(n_seg))
+            ym = yc + ry_mid * math.sin(0.5 * (a0 + a1))
+            if is_mid and (1.04 < ym < 2.48):
+                continue
+            _add_hull_arc_strip(xr - 0.055, xr + 0.055, a0, a1, c_olive, MAT_STEEL, rad_off=-0.11, thick=0.09)
+
+    # 5. Curved exterior oxidized red airline cheatline stripe + framed oval cabin windows!
+    for sgn in (-1.0, 1.0):
+        # Cheatline curve hugging exterior around y = 1.30..1.55
+        ang_c0 = math.radians(2.0) if sgn > 0 else math.radians(166.0)
+        ang_c1 = math.radians(14.0) if sgn > 0 else math.radians(178.0)
+        _add_hull_arc_strip(-5.16, -1.84, ang_c0, ang_c1, c_rust, MAT_DRUM, rad_off=0.085, thick=0.03)
+        _add_hull_arc_strip( 1.84,  5.16, ang_c0, ang_c1, c_rust, MAT_DRUM, rad_off=0.085, thick=0.03)
+
+        # Framed oval/rounded cabin windows on solid West & East flanks (X = -4.25, -3.45, -2.65, 2.65, 3.45, 4.25)
+        w_ang = math.radians(19.0) if sgn > 0 else math.radians(161.0)
+        wy = yc + (ry_out + 0.01) * math.sin(w_ang)
+        wz = (rz_out + 0.01) * math.cos(w_ang)
+        # Tangent & outward normal at window angle
+        ty = ry_out * math.cos(w_ang)
+        tz = -rz_out * math.sin(w_ang)
+        tl = math.hypot(ty, tz)
+        ty, tz = ty / tl, tz / tl
+        ny, nz = -tz, ty
+        if ny * (wy - yc) + nz * wz < 0.0:
+            ny, nz = -ny, -nz
+        for xw in (-4.30, -3.50, -2.70, 2.70, 3.50, 4.30):
+            # Outer bright aluminum oval bezel frame
+            _add_oriented_box(b, (xw, wy, wz), (1.0, 0.0, 0.0), (0.0, ty, tz), (0.0, ny, nz),
+                              (0.20, 0.25, 0.030), (0.80, 0.82, 0.84), MAT_STEEL, bevel=0.06, segments=2)
+            # Recessed dark tinted oval glass pane
+            _add_oriented_box(b, (xw, wy + ny * 0.015, wz + nz * 0.015), (1.0, 0.0, 0.0), (0.0, ty, tz), (0.0, ny, nz),
+                              (0.145, 0.195, 0.022), (0.07, 0.11, 0.15), MAT_GLASS, bevel=0.05, segments=2)
+
+    # 6. Torn metallic end bulkhead flanges & jagged torn aluminum tabs around West (X=-5.2) & East (X=+5.2) rims
+    for end_x, sgn_x in ((-5.22, -1.0), (5.22, 1.0)):
+        for si in range(n_seg):
+            a0 = ang_start + (ang_end - ang_start) * (si / float(n_seg))
+            a1 = ang_start + (ang_end - ang_start) * ((si + 1) / float(n_seg))
+            # Staggered jagged torn aluminum skin overhang (0.08m to 0.34m!)
+            jag = 0.08 + 0.24 * ((si * 7 + (3 if sgn_x > 0 else 1)) % 5) / 4.0
+            xa = end_x - jag if sgn_x < 0 else end_x
+            xb = end_x if sgn_x < 0 else end_x + jag
+            col_t = c_dark if (si % 3 == 0) else c_alum_belly
+            _add_hull_arc_strip(xa, xb, a0, a1, col_t, MAT_STEEL, rad_off=0.01, thick=0.06)
 
 
 # =============================================================================
@@ -192,15 +732,17 @@ def build_concourse():
     b = SnapMeshBuilder(world_ao_mode=True)
     spec = MapSpecRecorder("concourse")
 
-    c_terrazzo = (0.76, 0.74, 0.69)
-    c_wall     = _add_weather_fn((0.78, 0.77, 0.74), top_y=5.5, dust=0.06)
-    c_navy     = (0.14, 0.24, 0.40)
-    c_steel    = (0.34, 0.37, 0.41)
+    c_terrazzo = (0.80, 0.78, 0.73)
+    c_wall     = _add_weather_fn((0.83, 0.82, 0.79), top_y=5.5, dust=0.04)
+    c_navy     = (0.20, 0.34, 0.54)   # Crisp modern airport navy (MAT_ARCH)
+    c_silver   = (0.76, 0.79, 0.82)   # Brushed architectural aluminum/silver (MAT_ARCH)
+    c_laminate = (0.86, 0.84, 0.80)   # Warm off-white architectural laminate (MAT_ARCH)
+    c_steel    = (0.42, 0.45, 0.49)
     c_dark     = (0.14, 0.15, 0.17)
     c_white    = (0.88, 0.89, 0.90)
     c_glass    = (0.10, 0.17, 0.22)
     c_tug      = (0.82, 0.66, 0.16)
-    c_counter  = (0.30, 0.34, 0.40)
+    c_counter  = (0.24, 0.36, 0.52)
     c_wood     = (0.50, 0.39, 0.27)
     c_haz      = (0.78, 0.62, 0.14)
 
@@ -245,9 +787,14 @@ def build_concourse():
     # West Terminal Skylight Curtain Wall (terrazzo knee-wall + tall mullions + arched skylight roof ribs!)
     spec.add_box_mesh_and_aabb(b, -20.4, -19.8, 0.0, 5.4, -20.4, 20.4, c_wall, MAT_CONC, sink_y=0.08, label="west_terminal_wall")
     for zm in range(-18, 20, 4):
-        b.add_box(W(-19.72, 4.2, zm), (0.14, 4.2, 0.16), c_steel, MAT_STEEL, bevel=0.015, segments=1)
-        # Curved arched steel skylight roof ribs sweeping from West skylight (X=-19.8) to Gate Wall (X=2.2)!
-        n_arc = 8
+        b.add_box(W(-19.72, 3.6, zm), (0.14, 3.6, 0.16), c_silver, MAT_ARCH, bevel=0.015, segments=1)
+        # Clean mounting collar sockets anchoring both ends of each skylight roof arch
+        b.add_box(W(-19.68, 6.76, zm), (0.26, 0.34, 0.34), c_navy, MAT_ARCH, bevel=0.025, segments=1)
+        b.add_cyl(W(-19.78, 6.80, zm), W(-19.22, 6.95, zm), 0.22, 0.19, segs=12, color=c_silver, mat_id=MAT_ARCH)
+        b.add_box(W( 2.18, 6.76, zm), (0.28, 0.34, 0.34), c_navy, MAT_ARCH, bevel=0.025, segments=1)
+        b.add_cyl(W( 2.22, 6.80, zm), W( 1.66, 6.95, zm), 0.22, 0.19, segs=12, color=c_silver, mat_id=MAT_ARCH)
+        # Smooth 24-segment curved brushed-aluminum skylight roof arches from West wall (X=-19.8) to Gate Wall (X=2.2)
+        n_arc = 24
         for ai in range(n_arc):
             t0 = ai / float(n_arc)
             t1 = (ai + 1) / float(n_arc)
@@ -255,15 +802,18 @@ def build_concourse():
             ax1 = -19.8 + 22.0 * t1
             ay0 = 6.8 + 1.85 * math.sin(t0 * math.pi)
             ay1 = 6.8 + 1.85 * math.sin(t1 * math.pi)
-            b.add_cyl(W(ax0, ay0, zm), W(ax1, ay1, zm), 0.16, 0.16, segs=8, color=c_steel, mat_id=MAT_STEEL)
-    # Longitudinal skylight roof purlins along West concourse
+            b.add_cyl(W(ax0, ay0, zm), W(ax1, ay1, zm), 0.15, 0.15, segs=10, color=c_silver, mat_id=MAT_ARCH, smooth_deg=78.0)
+    # Longitudinal brushed-aluminum skylight roof purlins along West concourse
     for px in (-16.0, -10.0, -4.0, 1.8):
         py = 6.8 + 1.85 * math.sin(((px + 19.8) / 22.0) * math.pi)
-        b.add_cyl(W(px, py, -20.0), W(px, py, 20.0), 0.09, 0.09, segs=6, color=c_navy, mat_id=MAT_STEEL)
+        b.add_cyl(W(px, py, -20.0), W(px, py, 20.0), 0.085, 0.085, segs=10, color=c_silver, mat_id=MAT_ARCH)
 
     # North, South & East Perimeter Enclosures
     spec.add_box_mesh_and_aabb(b, -20.4,  2.4, 0.0, 5.4, -20.4, -19.8, c_wall, MAT_CONC, sink_y=0.08, label="north_terminal_wall")
-    b.add_box(W(-9.0, 4.75, -19.70), (10.5, 0.42, 0.08), c_navy, MAT_BLUE, bevel=0.015, segments=1)  # Airport Departures header fascia
+    # Clean modern Airport Departures header fascia (MAT_ARCH = 17, zero rusted shipping-container steel!)
+    b.add_box(W(-9.0, 4.75, -19.70), (10.5, 0.42, 0.08), c_navy, MAT_ARCH, bevel=0.018, segments=1)
+    b.add_box(W(-9.0, 5.18, -19.66), (10.55, 0.05, 0.10), c_silver, MAT_ARCH, bevel=0.01, segments=1)
+    b.add_box(W(-9.0, 4.32, -19.66), (10.55, 0.05, 0.10), c_silver, MAT_ARCH, bevel=0.01, segments=1)
     spec.add_box_mesh_and_aabb(b,   2.4, 20.4, 0.0, 4.2, -20.4, -19.8, c_wall, MAT_CONC, sink_y=0.08, label="north_tarmac_wall")
     spec.add_box_mesh_and_aabb(b, -20.4,  2.4, 0.0, 5.4,  19.8,  20.4, c_wall, MAT_CONC, sink_y=0.08, label="south_terminal_wall")
     spec.add_box_mesh_and_aabb(b,   2.4, 20.4, 0.0, 4.2,  19.8,  20.4, c_wall, MAT_CONC, sink_y=0.08, label="south_tarmac_wall")
@@ -273,67 +823,93 @@ def build_concourse():
         b.add_box(W(19.65, 2.2, zb), (0.14, 2.0, 1.85), (0.42, 0.44, 0.48), MAT_STEEL, bevel=0.02, segments=1, rot_xyz=(0, 0, 0.16))
 
     # 3. TERMINAL-TO-TARMAC GLASS FACADE WALL (X in [2.0, 2.45])
-    # Open North tarmac exit Z in [-15.2, -11.4], Jetbridge gate Z in [-2.2, 2.2], Open South tarmac exit Z in [10.2, 14.4]
-    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 0.0, 4.8, -19.8, -15.2, c_wall, MAT_CONC, sink_y=0.06, label="gate_wall_n_end")
-    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 3.2, 4.8, -15.2, -11.4, c_navy, MAT_BLUE, label="gate_wall_n_door_header")
-    # Mid-North glazed wall (low concrete sill Y=0..1.15m + open window sightline + header Y=3.4..4.8m!)
-    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 0.0, 1.15, -11.4, -2.4, c_wall, MAT_CONC, sink_y=0.06, label="gate_wall_mn_sill")
-    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 3.4, 4.8, -11.4, -2.4, c_navy, MAT_BLUE, label="gate_wall_mn_header")
+    # Clean painted aluminum gate headers (MAT_ARCH = 17, col_mat=MAT_BLUE preserved for 1:1 map_specs parity!)
+    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 0.0, 4.8, -19.8, -15.2, c_laminate, MAT_ARCH, col_mat=MAT_CONC, sink_y=0.06, label="gate_wall_n_end")
+    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 3.2, 4.8, -15.2, -11.4, c_navy, MAT_ARCH, col_mat=MAT_BLUE, label="gate_wall_n_door_header")
+    b.add_box(W(2.22, 3.22, -13.3), (0.26, 0.06, 1.92), c_silver, MAT_ARCH, bevel=0.01, segments=1)
+    # Mid-North glazed wall (clean architectural sill Y=0..1.15m + open window sightline + MAT_ARCH header Y=3.4..4.8m)
+    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 0.0, 1.15, -11.4, -2.4, c_laminate, MAT_ARCH, col_mat=MAT_CONC, sink_y=0.06, label="gate_wall_mn_sill")
+    b.add_box(W(2.22, 1.16, -6.9), (0.26, 0.04, 4.52), c_silver, MAT_ARCH, bevel=0.01, segments=1)
+    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 3.4, 4.8, -11.4, -2.4, c_navy, MAT_ARCH, col_mat=MAT_BLUE, label="gate_wall_mn_header")
+    b.add_box(W(2.22, 3.42, -6.9), (0.26, 0.06, 4.52), c_silver, MAT_ARCH, bevel=0.01, segments=1)
     for zm in (-8.4, -5.4):
-        b.add_box(W(2.22, 2.25, zm), (0.14, 1.15, 0.14), c_steel, MAT_STEEL)
-    # Mid-South glazed wall (low sill Y=0..1.15m + open window sightline + header Y=3.4..4.8m)
-    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 0.0, 1.15, 2.4, 10.2, c_wall, MAT_CONC, sink_y=0.06, label="gate_wall_ms_sill")
-    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 3.4, 4.8, 2.4, 10.2, c_navy, MAT_BLUE, label="gate_wall_ms_header")
+        b.add_box(W(2.22, 2.25, zm), (0.12, 1.15, 0.12), c_silver, MAT_ARCH, bevel=0.012, segments=1)
+    # Mid-South glazed wall (clean sill Y=0..1.15m + open window sightline + MAT_ARCH header Y=3.4..4.8m)
+    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 0.0, 1.15, 2.4, 10.2, c_laminate, MAT_ARCH, col_mat=MAT_CONC, sink_y=0.06, label="gate_wall_ms_sill")
+    b.add_box(W(2.22, 1.16, 6.3), (0.26, 0.04, 3.92), c_silver, MAT_ARCH, bevel=0.01, segments=1)
+    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 3.4, 4.8, 2.4, 10.2, c_navy, MAT_ARCH, col_mat=MAT_BLUE, label="gate_wall_ms_header")
+    b.add_box(W(2.22, 3.42, 6.3), (0.26, 0.06, 3.92), c_silver, MAT_ARCH, bevel=0.01, segments=1)
     for zm in (5.0, 7.6):
-        b.add_box(W(2.22, 2.25, zm), (0.14, 1.15, 0.14), c_steel, MAT_STEEL)
-    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 3.2, 4.8, 10.2, 14.4, c_navy, MAT_BLUE, label="gate_wall_s_door_header")
-    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 0.0, 4.8, 14.4, 19.8, c_wall, MAT_CONC, sink_y=0.06, label="gate_wall_s_end")
+        b.add_box(W(2.22, 2.25, zm), (0.12, 1.15, 0.12), c_silver, MAT_ARCH, bevel=0.012, segments=1)
+    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 3.2, 4.8, 10.2, 14.4, c_navy, MAT_ARCH, col_mat=MAT_BLUE, label="gate_wall_s_door_header")
+    b.add_box(W(2.22, 3.22, 12.3), (0.26, 0.06, 2.12), c_silver, MAT_ARCH, bevel=0.01, segments=1)
+    spec.add_box_mesh_and_aabb(b, 2.0, 2.45, 0.0, 4.8, 14.4, 19.8, c_laminate, MAT_ARCH, col_mat=MAT_CONC, sink_y=0.06, label="gate_wall_s_end")
 
     # 4. ELEVATED NORTH MEZZANINE BALCONY (Y = 3.2m, X in [-19.8, 2.0], Z in [-19.8, -11.5])
     # + 2 CLEAN SLOPED ESCALATOR RAMPS (West X in [-18.8, -16.2] & East X in [-2.2, 0.4], Z in [-11.5, -3.5])
     spec.add_box_mesh_and_aabb(b, -19.8, 2.0, 2.95, 3.20, -19.8, -11.5, c_terrazzo, MAT_CONC, bevel=0.02, label="north_mezzanine_deck")
+    # Clean brushed-silver mezzanine deck edge fascia trim
+    b.add_box(W(-8.9, 3.07, -11.46), (10.9, 0.14, 0.05), c_silver, MAT_ARCH, bevel=0.012, segments=1)
     # Support pillars under mezzanine edge (at Z = -11.8)
     for px in (-14.2, -9.0, -3.8):
-        spec.add_box_mesh_and_aabb(b, px - 0.35, px + 0.35, 0.0, 2.95, -12.15, -11.45, c_steel, MAT_STEEL, sink_y=0.06, label=f"mezz_col_{px}")
-    # Waist-high mezzanine parapet walls with clean tactical overlooking gaps (Y = 3.20..4.25m)
-    spec.add_box_mesh_and_aabb(b, -15.8, -11.2, 3.20, 4.25, -11.85, -11.50, c_counter, MAT_CONC, label="mezz_parapet_w")
-    spec.add_box_mesh_and_aabb(b,  -9.6,  -4.2, 3.20, 4.25, -11.85, -11.50, c_counter, MAT_CONC, label="mezz_parapet_e")
-    # Upper mezzanine concession counter cover (Y = 3.20..4.35m)
-    spec.add_box_mesh_and_aabb(b, -12.5, -6.5, 3.20, 4.35, -17.2, -15.8, c_navy, MAT_BLUE, label="mezz_cafe_counter")
+        spec.add_box_mesh_and_aabb(b, px - 0.35, px + 0.35, 0.0, 2.95, -12.15, -11.45, c_silver, MAT_ARCH, col_mat=MAT_STEEL, sink_y=0.06, label=f"mezz_col_{px}")
+    # Waist-high mezzanine parapet walls (clean warm off-white laminate + brushed-silver cap rail!)
+    spec.add_box_mesh_and_aabb(b, -15.8, -11.2, 3.20, 4.25, -11.85, -11.50, c_laminate, MAT_ARCH, col_mat=MAT_CONC, label="mezz_parapet_w")
+    b.add_box(W(-13.5, 4.27, -11.675), (2.32, 0.04, 0.21), c_silver, MAT_ARCH, bevel=0.012, segments=1)
+    b.add_box(W(-13.5, 3.72, -11.48), (2.30, 0.08, 0.03), c_navy, MAT_ARCH)
+    spec.add_box_mesh_and_aabb(b,  -9.6,  -4.2, 3.20, 4.25, -11.85, -11.50, c_laminate, MAT_ARCH, col_mat=MAT_CONC, label="mezz_parapet_e")
+    b.add_box(W(-6.9, 4.27, -11.675), (2.72, 0.04, 0.21), c_silver, MAT_ARCH, bevel=0.012, segments=1)
+    b.add_box(W(-6.9, 3.72, -11.48), (2.70, 0.08, 0.03), c_navy, MAT_ARCH)
+    # Upper mezzanine cafe counter (MAT_ARCH = 17, brushed silver base, airport navy body, warm laminate top!)
+    _add_airport_counter(b, spec, -12.5, -6.5, 3.20, 4.35, -17.2, -15.8,
+                         c_navy, c_silver, c_laminate, MAT_BLUE, label="mezz_cafe_counter", add_monitors=True, facing="+Z")
     # West Escalator Ramp (Z=-3.5 Y=0 -> Z=-11.5 Y=3.2m, 10 steps of 0.32m rise)
-    _add_sloped_ramp_visual(b, -18.8, -16.2, -3.5, -11.5, 0.0, 3.20, 10, (0.38, 0.40, 0.44), MAT_STEEL, c_navy, axis='Z')
+    _add_sloped_ramp_visual(b, -18.8, -16.2, -3.5, -11.5, 0.0, 3.20, 10, (0.42, 0.44, 0.48), MAT_STEEL, c_silver, axis='Z')
     spec.add_stepped_ramp_colliders(-18.8, -16.2, -3.5, -11.5, 0.0, 3.20, 10, mat=MAT_INVIS, axis='Z', label="west_escalator")
     # East Concourse Escalator Ramp (Z=-3.5 Y=0 -> Z=-11.5 Y=3.2m, 10 steps of 0.32m rise)
-    _add_sloped_ramp_visual(b, -2.2, 0.4, -3.5, -11.5, 0.0, 3.20, 10, (0.38, 0.40, 0.44), MAT_STEEL, c_navy, axis='Z')
+    _add_sloped_ramp_visual(b, -2.2, 0.4, -3.5, -11.5, 0.0, 3.20, 10, (0.42, 0.44, 0.48), MAT_STEEL, c_silver, axis='Z')
     spec.add_stepped_ramp_colliders(-2.2, 0.4, -3.5, -11.5, 0.0, 3.20, 10, mat=MAT_INVIS, axis='Z', label="east_escalator")
 
     # 5. SECURITY CHECKPOINT PILLARS & METAL-DETECTOR ARCHES (X = -8.2)
     for zp in (-6.8, 0.0, 6.8):
-        spec.add_box_mesh_and_aabb(b, -8.8, -7.6, 0.0, 4.8, zp - 0.55, zp + 0.55, c_wall, MAT_CONC, sink_y=0.06, label=f"sec_pillar_{zp}")
+        spec.add_box_mesh_and_aabb(b, -8.8, -7.6, 0.0, 4.8, zp - 0.55, zp + 0.55, c_laminate, MAT_ARCH, col_mat=MAT_CONC, sink_y=0.06, label=f"sec_pillar_{zp}")
+        # Clean brushed silver base/cap collars & airport navy wayfinding band
+        b.add_box(W(-8.2, 0.14, zp), (0.64, 0.14, 0.59), c_silver, MAT_ARCH, bevel=0.015, segments=1)
+        b.add_box(W(-8.2, 3.25, zp), (0.63, 0.24, 0.58), c_navy, MAT_ARCH, bevel=0.01, segments=1)
+        b.add_box(W(-8.2, 4.68, zp), (0.64, 0.12, 0.59), c_silver, MAT_ARCH, bevel=0.015, segments=1)
     # 2 Walk-through Metal Detector Arches (wide 1.8m walk-through clearance!) + X-ray baggage scanner booths
     for (za, lbl) in ((-3.4, "md_n"), (3.4, "md_s")):
-        # Side detector legs (visual + thin collider) + top arch bridge at Y=2.45..2.85m
-        b.add_box(W(-8.2, 1.35, za - 1.05), (0.36, 1.35, 0.14), (0.58, 0.60, 0.63), MAT_POLYMER, bevel=0.02, segments=1)
-        b.add_box(W(-8.2, 1.35, za + 1.05), (0.36, 1.35, 0.14), (0.58, 0.60, 0.63), MAT_POLYMER, bevel=0.02, segments=1)
-        b.add_box(W(-8.2, 2.65, za), (0.38, 0.22, 1.22), c_navy, MAT_POLYMER, bevel=0.02, segments=1)
+        b.add_box(W(-8.2, 1.35, za - 1.05), (0.36, 1.35, 0.14), c_laminate, MAT_ARCH, bevel=0.022, segments=1)
+        b.add_box(W(-8.2, 1.35, za + 1.05), (0.36, 1.35, 0.14), c_laminate, MAT_ARCH, bevel=0.022, segments=1)
+        b.add_box(W(-8.2, 2.65, za), (0.38, 0.22, 1.22), c_navy, MAT_ARCH, bevel=0.022, segments=1)
+        b.add_box(W(-8.2, 2.86, za), (0.40, 0.04, 1.24), c_silver, MAT_ARCH, bevel=0.01, segments=1)
         b.add_box(W(-8.59, 2.68, za), (0.02, 0.06, 0.55), (0.20, 1.0, 0.42), MAT_EMISS)  # Green clearance indicator bar
         # X-ray conveyor chest-high cover beside arch
-        spec.add_box_mesh_and_aabb(b, -10.4, -9.2, 0.0, 1.15, za - 0.85, za + 0.85, c_counter, MAT_STEEL, sink_y=0.04, label=f"{lbl}_xray")
-    # South Security Checkpoint Desk
-    spec.add_box_mesh_and_aabb(b, -8.8, -7.2, 0.0, 1.18, 9.8, 13.8, c_counter, MAT_CONC, sink_y=0.04, label="sec_south_desk")
+        spec.add_box_mesh_and_aabb(b, -10.4, -9.2, 0.0, 1.15, za - 0.85, za + 0.85, c_silver, MAT_ARCH, col_mat=MAT_STEEL, sink_y=0.04, label=f"{lbl}_xray")
+        b.add_box(W(-9.8, 0.92, za), (0.62, 0.20, 0.52), c_navy, MAT_ARCH, bevel=0.015, segments=1)
+    # South Security Checkpoint Desk (MAT_ARCH clean brushed silver + navy + warm laminate!)
+    _add_airport_counter(b, spec, -8.8, -7.2, 0.0, 1.18, 9.8, 13.8,
+                         c_navy, c_silver, c_laminate, MAT_CONC, label="sec_south_desk", add_monitors=True, facing="-X")
 
-    # 6. CHECK-IN COUNTERS & LUGGAGE STACKS (West & South-West Concourse)
-    spec.add_box_mesh_and_aabb(b, -17.6, -11.4, 0.0, 1.15, 14.2, 15.6, c_navy, MAT_CONC, sink_y=0.04, label="checkin_counter_sw")
-    spec.add_box_mesh_and_aabb(b, -16.8, -14.0, 0.0, 1.15, 4.2, 6.2, c_counter, MAT_CONC, sink_y=0.04, label="concourse_kiosk_w")
-    # Stacked colorful luggage & baggage carts (chest-high cover)
+    # 6. CHECK-IN COUNTERS, MODERN AIRPORT SEATING BENCHES & MULTI-PIECE CONTOURED LUGGAGE
+    _add_airport_counter(b, spec, -17.6, -11.4, 0.0, 1.15, 14.2, 15.6,
+                         c_navy, c_silver, c_laminate, MAT_CONC, label="checkin_counter_sw", add_monitors=True, facing="-Z")
+    _add_airport_counter(b, spec, -16.8, -14.0, 0.0, 1.15, 4.2, 6.2,
+                         c_laminate, c_silver, c_navy, MAT_CONC, label="concourse_kiosk_w", add_monitors=True, facing="+X")
+    # Clean modern terminal waiting benches with stainless bases & armrests (placed cleanly along lounge edges)
+    _add_airport_bench(b, -18.8, 0.0,  8.2, n_seats=4, rot_y=math.pi * 0.5, silver_col=c_silver)
+    _add_airport_bench(b, -18.8, 0.0, 11.8, n_seats=4, rot_y=math.pi * 0.5, silver_col=c_silver)
+    _add_airport_bench(b,   0.9, 0.0, -6.8, n_seats=4, rot_y=-math.pi * 0.5, silver_col=c_silver)
+    _add_airport_bench(b,   0.9, 0.0,  6.2, n_seats=4, rot_y=-math.pi * 0.5, silver_col=c_silver)
+    _add_airport_bench(b, -15.5, 3.2, -18.8, n_seats=4, rot_y=0.0, silver_col=c_silver)
+    # Multi-piece contoured luggage stacks on stainless baggage trolleys (exact 1:1 collider footprints!)
     for (lx, lz, hx, hy, hz, col, lbl) in [
-        (-13.8, 9.6, 1.05, 0.55, 0.72, (0.32, 0.22, 0.20), "luggage_stack_1"),
-        (-4.5,  7.4, 1.15, 0.56, 0.68, (0.22, 0.28, 0.36), "luggage_stack_2"),
+        (-13.8, 9.6, 1.05, 0.55, 0.72, (0.34, 0.20, 0.18), "luggage_stack_1"),
+        (-4.5,  7.4, 1.15, 0.56, 0.68, (0.20, 0.30, 0.44), "luggage_stack_2"),
         (-4.2, -7.8, 1.10, 0.56, 0.68, (0.38, 0.32, 0.24), "luggage_stack_3"),
-        (-14.2,-6.8, 1.05, 0.58, 0.75, c_wood,             "luggage_stack_4"),
+        (-14.2,-6.8, 1.05, 0.58, 0.75, (0.26, 0.32, 0.28), "luggage_stack_4"),
     ]:
-        spec.add_box_mesh_and_aabb(b, lx - hx, lx + hx, 0.0, hy * 2.0, lz - hz, lz + hz, col, MAT_POLYMER, sink_y=0.03, label=lbl)
-        b.add_box(W(lx, hy * 2.0 + 0.14, lz), (hx * 0.62, 0.14, hz * 0.65), (0.48, 0.34, 0.22), MAT_CLOTH, bevel=0.03, segments=1)
+        _add_luggage_cluster(b, spec, lx, lz, hx, hy, hz, col, c_silver, c_dark, label=lbl)
 
     # 7. ENCLOSED BOARDING JETBRIDGE (Y = 1.60m, X in [2.0, 10.4], Z in [-2.4, 2.4])
     # + Terminal boarding ramp ascending cleanly from X = -3.0 (Y=0.0) to X = 2.0 (Y=1.60m)!
@@ -370,9 +946,9 @@ def build_concourse():
     # East cabin hull wall (solid white/navy curved side with passenger window strip!)
     spec.add_box_mesh_and_aabb(b, 16.1, 16.6, 1.60, 4.15, -7.8,  7.4, c_white, MAT_STEEL, col_mat=MAT_INVIS, label="plane_wall_east")
     # Iconic navy-blue airline cheatline stripes & passenger window recesses on exterior fuselage
-    b.add_box(W(16.65, 2.75, -0.2), (0.06, 0.32, 7.6), c_navy, MAT_BLUE)
-    b.add_box(W(10.55, 2.75, -5.0), (0.06, 0.32, 2.8), c_navy, MAT_BLUE)
-    b.add_box(W(10.55, 2.75,  4.8), (0.06, 0.32, 2.6), c_navy, MAT_BLUE)
+    b.add_box(W(16.65, 2.75, -0.2), (0.06, 0.32, 7.6), c_navy, MAT_ARCH)
+    b.add_box(W(10.55, 2.75, -5.0), (0.06, 0.32, 2.8), c_navy, MAT_ARCH)
+    b.add_box(W(10.55, 2.75,  4.8), (0.06, 0.32, 2.6), c_navy, MAT_ARCH)
     for zw in range(-6, 7, 2):
         b.add_box(W(16.68, 3.15, zw), (0.04, 0.22, 0.32), c_glass, MAT_GLASS)
         if abs(zw) > 2.2:
@@ -391,7 +967,7 @@ def build_concourse():
     b.add_box(W(13.6, 3.15, -9.4), (1.85, 0.45, 0.35), c_glass, MAT_GLASS, bevel=0.06, segments=1)
     # South Rear Tailcone + Towering Navy-Blue Vertical Tail Fin!
     b.add_cyl(W(13.6, 3.25, 7.6), W(13.6, 3.60, 11.8), 2.10, 0.48, segs=14, color=c_white, mat_id=MAT_STEEL)
-    b.add_box(W(13.6, 6.20, 9.4), (0.28, 2.35, 1.95), c_navy, MAT_BLUE, bevel=0.08, segments=1, rot_xyz=(0.24, 0, 0))
+    b.add_box(W(13.6, 6.20, 9.4), (0.28, 2.35, 1.95), c_navy, MAT_ARCH, bevel=0.08, segments=1, rot_xyz=(0.24, 0, 0))
     b.add_box(W(13.6, 3.65, 10.2), (3.40, 0.16, 1.05), c_white, MAT_STEEL, bevel=0.04, segments=1)
     # Rear Boarding Air-Stair Ramp (South-West rear door Z=7.4 Y=1.60 -> Z=12.4 Y=0.0, 5 smooth steps!)
     _add_sloped_ramp_visual(b, 11.6, 14.2, 12.4, 7.4, 0.0, 1.60, 5, (0.48, 0.50, 0.54), MAT_STEEL, c_haz, axis='Z')
@@ -423,7 +999,7 @@ def build_concourse():
 
     b.export(
         os.path.join(OUT_DIR, "concourse_props.snapmesh"),
-        bvh_ao=True, ao_rays=16, ao_max_dist=3.2, ao_strength=0.62,
+        bvh_ao=True, ao_rays=16, ao_max_dist=2.0, ao_strength=0.42,
         verify_inner_terrain=True,
     )
 
@@ -486,7 +1062,7 @@ def build_concourse():
     ]:
         hb = ext_h(hx, -hz) - 0.5
         be.add_box(W(hx, hb + sy, hz), (sx, sy, sz), hcol, MAT_STEEL, bevel=0.15, segments=1)
-        be.add_box(W(hx, hb + sy * 2.0 + 0.6, hz), (sx * 0.85, 0.8, sz * 1.02), c_navy, MAT_BLUE, bevel=0.10, segments=1)
+        be.add_box(W(hx, hb + sy * 2.0 + 0.6, hz), (sx * 0.85, 0.8, sz * 1.02), c_navy, MAT_ARCH, bevel=0.10, segments=1)
 
     # Distant parked commercial airliners on outer apron
     _add_distant_plane_silhouette(be, 56.0, -8.0, ext_h(56.0, 8.0), yaw=-0.35, scale=0.85)
@@ -501,7 +1077,7 @@ def build_concourse():
 
     be.export(
         os.path.join(OUT_DIR, "concourse_exterior.snapmesh"),
-        bvh_ao=True, ao_rays=12, ao_max_dist=5.0, ao_strength=0.45,
+        bvh_ao=True, ao_rays=12, ao_max_dist=4.0, ao_strength=0.35,
         verify_exterior_terrain=True,
     )
 
@@ -599,14 +1175,14 @@ def build_boneyard():
 
     def yard_col(co, _n):
         x, zw = co.x, -co.z
-        # Poured concrete hangar slabs inside West & East hangars
+        # Sunlit poured concrete hangar slabs inside West & East hangars
         if (abs(x) > 10.4 and abs(x) < 19.6) and abs(zw) < 9.1:
             n = noise.noise(Vector((x * 0.25, zw * 0.25, 1.4))) * 0.04
-            return (0.52 + n, 0.50 + n, 0.47 + n)
-        # Sun-baked desert boneyard hardpack dirt & gravel + oil stains around aircraft hulks
-        n1 = noise.noise(Vector((x * 0.12, zw * 0.12, 0.8))) * 0.06
-        n2 = noise.noise(Vector((x * 0.40, zw * 0.40, 4.1))) * 0.03
-        r, g, bl = 0.72 + n1 + n2, 0.60 + n1 + n2, 0.45 + n1
+            return (0.62 + n, 0.58 + n, 0.53 + n)
+        # Bright sunlit desert boneyard hardpack sand & gravel + oil stains around aircraft hulks
+        n1 = noise.noise(Vector((x * 0.12, zw * 0.12, 0.8))) * 0.05
+        n2 = noise.noise(Vector((x * 0.40, zw * 0.40, 4.1))) * 0.025
+        r, g, bl = 0.82 + n1 + n2, 0.74 + n1 + n2, 0.58 + n1
         d_fus = math.hypot(x * 0.6, zw)
         if d_fus < 4.5:
             oil = (1.0 - d_fus / 4.5) * 0.24
@@ -652,6 +1228,10 @@ def build_boneyard():
     # Interior steel staircase along West wall (Z=+4.5 Y=0.0 -> Z=-3.5 Y=3.20m, 10 steps of 0.32m rise)
     _add_sloped_ramp_visual(b, -19.10, -17.00, 4.5, -3.5, 0.0, 3.20, 10, c_steel, MAT_STEEL, c_yellow, axis='Z')
     spec.add_stepped_ramp_colliders(-19.10, -17.00, 4.5, -3.5, 0.0, 3.20, 10, mat=MAT_INVIS, axis='Z', label="wh_stairs")
+    # Steel header lintels, vertical jamb posts & rolled shutter boxes around West Hangar bay openings
+    _add_hangar_door_trim(b, 'X', -10.675, -4.5, 4.5, 4.8, 0.35, c_dark, c_steel, c_yellow, is_main_bay=True)
+    _add_hangar_door_trim(b, 'Z',  -8.825, -16.2, -13.4, 2.8, 0.35, c_dark, c_steel, c_yellow, is_main_bay=False)
+    _add_hangar_door_trim(b, 'Z',   8.825, -16.2, -13.4, 2.8, 0.35, c_dark, c_steel, c_yellow, is_main_bay=False)
     # Interior hangar crates
     spec.add_box_mesh_and_aabb(b, -14.8, -12.6, 0.0, 1.24, 3.6, 5.8, c_wood, MAT_WOOD, sink_y=0.04, label="wh_crate_s")
 
@@ -678,51 +1258,29 @@ def build_boneyard():
     spec.add_box_mesh_and_aabb(b, 10.85, 16.80, 3.20, 4.25, 3.5, 3.75, c_steel, MAT_STEEL, label="eh_catwalk_rail_n")
     _add_sloped_ramp_visual(b, 17.00, 19.10, -4.5, 3.5, 0.0, 3.20, 10, c_steel, MAT_STEEL, c_yellow, axis='Z')
     spec.add_stepped_ramp_colliders(17.00, 19.10, -4.5, 3.5, 0.0, 3.20, 10, mat=MAT_INVIS, axis='Z', label="eh_stairs")
+    # Steel header lintels, vertical jamb posts & rolled shutter boxes around East Hangar bay openings
+    _add_hangar_door_trim(b, 'X', 10.675, -4.5, 4.5, 4.8, 0.35, c_dark, c_steel, c_yellow, is_main_bay=True)
+    _add_hangar_door_trim(b, 'Z', -8.825, 13.4, 16.2, 2.8, 0.35, c_dark, c_steel, c_yellow, is_main_bay=False)
+    _add_hangar_door_trim(b, 'Z',  8.825, 13.4, 16.2, 2.8, 0.35, c_dark, c_steel, c_yellow, is_main_bay=False)
     # Shipping crate stacks inside East Warehouse
     spec.add_box_mesh_and_aabb(b, 12.2, 14.8, 0.0, 1.32, -6.2, -3.4, c_olive, MAT_OLIVE, sink_y=0.04, label="eh_crate_stack_n")
     spec.add_box_mesh_and_aabb(b, 12.4, 14.4, 1.32, 2.38, -5.8, -3.8, c_wood, MAT_WOOD, label="eh_crate_top_n")
 
     # 5. CENTER YARD: 2 WEATHERED BROKEN AIRLINER FUSELAGE SECTIONS!
-    # 5A. Central Hollow Walk-Through Broken Fuselage Tube (X in [-5.2, 5.2], Z in [-2.0, 2.0])
-    # Open West & East torn ends + open North & South firing windows (X in [-1.8, 1.8])!
-    # Interior floor walk plate (Y = 0.0..0.10m, seamless step-in!)
-    b.add_box(W(0.0, 0.03, 0.0), (5.2, 0.05, 1.65), (0.38, 0.38, 0.40), MAT_STEEL)
-    # North fuselage curved wall (split for open firing window X in [-1.8, 1.8], sill Y=1.08m, lintel Y=2.25m)
-    spec.add_box_mesh_and_aabb(b, -5.2, -1.8, 0.0, 2.55, -2.05, -1.55, c_alum, MAT_STEEL, col_mat=MAT_INVIS, sink_y=0.06, label="fus_n_w")
-    spec.add_box_mesh_and_aabb(b,  1.8,  5.2, 0.0, 2.55, -2.05, -1.55, c_alum, MAT_STEEL, col_mat=MAT_INVIS, sink_y=0.06, label="fus_n_e")
-    spec.add_box_mesh_and_aabb(b, -1.8,  1.8, 0.0, 1.08, -2.05, -1.55, c_alum, MAT_STEEL, col_mat=MAT_INVIS, sink_y=0.06, label="fus_n_win_sill")
-    # South fuselage curved wall (matching open firing window X in [-1.8, 1.8], sill Y=1.08m!)
-    spec.add_box_mesh_and_aabb(b, -5.2, -1.8, 0.0, 2.55,  1.55,  2.05, c_alum, MAT_STEEL, col_mat=MAT_INVIS, sink_y=0.06, label="fus_s_w")
-    spec.add_box_mesh_and_aabb(b,  1.8,  5.2, 0.0, 2.55,  1.55,  2.05, c_alum, MAT_STEEL, col_mat=MAT_INVIS, sink_y=0.06, label="fus_s_e")
-    spec.add_box_mesh_and_aabb(b, -1.8,  1.8, 0.0, 1.08,  1.55,  2.05, c_alum, MAT_STEEL, col_mat=MAT_INVIS, sink_y=0.06, label="fus_s_win_sill")
-    # Arched aluminum fuselage roof vault (Y = 2.55..3.15m, clear 2.5m walk-through height!)
-    spec.add_box_mesh_and_aabb(b, -5.2, 5.2, 2.55, 3.05, -1.95, 1.95, c_alum, MAT_STEEL, col_mat=MAT_INVIS, label="fus_roof")
-    b.add_box(W(0.0, 3.12, 0.0), (5.05, 0.24, 1.48), c_alum, MAT_STEEL, bevel=0.20, segments=2)
-    # Structural interior aircraft frame ribs + oxidized red cheatline stripe + torn rivet flanges
-    for xr in (-4.8, -3.2, -1.8, 0.0, 1.8, 3.2, 4.8):
-        b.add_box(W(xr, 2.58, 0.0), (0.12, 0.10, 1.75), c_olive, MAT_STEEL)
-    b.add_box(W(-3.5, 1.35, -2.07), (1.65, 0.20, 0.04), c_rust, MAT_DRUM)
-    b.add_box(W( 3.5, 1.35, -2.07), (1.65, 0.20, 0.04), c_rust, MAT_DRUM)
-    b.add_box(W(-3.5, 1.35,  2.07), (1.65, 0.20, 0.04), c_rust, MAT_DRUM)
-    b.add_box(W( 3.5, 1.35,  2.07), (1.65, 0.20, 0.04), c_rust, MAT_DRUM)
+    # 5A. Hero Curved Cylindrical Ribbed Walk-Through Airliner Fuselage (exact 1:1 collider parity!)
+    _add_hero_boneyard_fuselage(b, spec, c_alum, c_olive, c_rust, c_dark, c_steel)
 
     # 5B. Broken Rear Tail-Section Airliner Hulk in North Yard (X in [-4.5, 4.2], Z in [-15.0, -11.4])
-    b.add_cyl(W(-4.5, 1.55, -13.2), W(4.0, 1.85, -12.6), 1.68, 0.68, segs=18, color=c_alum, mat_id=MAT_STEEL)
-    b.add_cyl(W(-4.55, 1.55, -13.2), W(-4.25, 1.55, -13.2), 1.72, 1.40, segs=18, color=c_dark, mat_id=MAT_STEEL)  # Torn open cross-section rim
+    b.add_cyl(W(-4.5, 1.55, -13.2), W(4.0, 1.85, -12.6), 1.68, 0.68, segs=20, color=c_alum, mat_id=MAT_STEEL)
+    b.add_cyl(W(-4.55, 1.55, -13.2), W(-4.25, 1.55, -13.2), 1.72, 1.40, segs=20, color=c_dark, mat_id=MAT_STEEL)
     # Iconic towering chipped red-and-white vertical tail stabilizer!
     b.add_box(W(2.4, 4.15, -12.7), (1.85, 2.25, 0.28), c_rust, MAT_DRUM, bevel=0.06, segments=1, rot_xyz=(0, 0.08, -0.24))
     b.add_box(W(3.2, 2.05, -12.6), (1.15, 0.16, 3.10), c_alum, MAT_STEEL, bevel=0.04, segments=1)
     spec.add_aabb(-4.6, 4.2, 0.0, 3.10, -14.8, -11.5, MAT_INVIS, label="broken_tail_fuselage")
 
-    # 6. SCATTERED JET TURBINE NACELLES, BENT WINGS, YELLOW FORKLIFT, CRATES & FUEL DRUMS
-    # 3 Hollow Stripped Jet Turbine Engine Nacelles (high-detail cover!)
+    # 6. HERO JET TURBINE NACELLES (x3), BENT WINGS, HERO YELLOW FORKLIFT, CRATES & FUEL DRUMS
     for idx, (nx, nz, yaw_n) in enumerate(((-6.2, 10.6, 0.35), (6.4, 11.2, -0.45), (7.0, -7.2, 1.20))):
-        ca, sa = math.cos(yaw_n), math.sin(yaw_n)
-        p0 = W(nx - 1.35 * ca, 0.92, nz - 1.35 * sa)
-        p1 = W(nx + 1.35 * ca, 0.92, nz + 1.35 * sa)
-        b.add_tube(p0, p1, 0.94, 0.72, segs=18, color=(0.54, 0.56, 0.60), mat_id=MAT_DRUM)
-        b.add_cyl(W(nx - 0.15 * ca, 0.92, nz - 0.15 * sa), W(nx + 0.15 * ca, 0.92, nz + 0.15 * sa), 0.70, 0.70, segs=14, color=c_dark, mat_id=MAT_GUNMET)
-        b.add_cyl(W(nx - 0.55 * ca, 0.92, nz - 0.55 * sa), W(nx - 0.12 * ca, 0.92, nz - 0.12 * sa), 0.10, 0.28, segs=10, color=c_alum, mat_id=MAT_STEEL)
+        _add_hero_jet_nacelle(b, nx, nz, yaw_n, c_alum, c_dark, c_steel)
         spec.add_aabb(nx - 1.25, nx + 1.25, 0.0, 1.85, nz - 1.25, nz + 1.25, MAT_INVIS, label=f"jet_nacelle_{idx}")
 
     # 2 Leaning Bent Aluminum Aircraft Wing Sections
@@ -731,20 +1289,8 @@ def build_boneyard():
     b.add_box(W(1.6, 0.78, 15.2), (2.40, 0.14, 0.95), c_alum, MAT_STEEL, bevel=0.03, segments=1, rot_xyz=(-0.58, -0.18, -0.08))
     spec.add_aabb(-0.8, 4.0, 0.0, 1.38, 14.2, 16.2, MAT_INVIS, label="bent_wing_south")
 
-    # Iconic Yellow Industrial Forklift in South-Center Yard (X in [-3.4, -0.8], Z in [9.8, 11.8])
-    fx, fz = -2.1, 10.8
-    spec.add_box_mesh_and_aabb(b, fx - 1.25, fx + 1.25, 0.0, 1.35, fz - 0.88, fz + 0.88, c_yellow, MAT_DRUM, col_mat=MAT_INVIS, sink_y=0.02, label="yellow_forklift")
-    # Counterweight rear + steel overhead ROPS cage + vertical lifting mast + steel forks
-    b.add_box(W(fx - 0.85, 0.82, fz), (0.48, 0.55, 0.84), c_dark, MAT_STEEL, bevel=0.05, segments=1)
-    for (cx_p, cz_p) in ((-0.55, -0.68), (0.45, -0.68), (-0.55, 0.68), (0.45, 0.68)):
-        b.add_cyl(W(fx + cx_p, 1.32, fz + cz_p), W(fx + cx_p, 2.38, fz + cz_p), 0.045, 0.045, segs=8, color=c_dark, mat_id=MAT_STEEL)
-    b.add_box(W(fx - 0.05, 2.40, fz), (0.62, 0.05, 0.74), c_dark, MAT_STEEL)
-    # Front twin lifting mast rails + fork tines
-    for fz_m in (-0.38, 0.38):
-        b.add_box(W(fx + 1.28, 1.50, fz + fz_m), (0.09, 1.48, 0.09), c_dark, MAT_STEEL)
-        b.add_box(W(fx + 1.95, 0.14, fz + fz_m), (0.65, 0.04, 0.09), c_steel, MAT_STEEL)
-    for (wx, wz) in ((fx - 0.78, fz - 0.84), (fx - 0.78, fz + 0.84), (fx + 0.78, fz - 0.84), (fx + 0.78, fz + 0.84)):
-        b.add_cyl(W(wx, 0.36, wz - 0.14), W(wx, 0.36, wz + 0.14), 0.36, 0.36, segs=12, color=c_dark, mat_id=MAT_CLOTH)
+    # Hero Sculpted Yellow Industrial Forklift in South-Center Yard (exact 1:1 collider parity!)
+    _add_hero_forklift(b, spec, -2.1, 10.8, c_yellow, c_dark, c_steel, c_alum)
 
     # Tactical Crates & Rusted Fuel Drums across North/South Yard Lanes
     spec.add_box_mesh_and_aabb(b, -8.2, -5.8, 0.0, 1.22, -6.8, -4.6, c_wood, MAT_WOOD, sink_y=0.04, label="yard_crate_nw")
@@ -759,7 +1305,7 @@ def build_boneyard():
 
     b.export(
         os.path.join(OUT_DIR, "boneyard_props.snapmesh"),
-        bvh_ao=True, ao_rays=16, ao_max_dist=3.4, ao_strength=0.66,
+        bvh_ao=True, ao_rays=16, ao_max_dist=2.0, ao_strength=0.42,
         verify_inner_terrain=True,
     )
 
@@ -783,7 +1329,7 @@ def build_boneyard():
         slope = 1.0 - max(0.0, n.y)
         strata = 0.5 + 0.5 * math.sin(co.y * 1.15)
         rt = _smoothstep(0.16, 0.55, slope)
-        sr, sg, sb = 0.75 + 0.03 * strata, 0.63 + 0.03 * strata, 0.48 + 0.02 * strata
+        sr, sg, sb = 0.82 + 0.03 * strata, 0.74 + 0.03 * strata, 0.58 + 0.02 * strata
         rr, rg, rb = 0.60 + 0.09 * strata, 0.44 + 0.07 * strata, 0.32 + 0.05 * strata
         return (sr * (1.0 - rt) + rr * rt, sg * (1.0 - rt) + rg * rt, sb * (1.0 - rt) + rb * rt)
 
@@ -800,7 +1346,7 @@ def build_boneyard():
         (-48.0,  34.0,  1.25, 0.90, (0.68, 0.67, 0.64), (0.44, 0.42, 0.30)),
         ( 44.0,  36.0, -1.10, 0.95, (0.78, 0.76, 0.72), (0.58, 0.24, 0.16)),
     ]:
-        _add_distant_plane_silhouette(be, px, pz, b_ext_h(px, -pz) - 0.15, yaw=pyaw, scale=psc, body_col=bcol, tail_col=tcol)
+        _add_distant_plane_silhouette(be, px, pz, b_ext_h(px, -pz) - 0.15, yaw=pyaw, scale=psc, body_col=bcol, tail_col=tcol, tail_mat=MAT_DRUM)
 
     # Wooden Utility Power Poles + Catenary Wires framing desert airfield perimeter
     pole_coords = [(-25.0, -24.0), (-25.0, 0.0), (-25.0, 24.0), (25.0, -24.0), (25.0, 0.0), (25.0, 24.0)]
@@ -818,7 +1364,7 @@ def build_boneyard():
 
     be.export(
         os.path.join(OUT_DIR, "boneyard_exterior.snapmesh"),
-        bvh_ao=True, ao_rays=12, ao_max_dist=5.0, ao_strength=0.45,
+        bvh_ao=True, ao_rays=12, ao_max_dist=4.0, ao_strength=0.35,
         verify_exterior_terrain=True,
     )
 

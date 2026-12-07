@@ -1,5 +1,5 @@
 // post_bloom.wgsl - 120 FPS Single-Pass Post-Process for 4x Hardware MSAA HDR:
-// 4-Level Dual-Kawase Bloom Pyramid, Edge-Clamped 4-Tap CAS (0.08), ACES Filmic Tone Map,
+// 4-Level Dual-Kawase Bloom Pyramid, Edge-Clamped 4-Tap CAS (0.075), ACES Filmic Tone Map,
 // Subtle Filmic Color Grade, Vignette, Stun Flash Overlay, and Damage Crimson Pulse.
 //
 // Bind Group 0 Layout:
@@ -14,7 +14,7 @@
 //                            x = stunFlash (0.0..1.0 white concussion overlay)
 //                            y = damage    (0.0..1.0 crimson edge vignette pulse)
 //                            z = mapTheme  (0.0=Oil Yard, 1.0=Concourse, 2.0=Boneyard)
-//                            w = bloomAmt  (<= 0.0 defaults to 0.24)
+//                            w = bloomAmt  (<= 0.0 defaults to 0.22)
 
 struct PostUniforms {
   stunFlash : f32,
@@ -143,7 +143,7 @@ fn tonemapACES(hdr : vec3<f32>) -> vec3<f32> {
   return pow(clamp(col, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
 }
 
-// ---- LIGHTWEIGHT 4-TAP CONTRAST-ADAPTIVE SHARPEN (0.08 STRENGTH, EDGE-CLAMPED) ----
+// ---- LIGHTWEIGHT 4-TAP CONTRAST-ADAPTIVE SHARPEN (0.075 STRENGTH, EDGE-CLAMPED) ----
 fn applyCAS4(uv : vec2<f32>, px : vec2<f32>) -> vec3<f32> {
   let hdrM = max(textureSampleLevel(srcTex, postSamp, uv, 0.0).rgb, vec3<f32>(0.0));
   let hdrN = max(textureSampleLevel(srcTex, postSamp, uv + vec2<f32>( 0.0, -px.y), 0.0).rgb, vec3<f32>(0.0));
@@ -160,10 +160,10 @@ fn applyCAS4(uv : vec2<f32>, px : vec2<f32>) -> vec3<f32> {
   let edgeGate = 1.0 - smoothstep(0.18, 0.62, lRange / (1.0 + lMax));
   let hdrGate  = 1.0 - smoothstep(1.20, 2.40, lMax);
   let avg4 = (hdrN + hdrS + hdrW + hdrE) * 0.25;
-  return clamp(hdrM + (hdrM - avg4) * (0.08 * edgeGate * hdrGate), mn, mx);
+  return clamp(hdrM + (hdrM - avg4) * (0.075 * edgeGate * hdrGate), mn, mx);
 }
 
-// ---- FINAL COMBINE: 4x MSAA HDR + 4-TAP CAS (0.08) + BLOOM + ACES + GRADE + VFX ----
+// ---- FINAL COMBINE: 4x MSAA HDR + 4-TAP CAS (0.075) + BLOOM + ACES + GRADE + VFX ----
 @fragment
 fn fs_post_combine(inp : PostOut) -> @location(0) vec4<f32> {
   let dims = vec2<f32>(textureDimensions(srcTex));
@@ -173,7 +173,7 @@ fn fs_post_combine(inp : PostOut) -> @location(0) vec4<f32> {
   // Step 1: Crisp edge-clamped 4-tap CAS on resolved MSAA HDR + 1 bilinear bloom fetch
   let sharpHdr = applyCAS4(uv, px);
   let blm = max(textureSampleLevel(bloomTex, postSamp, uv, 0.0).rgb, vec3<f32>(0.0));
-  let bloomAmt = select(postUni.bloomAmt, 0.24, postUni.bloomAmt <= 0.0);
+  let bloomAmt = select(postUni.bloomAmt, 0.22, postUni.bloomAmt <= 0.0);
 
   // Step 2: Single ACES Filmic tonemap + Linear->sRGB
   var col = tonemapACES(sharpHdr + blm * bloomAmt);
@@ -198,14 +198,15 @@ fn fs_post_combine(inp : PostOut) -> @location(0) vec4<f32> {
   let vig = clamp(1.0 - r2 * 0.085, 0.84, 1.0);
   col *= vig;
 
-  // Step 5: Damage crimson edge pulse
-  let dmg = clamp(postUni.damage, 0.0, 1.0);
-  if (dmg > 0.001) {
-    let edgeMask = smoothstep(0.32, 1.38, r2);
+  // Step 5: Damage crimson edge pulse (strictly outer radial edge vignette, zero when damage < 0.01)
+  if (postUni.damage >= 0.01) {
+    let dmg = clamp(postUni.damage, 0.0, 1.0);
+    let radialDist = length(vc);
+    let edgeMask = smoothstep(0.42, 0.95, radialDist);
     let crimson = vec3<f32>(0.58, 0.03, 0.02);
-    col = mix(col, crimson, edgeMask * dmg * 0.62);
+    col = mix(col, crimson, edgeMask * dmg * 0.55);
     let dLum = lumaSRGB(col);
-    col = mix(col, vec3<f32>(dLum), dmg * 0.22);
+    col = mix(col, vec3<f32>(dLum), edgeMask * dmg * 0.18);
   }
 
   // Step 6: Stun / flashbang white concussion overlay

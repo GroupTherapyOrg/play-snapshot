@@ -601,7 +601,7 @@ def add_hollow_control_room(b):
     wall-mounted console against South wall, ceiling bulkhead light, and rooftop HVAC.
     """
     c_wall = _make_wall_weather_fn((0.64, 0.58, 0.49), top_y=2.50, rust_streak=0.14, base_dust=0.16)
-    c_floor = (0.48, 0.44, 0.39)
+    c_floor = (0.62, 0.58, 0.52)
     c_dark = (0.14, 0.15, 0.16)
     c_door = (0.26, 0.28, 0.30)
 
@@ -658,7 +658,7 @@ def add_hollow_comms_shack(b):
     radio equipment rack against East wall, ceiling bulkhead light, and rooftop comms mast + HVAC.
     """
     c_wall = _make_wall_weather_fn((0.63, 0.57, 0.48), top_y=3.04, rust_streak=0.16, base_dust=0.16)
-    c_floor = (0.47, 0.43, 0.38)
+    c_floor = (0.62, 0.58, 0.52)
     c_dark = (0.14, 0.15, 0.16)
     c_door = (0.26, 0.28, 0.30)
 
@@ -737,7 +737,7 @@ def build_oilyard_props():
     """
     b = SnapMeshBuilder(world_ao_mode=True)
 
-    c_conc  = (0.64, 0.59, 0.50)
+    c_conc  = (0.65, 0.61, 0.54)
     c_rust  = (0.54, 0.29, 0.18)
     c_red   = (0.54, 0.22, 0.16)
     c_blue  = (0.24, 0.37, 0.48)
@@ -782,9 +782,9 @@ def build_oilyard_props():
         n1 = noise.noise(Vector((x * 0.11, zw * 0.11, 0.5)))
         n2 = noise.noise(Vector((x * 0.35, zw * 0.35, 3.2)))
         n3 = noise.noise(Vector((x * 0.90, zw * 0.90, 7.1)))
-        r = 0.77 + 0.07 * n1 + 0.04 * n2 + 0.02 * n3
-        g = 0.65 + 0.06 * n1 + 0.03 * n2 + 0.015 * n3
-        bl = 0.49 + 0.05 * n1 + 0.02 * n2 + 0.01 * n3
+        r = 0.82 + 0.06 * n1 + 0.03 * n2 + 0.02 * n3
+        g = 0.74 + 0.05 * n1 + 0.03 * n2 + 0.015 * n3
+        bl = 0.58 + 0.04 * n1 + 0.02 * n2 + 0.01 * n3
 
         # Dark oil-stained grime beneath central tower, SE tanker, silos & west pipe joints
         d_tower = math.hypot(x, zw)
@@ -841,7 +841,7 @@ def build_oilyard_props():
     # B. PERIMETER CONCRETE T-WALLS + CHAINLINK FENCE + Y-BRACKET BARBED WIRE
     # -------------------------------------------------------------------------
     twall_col = _make_wall_weather_fn(c_conc, top_y=5.0, rust_streak=0.22, base_dust=0.18)
-    butt_col  = _make_wall_weather_fn((0.55, 0.50, 0.42), top_y=0.8, rust_streak=0.06, base_dust=0.22)
+    butt_col  = _make_wall_weather_fn((0.62, 0.58, 0.51), top_y=0.8, rust_streak=0.06, base_dust=0.16)
     seg_len = 4.0
     for side in ('N', 'S', 'W', 'E'):
         for k in range(-5, 5):
@@ -1125,8 +1125,8 @@ def build_oilyard_props():
         os.path.join(OUT_DIR, "oilyard_props.snapmesh"),
         bvh_ao=True,
         ao_rays=18,
-        ao_max_dist=3.4,
-        ao_strength=0.68,
+        ao_max_dist=2.0,
+        ao_strength=0.42,
         verify_inner_terrain=True,
     )
 
@@ -1140,7 +1140,7 @@ def build_oilyard_exterior():
     230m exterior arid Southwest desert: wind-sculpted smooth sand dunes, sweeping stratified
     sandstone mesa ridges blending smoothly into outer terrain (zero isolated dark horizon blobs),
     nodding oilfield pumpjacks, distant refinery storage silos + 4-leg lattice flare derrick with
-    burner shroud, multi-tongued ember flame & rising exhaust smoke, perimeter floodlight poles,
+    burner shroud & multi-tongued ember flame tip, perimeter floodlight poles,
     and wooden utility poles with catenary power lines.
     """
     b = SnapMeshBuilder(world_ao_mode=True)
@@ -1200,9 +1200,9 @@ def build_oilyard_exterior():
         strata_a = 0.5 + 0.5 * math.sin((co.y + n_warp) * 1.25)
         strata_b = 0.5 + 0.5 * math.sin((co.y + n_warp * 0.5) * 3.1 + 1.1)
         rock_t = _smoothstep(0.18, 0.58, slope)
-        sand_r = 0.78 + 0.04 * strata_a
-        sand_g = 0.66 + 0.03 * strata_a
-        sand_b = 0.50 + 0.02 * strata_a
+        sand_r = 0.82 + 0.04 * strata_a
+        sand_g = 0.74 + 0.03 * strata_a
+        sand_b = 0.58 + 0.02 * strata_a
         rock_r = 0.65 + 0.11 * strata_a - 0.04 * strata_b
         rock_g = 0.48 + 0.09 * strata_a - 0.04 * strata_b
         rock_b = 0.34 + 0.06 * strata_a - 0.03 * strata_b
@@ -1242,7 +1242,7 @@ def build_oilyard_exterior():
 
     # REALISTIC REFINERY FLARE STACK:
     # Dark-steel 4-leg tapered lattice derrick + central gas riser + burner shroud cage
-    # + multi-tongued tapered ember flame tip + soft dark rising exhaust smoke puffs!
+    # + multi-tongued tapered ember flame tip (alpha smoke wisps emitted dynamically at runtime)
     fx, fz = 48.0, -38.0
     fb = mesa_height(fx, -fz) - 0.5
     fh = 25.5
@@ -1313,21 +1313,11 @@ def build_oilyard_exterior():
             W(fx + dx1, flame_y + dy1, fz + dz1),
             r0_f, r1_f, segs=7, color=fcol, mat_id=MAT_EMISS,
         )
-    # Soft dark rising exhaust smoke puffs drifting downwind above the burner flame
-    smoke_puffs = [
-        (-0.85, 3.35, 0.45, (0.68, 0.56, 0.62), (0.14, 0.13, 0.13)),
-        (-1.65, 4.55, 0.90, (0.98, 0.76, 0.88), (0.17, 0.16, 0.16)),
-        (-2.75, 5.95, 1.45, (1.35, 0.96, 1.18), (0.20, 0.19, 0.18)),
-        (-4.10, 7.40, 2.15, (1.72, 1.14, 1.48), (0.24, 0.22, 0.21)),
-        (-5.70, 8.85, 2.95, (2.05, 1.25, 1.75), (0.28, 0.26, 0.24)),
-    ]
-    for s_idx, (sx_p, sy_p, sz_p, srads, scol) in enumerate(smoke_puffs):
-        b.add_subsurf_box(
-            W(fx + sx_p, flame_y + sy_p, fz + sz_p),
-            srads, scol, MAT_CLOTH, levels=1,
-            rot_xyz=(0.2 * s_idx, 0.45 * s_idx, 0.15 * s_idx),
-            crease_amp=0.14, crease_freq=1.2, smooth_deg=88.0,
-        )
+    # Solid smoke spheres removed (Wave 3B emits volumetric alpha-blended smoke wisps above flare tip!)
+    flare_tip_x = fx - 0.42
+    flare_tip_y = flame_y + 2.75
+    flare_tip_z = fz + 0.24
+    print(f"[OilYard Flare] Burner base=({fx:.3f}, {flame_y:.3f}, {fz:.3f}), Ember tip=({flare_tip_x:.3f}, {flare_tip_y:.3f}, {flare_tip_z:.3f})")
 
     # 4 Industrial Perimeter Floodlight Towers positioned just outside compound corners (±20.9, ±20.9)
     flood_corners = [(-20.9, -20.9), (20.9, -20.9), (20.9, 20.9), (-20.9, 20.9)]
@@ -1369,8 +1359,8 @@ def build_oilyard_exterior():
         os.path.join(OUT_DIR, "oilyard_exterior.snapmesh"),
         bvh_ao=True,
         ao_rays=14,
-        ao_max_dist=10.0,
-        ao_strength=0.58,
+        ao_max_dist=6.0,
+        ao_strength=0.38,
         verify_exterior_terrain=True,
     )
 

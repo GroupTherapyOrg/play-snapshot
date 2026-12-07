@@ -585,4 +585,109 @@ end
     end
 end
 
+
+@testset "Pure-Julia WasmGC & Therapy.jl Architecture Parity" begin
+    root = normpath(joinpath(@__DIR__, ".."))
+    wg_src = read(joinpath(root, "packages", "SnapWebGPU", "SnapWebGPU.jl"), String)
+    pa_src = read(joinpath(root, "src", "components", "PlayArena.jl"), String)
+
+    # 1. Verify MEM_HDR and MEM_UI offsets match between Julia pack and JS runtime
+    js_block = split(split(wg_src, "function _snap_runtime_js()::String")[2], "function _snap_hydrate_js")[1]
+    js_body = split(split(js_block, "raw\"\"\"\n")[2], "\n\"\"\"")[1]
+
+    for (jl_pat, js_pat) in [
+        ("_lm_i32!(h, Int32(7),", "M.HDR + 7"),
+        ("_lm_i32!(h, Int32(16),", "[16,"),
+        ("_lm_i32!(h, Int32(17),", "[17,"),
+        ("_lm_i32!(h, Int32(18),", "[18,"),
+        ("_lm_i32!(h, Int32(19),", "[19,"),
+        ("_lm_i32!(h, Int32(20),", "[20,"),
+        ("_lm_i32!(h, Int32(21),", "[21,"),
+        ("_lm_i32!(h, Int32(22),", "[22,"),
+        ("_lm_i32!(h, Int32(23),", "[23,"),
+        ("_lm_i32!(h, Int32(24),", "[24,"),
+        ("_lm_i32!(h, Int32(25),", "[25,"),
+        ("_lm_i32!(h, Int32(26),", "[26,"),
+        ("_lm_i32!(h, Int32(27),", "[27,"),
+        ("_lm_i32!(h, Int32(28),", "[28,"),
+        ("_lm_i32!(h, Int32(53),", "M.HDR + 53"),
+        ("_lm_i32!(b, Int32(67),", "cacSlot"),
+    ]
+        @test occursin(jl_pat, wg_src)
+        @test occursin(js_pat, js_body)
+    end
+
+    # 2. Verify JS FFI shim cleanliness (zero horizontal semicolon-crushing, zero em-dashes)
+    js_lines = split(js_body, '\n')
+    nbnc = [l for l in js_lines if !isempty(strip(l)) && !startswith(strip(l), "//")]
+    semis_per_line = sum(count(==(';'), l) for l in nbnc) / length(nbnc)
+    non_for_crushed = count(l -> count(==(';'), l) >= 3 && !occursin("for (", l), nbnc)
+    @test semis_per_line <= 0.90
+    @test non_for_crushed == 0
+    @test !occursin('—', js_body)
+
+    # 3. Verify genuine Therapy.jl reactive architecture in PlayArena.jl
+    n_signals = length(collect(eachmatch(r"create_signal\(", pa_src)))
+    n_memos   = length(collect(eachmatch(r"create_memo\(", pa_src)))
+    n_effects = length(collect(eachmatch(r"create_effect\(", pa_src)))
+    @test n_signals >= 20
+    @test n_memos >= 50
+    @test n_effects == 0
+
+    # 4. Zero em-dashes across core source & assets
+    for rel in [
+        "app.jl",
+        "src/Multiplayer.jl",
+        "src/components/PlayArena.jl",
+        "packages/SnapWebGPU/SnapWebGPU.jl",
+        "packages/SnapSim/SnapSim.jl",
+        "packages/SnapEngine/SnapScene.jl",
+        "packages/SnapEngine/SnapUI.jl",
+        "static/styles.css",
+        "static/shaders/world_pbr.wgsl",
+        "static/shaders/post_bloom.wgsl",
+    ]
+        @test !occursin('—', read(joinpath(root, rel), String))
+    end
+
+    # 5. Verify built WasmGC binary exports all 8 snap_* entry points and executes cleanly in Node
+    wasm_path = joinpath(root, "dist", "_therapy", "islands", "playarena.wasm")
+    node_bin = Sys.which("node")
+    if isfile(wasm_path) && node_bin !== nothing
+        smoke_js = """
+        const fs = require("fs");
+        const buf = fs.readFileSync(process.argv[1]);
+        const mod = new WebAssembly.Module(buf);
+        const exps = WebAssembly.Module.exports(mod).map(e => e.name);
+        const req = [
+            "snap_init_map", "snap_ui_action", "snap_set_meshes", "snap_frame_tick",
+            "snap_mp_set_remote", "snap_mp_apply_dmg", "snap_mp_credit_kill", "snap_mp_sync_room"
+        ];
+        for (const r of req) {
+            if (!exps.includes(r)) {
+                console.error("MISSING_EXPORT:" + r);
+                process.exit(2);
+            }
+        }
+        const imps = {};
+        for (const imp of WebAssembly.Module.imports(mod)) {
+            if (!imps[imp.module]) imps[imp.module] = {};
+            if (imp.kind === "function") imps[imp.module][imp.name] = () => 0;
+        }
+        const inst = new WebAssembly.Instance(mod, imps);
+        const ex = inst.exports;
+        ex._init();
+        ex.snap_init_map(1, 0);
+        ex.snap_set_meshes(1, 1, 1, 1);
+        ex.snap_ui_action(4, 0, 0);
+        ex.snap_frame_tick(0.016, 1.777, 0);
+        ex.snap_mp_sync_room(1, 0, 0, 1, 2);
+        ex.snap_mp_set_remote(1, 1, 0, 5.0, 0.0, 5.0, 0.0, 0.0, 0, 100);
+        process.stdout.write("WASM_OK:" + req.length);
+        """
+        smoke_out = read(Cmd([node_bin, "-e", smoke_js, wasm_path]), String)
+        @test smoke_out == "WASM_OK:8"
+    end
+end
+
 println("ALL Multiplayer binary WebSocket room server tests PASSED!")
