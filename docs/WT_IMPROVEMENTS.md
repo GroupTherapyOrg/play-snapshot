@@ -37,3 +37,8 @@ Every time `play-snapshot` hits a compiler, ABI, or runtime limit in `WasmTarget
 ## Milestone 1 Live Measurements (2026-12-06)
 - **Compiled Island (`PlayArena`)**: `333.9 KB` uncompressed WasmGC (`67.5s` cold compile, `tier1` cached afterward).
 - **Live Browser Perf**: **`120 FPS`** WebGPU + **`0.00–0.10 ms`** Julia WasmGC tick (full IW4 movement, 3 stances, Perks 1/2/3, 6 bots, match timer, medals).
+
+## Milestones 4 & 5 (+ Tactical Bots & Visual Killstreaks) Live Measurements (2026-12-06)
+- **Compiled Island (`PlayArena`)**: `367.4 KB` uncompressed WasmGC (`62.8s` cold compile with full 96-brush 12-zone Oil-Yard, real IW4 ladder physics, 3-zone hitboxes, Marvel4 gunplay, gunfire-aware IW4x tactical bots).
+- **WebGPU Asset Pipeline**: 6 headless-Blender 5.3.0 `.snapmesh` binary assets (`m4_carbine`, `interceptor_408`, `ump45_smg`, `operator_torso`, `operator_leg`, `oilyard_props`, total ~23,800 triangles) rendered across 3 GPU passes (2048×2048 PCF shadow map + PBR world + depth-cleared viewmodel) via a single 6 KB dynamic-offset uniform buffer upload per frame — **`gpuErrors: []`**.
+- **Finding #8 (`Therapy.jl` Tier-1 Cache vs `HostExtension` Sources)**: `Therapy.jl`'s island cache key hashes only the WasmGC-relevant AST of `@island` (signal/effect bodies), NOT external `packages/` files included by `app.jl` or pure HTML attributes. Hashing `HostExtension` source files (or declaring `watch_files` in `register_host_extension!`) plus making HMR re-include watched packages will make pure-Julia engine iteration completely seamless without manual restarts.

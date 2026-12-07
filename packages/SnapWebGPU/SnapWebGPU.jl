@@ -218,7 +218,7 @@ window.__tw_ext = window.__tw_ext || {};
 const IW4_VFOV_DEFAULT = 2 * Math.atan(Math.tan(65 * Math.PI / 360) * 0.75) * 180 / Math.PI;
 const IW4_VFOV_ADS_AR  = 39.5;
 const IW4_VFOV_ADS_SMG = 42.5;
-const IW4_VFOV_SCOPE   = 13.5;
+const IW4_VFOV_SCOPE   = 2 * Math.atan(Math.tan(15 * Math.PI / 360) * 0.75) * 180 / Math.PI; // Exact Marvel4 15 deg Hor+ sniper scope
 
 // Exact MW2 1-10 Look Sensitivity Scale (Default = 2 Medium)
 const MW2_SENS_LABELS = [
@@ -242,7 +242,7 @@ const WEAPON_SPECS = [
   },
   {
     id:1, name:'INTERCEPTOR', fullName:'INTERCEPTOR .408', cls:'SNIPER RIFLE',
-    desc:'Bolt-action .338 precision rifle. One-shot upper torso & head • 200ms ADS w/ Sleight of Hand Pro.',
+    desc:'Bolt-action .408 precision rifle. 1-shot chest/head (1.5x) • 267ms ADS w/ Sleight of Hand Pro.',
     stats:{ acc:94, dmg:96, rng:98, rof:24, mob:70 },
   },
   {
@@ -253,7 +253,7 @@ const WEAPON_SPECS = [
 ];
 
 const PERK1_LIST = [
-  { id:0, name:'SLEIGHT OF HAND PRO', desc:'Faster reloading and 2x faster Aim Down Sights (200ms quickscope).' },
+  { id:0, name:'SLEIGHT OF HAND PRO', desc:'50% faster reloading and +50% faster Aim Down Sights (267ms quickscope).' },
   { id:1, name:'MARATHON',            desc:'Unlimited sprint stamina across all 3 lanes.' },
 ];
 const PERK2_LIST = [
@@ -640,7 +640,7 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     base = mix(base, vec3<f32>(0.72, 0.64, 0.50), dustTop);
     roughness = 0.84 - stucco * 0.10;
     bump = vec3<f32>((stucco - 0.5) * 0.10, (grunge - 0.5) * 0.08, (stucco - 0.5) * 0.10);
-  } else if (m == 3 || m == 6) {
+  } else if (m == 3 || m == 6 || m == 8) {
     // Corrugated steel shipping containers & olive military crates with rust edge wear
     let axis = select(wp.x, wp.z, abs(N.x) > 0.5);
     let ribPhase = axis * 15.0;
@@ -772,9 +772,10 @@ fn fs_viewmodel(inp : VSOut) -> @location(0) vec4<f32> {
   return shadePBR(inp, false);
 }
 
-// ---- BLENDER .snapmesh INDEXED MESH PIPELINE (Weapons, Operators, Map Props) ----
+// ---- BLENDER .snapmesh INDEXED MESH PIPELINE (Weapons, Operators, Map Props + Real Shadows!) ----
 struct MeshUniforms {
-  modelMat : mat4x4<f32>,
+  modelMat  : mat4x4<f32>,
+  tintFlash : vec4<f32>,
 };
 @group(1) @binding(0) var<uniform> mUni : MeshUniforms;
 
@@ -785,15 +786,22 @@ struct MeshVSIn {
 };
 
 @vertex
+fn vs_mesh_shadow(inp : MeshVSIn) -> @builtin(position) vec4<f32> {
+  let wp4 = mUni.modelMat * vec4<f32>(inp.pos, 1.0);
+  return u.lightViewProj * wp4;
+}
+
+@vertex
 fn vs_mesh(inp : MeshVSIn) -> VSOut {
   var out : VSOut;
   let wp4 = mUni.modelMat * vec4<f32>(inp.pos, 1.0);
   let wn  = normalize((mUni.modelMat * vec4<f32>(inp.norm, 0.0)).xyz);
+  let fl  = clamp(mUni.tintFlash.w, 0.0, 1.0);
   out.clipPos   = u.viewProj * wp4;
   out.worldPos  = wp4.xyz;
   out.worldNorm = wn;
-  out.color     = inp.colMat.rgb;
-  out.matId     = inp.colMat.w;
+  out.color     = mix(inp.colMat.rgb, vec3<f32>(1.0, 0.92, 0.82), fl);
+  out.matId     = select(inp.colMat.w, 20.0, fl > 0.5);
   out.localPos  = inp.pos;
   return out;
 }
@@ -839,7 +847,7 @@ void main(){
   } else if (m == 2){
     float py = abs(fract(wp.y * 0.65) - 0.5); float px = abs(fract((wp.x + wp.z) * 0.35) - 0.5);
     base *= (1.0 - smoothstep(0.46, 0.495, max(py, px)) * 0.16);
-  } else if (m == 3 || m == 6){ base *= (1.0 + sin((wp.x + wp.z) * 14.0) * 0.09); }
+  } else if (m == 3 || m == 6 || m == 8){ base *= (1.0 + sin((wp.x + wp.z) * 14.0) * 0.09); }
   else if (m == 4){ if (fract((wp.x + wp.z + wp.y) * 1.4) > 0.5) base = vec3(0.10, 0.11, 0.12); }
   float ndl = max(dot(N, L), 0.0);
   float hemi = N.y * 0.5 + 0.5;
@@ -1055,6 +1063,7 @@ function matColor(m){
     case 4: return [0.85, 0.66, 0.16]; // Hazard yellow trim
     case 5: return [0.22, 0.26, 0.30]; // Structural gunmetal steel
     case 6: return [0.31, 0.38, 0.28]; // Tactical olive container/crates
+    case 8: return [0.22, 0.38, 0.52]; // Weathered industrial blue container
     default: return [0.55, 0.55, 0.55];
   }
 }
@@ -1135,9 +1144,17 @@ window.__tw_ext.SnapEngine = function(el, io){
   let gpuBackend = 'INIT';
   let gpuDevice = null, gpuCtx = null, gpuPipeline = null, gpuShadowPipeline = null;
   let gpuSkyPipeline = null, gpuVmPipeline = null, gpuMeshVmPipeline = null, gpuUniformBuf = null;
+  let gpuMeshWorldPipeline = null, gpuMeshShadowPipeline = null;
   let gpuMeshUniformBuf = null, gpuMeshBindGroup = null;
+  const MAX_MESH_SLOTS = 24;
+  const MESH_SLOT_STRIDE = 256;
+  const meshUniScratch = new Float32Array((MAX_MESH_SLOTS * MESH_SLOT_STRIDE) / 4);
+  const worldMeshDraws = [];
   const weaponMeshes = [null, null, null];
+  const worldMeshes = { oilyard: null, opTorso: null, opLeg: null };
   let vmSwayX = 0, vmSwayY = 0, sniperBoltT = 0;
+  let scopeBreathRem = 3.5, scopeHoldBreath = false;
+  let strikeJetT = 0.0, strikeBlastDone = 0;
   let gpuBindGroup = null, gpuShadowBindGroup = null, gpuVtxBuf = null;
   let gpuInstBuf = null, gpuVmInstBuf = null, gpuDepthTex = null, gpuShadowTex = null;
   let gpuDepthW = 0, gpuDepthH = 0;
@@ -1398,45 +1415,60 @@ window.__tw_ext.SnapEngine = function(el, io){
               ],
             });
 
-            // Blender .snapmesh indexed pipeline (Group 0 = scene PBR/lighting, Group 1 = per-mesh modelMat)
+            // Blender .snapmesh indexed pipelines (Weapons, Articulated Operators & 12-Zone Oil-Yard Props)
             const meshBgl = device.createBindGroupLayout({
               entries: [
-                { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } },
+                { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 80 } },
               ],
+            });
+            const meshVtxBuffers = [{
+              arrayStride: 40, stepMode: 'vertex',
+              attributes: [
+                { shaderLocation: 0, offset: 0,  format: 'float32x3' },
+                { shaderLocation: 1, offset: 12, format: 'float32x3' },
+                { shaderLocation: 2, offset: 24, format: 'float32x4' },
+              ],
+            }];
+            const meshShadowPipeline = device.createRenderPipeline({
+              layout: device.createPipelineLayout({ bindGroupLayouts: [shadowBgl, meshBgl] }),
+              vertex: { module, entryPoint: 'vs_mesh_shadow', buffers: meshVtxBuffers },
+              primitive: { topology: 'triangle-list', cullMode: 'back' },
+              depthStencil: {
+                format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less',
+                depthBias: 2, depthBiasSlopeScale: 2.0,
+              },
+            });
+            const meshWorldPipeline = device.createRenderPipeline({
+              layout: device.createPipelineLayout({ bindGroupLayouts: [mainBgl, meshBgl] }),
+              vertex: { module, entryPoint: 'vs_mesh', buffers: meshVtxBuffers },
+              fragment: { module, entryPoint: 'fs_main', targets: [{ format }] },
+              primitive: { topology: 'triangle-list', cullMode: 'back' },
+              depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
             });
             const meshVmPipeline = device.createRenderPipeline({
               layout: device.createPipelineLayout({ bindGroupLayouts: [mainBgl, meshBgl] }),
-              vertex: {
-                module, entryPoint: 'vs_mesh',
-                buffers: [{
-                  arrayStride: 40, stepMode: 'vertex',
-                  attributes: [
-                    { shaderLocation: 0, offset: 0,  format: 'float32x3' },
-                    { shaderLocation: 1, offset: 12, format: 'float32x3' },
-                    { shaderLocation: 2, offset: 24, format: 'float32x4' },
-                  ],
-                }],
-              },
+              vertex: { module, entryPoint: 'vs_mesh', buffers: meshVtxBuffers },
               fragment: { module, entryPoint: 'fs_viewmodel', targets: [{ format }] },
               primitive: { topology: 'triangle-list', cullMode: 'back' },
               depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
             });
-            const mUBuf = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+            const mUBuf = device.createBuffer({ size: MAX_MESH_SLOTS * MESH_SLOT_STRIDE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
             const mBg = device.createBindGroup({
               layout: meshBgl,
-              entries: [{ binding: 0, resource: { buffer: mUBuf } }],
+              entries: [{ binding: 0, resource: { buffer: mUBuf, offset: 0, size: 80 } }],
             });
 
             gpuDevice = device; gpuCtx = ctx; gpuPipeline = pipeline;
             gpuShadowPipeline = shadowPipeline; gpuSkyPipeline = skyPipeline; gpuVmPipeline = vmPipeline;
+            gpuMeshShadowPipeline = meshShadowPipeline; gpuMeshWorldPipeline = meshWorldPipeline;
             gpuMeshVmPipeline = meshVmPipeline; gpuMeshUniformBuf = mUBuf; gpuMeshBindGroup = mBg;
             gpuUniformBuf = uBuf; gpuVtxBuf = vBuf; gpuInstBuf = iBuf; gpuVmInstBuf = vmBuf;
             gpuShadowTex = shadowTex; gpuBindGroup = bg; gpuShadowBindGroup = shadowBg;
             gpuBackend = 'WebGPU';
             const b = q('[data-snap-backend]'); if (b) b.textContent = 'WebGPU PBR • WasmGC';
 
-            // Async load headless-Blender .snapmesh binary weapon viewmodels
-            const loadSnapMesh = async (url, slot)=>{
+            // Async load all 6 headless-Blender .snapmesh binary assets (weapons + operators + oilyard landmarks)
+            const loadSnapMesh = async (url, onLoaded)=>{
               try {
                 const resp = await fetch(url);
                 if (!resp.ok) return;
@@ -1453,13 +1485,16 @@ window.__tw_ext.SnapEngine = function(el, io){
                 const ib = device.createBuffer({ size: iByteLen, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
                 device.queue.writeBuffer(vb, 0, vData);
                 device.queue.writeBuffer(ib, 0, iData);
-                weaponMeshes[slot] = { vb, ib, icount, vcount };
+                onLoaded({ vb, ib, icount, vcount });
                 window.__snapMeshesLoaded = (window.__snapMeshesLoaded || 0) + 1;
               } catch (e) { console.warn('[SnapMesh] load error:', url, e); }
             };
-            loadSnapMesh('/assets/meshes/m4_carbine.snapmesh', 0);
-            loadSnapMesh('/assets/meshes/interceptor_408.snapmesh', 1);
-            loadSnapMesh('/assets/meshes/ump45_smg.snapmesh', 2);
+            loadSnapMesh('/assets/meshes/m4_carbine.snapmesh',       m => { weaponMeshes[0] = m; });
+            loadSnapMesh('/assets/meshes/interceptor_408.snapmesh',  m => { weaponMeshes[1] = m; });
+            loadSnapMesh('/assets/meshes/ump45_smg.snapmesh',        m => { weaponMeshes[2] = m; });
+            loadSnapMesh('/assets/meshes/oilyard_props.snapmesh',    m => { worldMeshes.oilyard = m; });
+            loadSnapMesh('/assets/meshes/operator_torso.snapmesh',   m => { worldMeshes.opTorso = m; });
+            loadSnapMesh('/assets/meshes/operator_leg.snapmesh',     m => { worldMeshes.opLeg   = m; });
             return;
           }
         }
@@ -1514,26 +1549,65 @@ window.__tw_ext.SnapEngine = function(el, io){
 
   let muzzleLightPos = [0, 0, 0, 0];
 
+  function writeMeshSlot(slot, mat16, flashAmt){
+    const base = (slot * MESH_SLOT_STRIDE) / 4;
+    meshUniScratch.set(mat16, base);
+    meshUniScratch[base + 16] = 0;
+    meshUniScratch[base + 17] = 0;
+    meshUniScratch[base + 18] = 0;
+    meshUniScratch[base + 19] = flashAmt || 0;
+  }
+
+  const IDENTITY_MAT4 = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+
   function buildSceneInstances(timeSec){
     instCount = 0;
     vmInstCount = 0;
+    worldMeshDraws.length = 0;
     muzzleLightPos[3] = 0;
 
-    // 1. World geometry brushes (shadow casters)
+    const hasWorldProps = !!(gpuDevice && gpuMeshWorldPipeline && worldMeshes.oilyard);
+    const hasBlenderBots = !!(gpuDevice && gpuMeshWorldPipeline && worldMeshes.opTorso && worldMeshes.opLeg);
+
+    if (hasWorldProps){
+      writeMeshSlot(0, IDENTITY_MAT4, 0.0);
+      worldMeshDraws.push({ slot: 0, mesh: worldMeshes.oilyard });
+    }
+
+    // 1. World geometry brushes (shadow casters; skip mat=7 ladder triggers & mat=9 prop colliders once Blender props load!)
     for (let i = 0; i < brushes.length; i++){
       const b = brushes[i];
+      if (b.mat === 7) continue;
+      if (b.mat === 9 && hasWorldProps) continue;
       const c = matColor(b.mat);
       pushInst(b.cx, b.cy, b.cz, 0, b.hx, b.hy, b.hz, 0, c[0], c[1], c[2], b.mat);
     }
 
-    // 2. Detailed Multi-Part Tactical Operators (shadow casters)
+    // 2. Detailed Articulated Tactical Operators (Blender .snapmesh shadow casters, or cube fallback while streaming)
+    let nextMeshSlot = 1;
     for (let i = 0; i < bots.length; i++){
       const bt = bots[i];
       if (!bt.alive) continue;
+      const hitF = bt.flash > 0 ? 1.0 : 0.0;
+      if (hasBlenderBots && nextMeshSlot + 2 < MAX_MESH_SLOTS - 1){
+        const cy = Math.cos(bt.yaw), sy = Math.sin(bt.yaw);
+        const rx = cy, rz = sy;
+        const bobY = Math.abs(Math.sin(bt.anim)) * 0.028;
+        const legAng = Math.sin(bt.anim) * 0.52;
+        const sTorso = nextMeshSlot++;
+        const sLegL  = nextMeshSlot++;
+        const sLegR  = nextMeshSlot++;
+        writeMeshSlot(sTorso, mat4LocalEuler(bt.x, bt.y + 0.72 + bobY, bt.z, 0, -bt.yaw, 0), hitF);
+        writeMeshSlot(sLegL,  mat4LocalEuler(bt.x - rx*0.125, bt.y + 0.72, bt.z - rz*0.125,  legAng, -bt.yaw, 0), hitF);
+        writeMeshSlot(sLegR,  mat4LocalEuler(bt.x + rx*0.125, bt.y + 0.72, bt.z + rz*0.125, -legAng, -bt.yaw, 0), hitF);
+        worldMeshDraws.push({ slot: sTorso, mesh: worldMeshes.opTorso });
+        worldMeshDraws.push({ slot: sLegL,  mesh: worldMeshes.opLeg });
+        worldMeshDraws.push({ slot: sLegR,  mesh: worldMeshes.opLeg });
+        continue;
+      }
       const swing = Math.sin(bt.anim) * 0.24;
       const cy = Math.cos(bt.yaw), sy = Math.sin(bt.yaw);
       const rx = cy, rz = sy, fx = sy, fz = -cy;
-      const hitF = bt.flash > 0 ? 1.0 : 0.0;
       const matCloth = hitF ? 20.0 : 11.0;
       const matGear  = hitF ? 20.0 : 5.0;
       const tanR = hitF ? 1.0 : 0.56, tanG = hitF ? 0.92 : 0.49, tanB = hitF ? 0.85 : 0.37;
@@ -1561,6 +1635,35 @@ window.__tw_ext.SnapEngine = function(el, io){
       pushInst(bt.x + rx*0.24 + fx*0.34, bt.y + 1.06, bt.z + rz*0.24 + fz*0.34, -bt.yaw, 0.035, 0.048, 0.24, 0, 0.14, 0.15, 0.17, 10.0);
       pushInst(bt.x + rx*0.24 + fx*0.64, bt.y + 1.07, bt.z + rz*0.24 + fz*0.64, -bt.yaw, 0.018, 0.018, 0.14, 0, 0.10, 0.11, 0.12, 10.0);
       pushInst(bt.x + rx*0.24 + fx*0.38, bt.y + 0.96, bt.z + rz*0.24 + fz*0.38, -bt.yaw, 0.022, 0.075, 0.032, 0, 0.18, 0.18, 0.17, 10.0);
+    }
+
+    // 2B. Visual Killstreaks: Orbiting UAV Recon Drone + Roaring Precision Airstrike Fighter Jet!
+    if (hudState.uavT > 0){
+      const ang = (timeSec || 0) * 0.42;
+      const ux = Math.cos(ang) * 19.5, uy = 21.5, uz = Math.sin(ang) * 19.5;
+      const uyaw = -ang;
+      const cf = Math.cos(uyaw), sf = Math.sin(uyaw);
+      // Fuselage + swept wings + V-tail + red/green wingtip nav strobes
+      pushInst(ux, uy, uz, uyaw, 0.28, 0.22, 1.45, 0, 0.76, 0.78, 0.80, 5.0);
+      pushInst(ux, uy + 0.04, uz, uyaw, 3.25, 0.06, 0.36, 0, 0.72, 0.74, 0.76, 5.0);
+      pushInst(ux - sf*1.15, uy + 0.32, uz - cf*1.15, uyaw, 0.85, 0.24, 0.16, 0, 0.58, 0.60, 0.64, 5.0);
+      const strobe = (Math.floor((timeSec || 0) * 5) % 2) === 0;
+      if (strobe){
+        pushInst(ux + cf*3.1, uy + 0.06, uz - sf*3.1, uyaw, 0.14, 0.14, 0.14, 0, 0.2, 1.0, 0.35, 20.0);
+        pushInst(ux - cf*3.1, uy + 0.06, uz + sf*3.1, uyaw, 0.14, 0.14, 0.14, 0, 1.0, 0.22, 0.15, 20.0);
+      }
+    }
+    if (strikeJetT > 0){
+      const prog = 1.0 - (strikeJetT / 2.8); // 0 -> 1 across the yard
+      const jx = -52.0 + prog * 104.0;
+      const jz =  42.0 - prog * 84.0;
+      const jy = 14.5 + Math.sin(prog * Math.PI) * -2.2;
+      const jyaw = Math.atan2(104.0, -84.0);
+      // Sleek swept-wing tactical strike jet + twin afterburner plumes!
+      pushInst(jx, jy, jz, -jyaw, 0.52, 0.38, 3.10, 0, 0.36, 0.38, 0.42, 5.0);
+      pushInst(jx, jy - 0.04, jz, -jyaw, 3.60, 0.09, 1.05, 0, 0.32, 0.34, 0.38, 5.0);
+      pushInst(jx - Math.sin(jyaw)*2.4, jy + 0.75, jz + Math.cos(jyaw)*2.4, -jyaw, 0.95, 0.72, 0.45, 0, 0.28, 0.30, 0.34, 5.0);
+      pushInst(jx - Math.sin(jyaw)*3.4, jy - 0.04, jz + Math.cos(jyaw)*3.4, -jyaw, 0.36, 0.36, 1.25, 0, 1.0, 0.65, 0.18, 20.0);
     }
 
     // Mark shadow-caster cutoff before tracers & particles
@@ -1691,12 +1794,21 @@ window.__tw_ext.SnapEngine = function(el, io){
     const vFovDeg = IW4_VFOV_DEFAULT + (targetVFov - IW4_VFOV_DEFAULT) * ads;
     const vFovRad = vFovDeg * Math.PI / 180;
 
-    const effPitch = Math.max(-1.483, Math.min(1.483, frameState.pitch + frameState.recoilP));
+    // Authentic IW4 Sniper Scope Figure-8 Breathing Sway (steadied by Hold Breath [Shift / L3]!)
+    let swayYaw = 0, swayPit = 0;
+    if (frameState.mode === 1 && frameState.weapon === 1 && ads > 0.70){
+      const breathMult = (scopeHoldBreath && scopeBreathRem > 0.05) ? 0.06 : 1.0;
+      const tS = timeSec || 0;
+      swayYaw = Math.sin(tS * 1.45) * 0.0046 * ads * breathMult;
+      swayPit = Math.sin(tS * 2.90) * 0.0032 * ads * breathMult;
+    }
+    const effYaw   = frameState.yaw + swayYaw;
+    const effPitch = Math.max(-1.483, Math.min(1.483, frameState.pitch + frameState.recoilP + swayPit));
     const camX = frameState.px;
     const camY = frameState.py + frameState.eyeH + (frameState.mode === 1 ? Math.sin(frameState.bob * 2.0) * 0.022 * (1.0 - ads * 0.8) : 0);
     const camZ = frameState.pz;
     const cp = Math.cos(effPitch), sp = Math.sin(effPitch);
-    const dx = Math.sin(frameState.yaw) * cp, dy = sp, dz = -Math.cos(frameState.yaw) * cp;
+    const dx = Math.sin(effYaw) * cp, dy = sp, dz = -Math.cos(effYaw) * cp;
     const view = mat4LookAt(camX, camY, camZ, camX + dx, camY + dy, camZ + dz);
 
     // Warm 2009 desert sun & dust haze
@@ -1708,9 +1820,9 @@ window.__tw_ext.SnapEngine = function(el, io){
       const vp = mat4Mul(proj, view);
       const invVP = mat4Invert(vp);
 
-      // Directional sun orthographic shadow frustum covering the full 48x48m yard
-      const lightView = mat4LookAt(sunX * 42.0, sunY * 42.0, sunZ * 42.0, 0, 1.5, 0);
-      const lightProj = mat4Ortho(-30.0, 30.0, -30.0, 30.0, 4.0, 96.0);
+      // Directional sun orthographic shadow frustum covering full 40x40m yard + 16.5m refinery smokestack!
+      const lightView = mat4LookAt(sunX * 48.0, sunY * 48.0, sunZ * 48.0, 0, 2.5, 0);
+      const lightProj = mat4Ortho(-32.0, 32.0, -32.0, 32.0, 4.0, 108.0);
       const lightVP = mat4Mul(lightProj, lightView);
 
       const uni = new Float32Array(64);
@@ -1728,8 +1840,53 @@ window.__tw_ext.SnapEngine = function(el, io){
 
       const enc = gpuDevice.createCommandEncoder();
 
-      // PASS 1: 2048x2048 Directional Sun Shadow Map
-      if (shadowCastCount > 0){
+      // Precompute first-person viewmodel transform into reserved dynamic slot (MAX_MESH_SLOTS - 1) BEFORE single queue upload!
+      const VM_MESH_SLOT = MAX_MESH_SLOTS - 1;
+      const activeWMesh = weaponMeshes[frameState.weapon];
+      const hideScopeMesh = (frameState.weapon === 1 && frameState.ads > 0.78);
+      const drawBlenderVm = !!(gpuMeshVmPipeline && activeWMesh && frameState.mode === 1 && frameState.respawnT <= 0 && !hideScopeMesh);
+      if (drawBlenderVm){
+        const fX = dx, fY = dy, fZ = dz;
+        const rX = Math.cos(effYaw), rY = 0, rZ = Math.sin(effYaw);
+        const uX = rY * fZ - rZ * fY;
+        const uY = rZ * fX - rX * fZ;
+        const uZ = rX * fY - rY * fX;
+        const camBasis = mat4FromCamBasis(camX, camY, camZ, rX, rY, rZ, uX, uY, uZ, -fX, -fY, -fZ);
+
+        const wId = frameState.weapon;
+        const sightY = (wId === 0) ? 0.086 : (wId === 1 ? 0.084 : 0.070);
+        const hipX = (wId === 1) ? 0.19 : 0.175;
+        const hipY = (wId === 1) ? -0.175 : -0.165;
+        const hipZ = (wId === 1) ? 0.34 : 0.33;
+        const adsZ = (wId === 0) ? 0.24 : (wId === 1 ? 0.28 : 0.24);
+
+        const adsE = ads * ads * (3.0 - 2.0 * ads);
+        const bobAmt = (1.0 - adsE * 0.88);
+        const bobX = Math.cos(frameState.bob) * 0.012 * bobAmt;
+        const bobY = Math.abs(Math.sin(frameState.bob)) * -0.010 * bobAmt;
+        const sprT = frameState.sprinting ? (1.0 - adsE) : 0.0;
+        const relSin = hudState.reloadFrac > 0 ? Math.sin(hudState.reloadFrac * Math.PI) : 0.0;
+        const boltSin = (wId === 1 && sniperBoltT > 0) ? Math.sin(Math.min(1.0, sniperBoltT / 0.55) * Math.PI) : 0.0;
+        const kickZ = frameState.recoilK * 0.048;
+
+        const lx = hipX * (1.0 - adsE) + bobX + vmSwayX * (1.0 - adsE * 0.75) - sprT * 0.095;
+        const ly = hipY * (1.0 - adsE) + (-sightY) * adsE + bobY + vmSwayY * (1.0 - adsE * 0.75) - sprT * 0.068 - relSin * 0.13;
+        const lz = -(hipZ * (1.0 - adsE) + adsZ * adsE - kickZ);
+
+        const rotX = frameState.recoilK * 0.075 - sprT * 0.18 - relSin * 0.38 + boltSin * 0.16;
+        const rotY = sprT * 0.48 - vmSwayX * 1.4 - relSin * 0.22;
+        const rotZ = -sprT * 0.24 + relSin * 0.42 + boltSin * 0.34;
+
+        const localM = mat4LocalEuler(lx, ly, lz, rotX, rotY, rotZ);
+        writeMeshSlot(VM_MESH_SLOT, mat4Mul(camBasis, localM), 0.0);
+      }
+
+      if (worldMeshDraws.length > 0 || drawBlenderVm){
+        gpuDevice.queue.writeBuffer(gpuMeshUniformBuf, 0, meshUniScratch);
+      }
+
+      // PASS 1: 2048x2048 Directional Sun Shadow Map (Brushes + Blender Oil-Yard Props + Articulated Bots!)
+      if (shadowCastCount > 0 || worldMeshDraws.length > 0){
         const sPass = enc.beginRenderPass({
           colorAttachments: [],
           depthStencilAttachment: {
@@ -1737,15 +1894,28 @@ window.__tw_ext.SnapEngine = function(el, io){
             depthClearValue: 1.0, depthLoadOp: 'clear', depthStoreOp: 'store',
           },
         });
-        sPass.setPipeline(gpuShadowPipeline);
-        sPass.setBindGroup(0, gpuShadowBindGroup);
-        sPass.setVertexBuffer(0, gpuVtxBuf);
-        sPass.setVertexBuffer(1, gpuInstBuf);
-        sPass.draw(36, shadowCastCount, 0, 0);
+        if (shadowCastCount > 0){
+          sPass.setPipeline(gpuShadowPipeline);
+          sPass.setBindGroup(0, gpuShadowBindGroup);
+          sPass.setVertexBuffer(0, gpuVtxBuf);
+          sPass.setVertexBuffer(1, gpuInstBuf);
+          sPass.draw(36, shadowCastCount, 0, 0);
+        }
+        if (worldMeshDraws.length > 0 && gpuMeshShadowPipeline){
+          sPass.setPipeline(gpuMeshShadowPipeline);
+          sPass.setBindGroup(0, gpuShadowBindGroup);
+          for (let d = 0; d < worldMeshDraws.length; d++){
+            const dr = worldMeshDraws[d];
+            sPass.setBindGroup(1, gpuMeshBindGroup, [dr.slot * MESH_SLOT_STRIDE]);
+            sPass.setVertexBuffer(0, dr.mesh.vb);
+            sPass.setIndexBuffer(dr.mesh.ib, 'uint32');
+            sPass.drawIndexed(dr.mesh.icount, 1, 0, 0, 0);
+          }
+        }
         sPass.end();
       }
 
-      // PASS 2: Desert Skybox + Shadow-Mapped PBR World
+      // PASS 2: Desert Skybox + Shadow-Mapped PBR World (Brushes + Blender Oil-Yard Props + Articulated Bots!)
       const colorView = gpuCtx.getCurrentTexture().createView();
       const depthView = gpuDepthTex.createView();
       const pass = enc.beginRenderPass({
@@ -1763,52 +1933,21 @@ window.__tw_ext.SnapEngine = function(el, io){
         pass.setVertexBuffer(1, gpuInstBuf);
         pass.draw(36, instCount, 0, 0);
       }
+      if (worldMeshDraws.length > 0 && gpuMeshWorldPipeline){
+        pass.setPipeline(gpuMeshWorldPipeline);
+        pass.setBindGroup(0, gpuBindGroup);
+        for (let d = 0; d < worldMeshDraws.length; d++){
+          const dr = worldMeshDraws[d];
+          pass.setBindGroup(1, gpuMeshBindGroup, [dr.slot * MESH_SLOT_STRIDE]);
+          pass.setVertexBuffer(0, dr.mesh.vb);
+          pass.setIndexBuffer(dr.mesh.ib, 'uint32');
+          pass.drawIndexed(dr.mesh.icount, 1, 0, 0, 0);
+        }
+      }
       pass.end();
 
       // PASS 3: Depth-Cleared First-Person Viewmodel (Blender .snapmesh PBR + zero wall clipping!)
-      const activeWMesh = weaponMeshes[frameState.weapon];
-      const hideScopeMesh = (frameState.weapon === 1 && frameState.ads > 0.78);
-      const drawBlenderVm = !!(gpuMeshVmPipeline && activeWMesh && frameState.mode === 1 && frameState.respawnT <= 0 && !hideScopeMesh);
       if (drawBlenderVm || vmInstCount > 0){
-        if (drawBlenderVm){
-          // Build exact right-handed camera world basis [R, U, -F] (det = +1)
-          const fX = dx, fY = dy, fZ = dz;
-          const rX = Math.cos(frameState.yaw), rY = 0, rZ = Math.sin(frameState.yaw);
-          const uX = rY * fZ - rZ * fY;
-          const uY = rZ * fX - rX * fZ;
-          const uZ = rX * fY - rY * fX;
-          const camBasis = mat4FromCamBasis(camX, camY, camZ, rX, rY, rZ, uX, uY, uZ, -fX, -fY, -fZ);
-
-          // Exact per-weapon sight height so ADS=1 puts optic/iron-sight dead-center on crosshair!
-          const wId = frameState.weapon;
-          const sightY = (wId === 0) ? 0.086 : (wId === 1 ? 0.084 : 0.070);
-          const hipX = (wId === 1) ? 0.19 : 0.175;
-          const hipY = (wId === 1) ? -0.175 : -0.165;
-          const hipZ = (wId === 1) ? 0.34 : 0.33;
-          const adsZ = (wId === 0) ? 0.24 : (wId === 1 ? 0.28 : 0.24);
-
-          const adsE = ads * ads * (3.0 - 2.0 * ads); // smoothstep ADS curve
-          const bobAmt = (1.0 - adsE * 0.88);
-          const bobX = Math.cos(frameState.bob) * 0.012 * bobAmt;
-          const bobY = Math.abs(Math.sin(frameState.bob)) * -0.010 * bobAmt;
-          const sprT = frameState.sprinting ? (1.0 - adsE) : 0.0;
-          const relSin = hudState.reloadFrac > 0 ? Math.sin(hudState.reloadFrac * Math.PI) : 0.0;
-          const boltSin = (wId === 1 && sniperBoltT > 0) ? Math.sin(Math.min(1.0, sniperBoltT / 0.55) * Math.PI) : 0.0;
-          const kickZ = frameState.recoilK * 0.048;
-
-          const lx = hipX * (1.0 - adsE) + bobX + vmSwayX * (1.0 - adsE * 0.75) - sprT * 0.095;
-          const ly = hipY * (1.0 - adsE) + (-sightY) * adsE + bobY + vmSwayY * (1.0 - adsE * 0.75) - sprT * 0.068 - relSin * 0.13;
-          const lz = -(hipZ * (1.0 - adsE) + adsZ * adsE - kickZ);
-
-          const rotX = frameState.recoilK * 0.075 - sprT * 0.18 - relSin * 0.38 + boltSin * 0.16;
-          const rotY = sprT * 0.48 - vmSwayX * 1.4 - relSin * 0.22;
-          const rotZ = -sprT * 0.24 + relSin * 0.42 + boltSin * 0.34;
-
-          const localM = mat4LocalEuler(lx, ly, lz, rotX, rotY, rotZ);
-          const modelMat = mat4Mul(camBasis, localM);
-          gpuDevice.queue.writeBuffer(gpuMeshUniformBuf, 0, modelMat);
-        }
-
         const vmPass = enc.beginRenderPass({
           colorAttachments: [{ view: colorView, loadOp: 'load', storeOp: 'store' }],
           depthStencilAttachment: { view: depthView, depthClearValue: 1.0, depthLoadOp: 'clear', depthStoreOp: 'store' },
@@ -1816,7 +1955,7 @@ window.__tw_ext.SnapEngine = function(el, io){
         if (drawBlenderVm){
           vmPass.setPipeline(gpuMeshVmPipeline);
           vmPass.setBindGroup(0, gpuBindGroup);
-          vmPass.setBindGroup(1, gpuMeshBindGroup);
+          vmPass.setBindGroup(1, gpuMeshBindGroup, [VM_MESH_SLOT * MESH_SLOT_STRIDE]);
           vmPass.setVertexBuffer(0, activeWMesh.vb);
           vmPass.setIndexBuffer(activeWMesh.ib, 'uint32');
           vmPass.drawIndexed(activeWMesh.icount, 1, 0, 0, 0);
@@ -1875,7 +2014,7 @@ window.__tw_ext.SnapEngine = function(el, io){
     radarCtx.lineWidth = 1;
     for (let i = 1; i < brushes.length; i++){
       const b = brushes[i];
-      if (b.cy > 4.2) continue;
+      if (b.cy > 4.2 || b.mat === 7) continue;
       const rx = cx + (b.cx - b.hx) * scale;
       const ry = cy + (b.cz - b.hz) * scale;
       const rw = b.hx * 2 * scale, rh = b.hz * 2 * scale;
@@ -2280,7 +2419,7 @@ window.__tw_ext.SnapEngine = function(el, io){
       if (hudState.evStreak === 1) showMedalBanner('UAV READY — PRESS [4]');
       else if (hudState.evStreak === 2) showMedalBanner('UAV ONLINE');
       else if (hudState.evStreak === 3) showMedalBanner('PRECISION AIRSTRIKE READY — [5]');
-      else if (hudState.evStreak === 4) showMedalBanner('ORBITAL STRIKE INBOUND');
+      else if (hudState.evStreak === 4){ showMedalBanner('PRECISION AIRSTRIKE INBOUND'); strikeJetT = 2.8; strikeBlastDone = 0; }
     }
     if (hudState.evDied > 0) pushKillfeed('HOSTILE ▸ OPERATOR', false);
 
@@ -2415,10 +2554,28 @@ window.__tw_ext.SnapEngine = function(el, io){
       lastSimMs = performance.now() - t0;
     }
 
-    // Smooth 2009 MW2 weapon sway inertia & sniper bolt-action cycle timer
-    vmSwayX += (Math.max(-0.028, Math.min(0.028, -pendingMouseDx * 0.00018)) - vmSwayX) * Math.min(1.0, dt * 11.0);
-    vmSwayY += (Math.max(-0.022, Math.min(0.022,  pendingMouseDy * 0.00018)) - vmSwayY) * Math.min(1.0, dt * 11.0);
+    // Authentic IW4 Sniper Hold Breath stamina (Shift / L3 while scoped!)
+    scopeHoldBreath = !!(activeInput && frameState.weapon === 1 && frameState.ads > 0.70 && btnSprint);
+    if (scopeHoldBreath){
+      scopeBreathRem = Math.max(0.0, scopeBreathRem - dt);
+    } else {
+      scopeBreathRem = Math.min(3.5, scopeBreathRem + dt * 0.75);
+    }
+
+    // Smooth 2009 MW2 weapon sway inertia (using actual per-frame look delta!) & sniper bolt-action cycle timer
+    vmSwayX += (Math.max(-0.028, Math.min(0.028, -dyaw * 0.36)) - vmSwayX) * Math.min(1.0, dt * 11.0);
+    vmSwayY += (Math.max(-0.022, Math.min(0.022, -dpitch * 0.32)) - vmSwayY) * Math.min(1.0, dt * 11.0);
     if (sniperBoltT > 0) sniperBoltT = Math.max(0, sniperBoltT - dt);
+    if (strikeJetT > 0){
+      strikeJetT = Math.max(0, strikeJetT - dt);
+      const prog = 1.0 - (strikeJetT / 2.8);
+      if (prog > 0.35 && strikeBlastDone < 4 && Math.floor((prog - 0.35) * 10) >= strikeBlastDone){
+        strikeBlastDone++;
+        const bx = -12 + strikeBlastDone * 6.5, bz = 10 - strikeBlastDone * 5.5;
+        spawnImpactBurst(bx, 0.3, bz, false);
+        spawnImpactBurst(bx + 1.4, 0.5, bz - 1.2, false);
+      }
+    }
     updateParticles(dt);
     renderFrame(ts * 0.001);
     updateHUD(dt);

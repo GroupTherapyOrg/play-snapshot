@@ -12,11 +12,12 @@ function _mw2_item(action::String, label::String; active::Bool=false, badge::Str
 end
 
 @island function PlayArena()
-    ready, set_ready = create_signal(Int32(1))
+    ready, set_ready = create_signal(Int32(2))
 
     Div(
         :class => "snap-stage",
         Symbol("data-snap-arena") => "1",
+        Symbol("data-snap-build") => "m5-oilyard-v2",
 
         # Full-viewport WebGPU / WebGL2 3D Arena Canvas
         Canvas(
@@ -312,6 +313,7 @@ end
                 Div(:class => "scope-h"),
                 Div(:class => "scope-v"),
                 Div(:class => "scope-dot"),
+                Div(:class => "scope-breath", "HOLD [SHIFT] / [L3] TO STEADY"),
             ),
 
             # Classic thin white black-outlined IW4 4-tick crosshair

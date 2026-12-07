@@ -24,7 +24,7 @@ Every milestone below is **self-contained, playable live on `http://127.0.0.1:80
 
 ---
 
-### Milestone 2 — WebGPU PBR Lighting, Real-Time 2048×2048 Shadow Maps & Desert Atmosphere
+### Milestone 2 — WebGPU PBR Lighting, Real-Time 2048×2048 Shadow Maps & Desert Atmosphere (DONE)
 **Goal:** Huge immediate leap in visual fidelity — transform flat-shaded boxes into sunlit, shadow-cast 2009 desert industrial rendering before we even swap in Blender meshes.
 
 1. **Directional Sun 2048×2048 Depth Shadow Map (PCF 3×3 Soft Shadows)** in `packages/SnapWebGPU/SnapWebGPU.jl`:
@@ -41,7 +41,7 @@ Every milestone below is **self-contained, playable live on `http://127.0.0.1:80
 
 ---
 
-### Milestone 3 — Headless Blender 3D Pipeline + High-Detail First-Person Weapons & Gloved Hands
+### Milestone 3 — Headless Blender 3D Pipeline + High-Detail First-Person Weapons & Gloved Hands (DONE)
 **Goal:** Replace blocky box guns with real multi-part beveled 3D weapons modeled in headless Blender (`bpy`), exported to our compact binary `.snapmesh` format, and rendered in WebGPU with true IW4 ADS sight alignment.
 
 1. **Headless Blender Asset Pipeline (`tools/blender/`)**:
@@ -62,7 +62,7 @@ Every milestone below is **self-contained, playable live on `http://127.0.0.1:80
 
 ---
 
-### Milestone 4 — Exact Marvel4 / Den Kirson Combat Precision + Articulated 3D Tactical Operators
+### Milestone 4 — Exact Marvel4 / Den Kirson Combat Precision + Articulated 3D Tactical Operators (DONE)
 **Goal:** Dial gunplay and enemy silhouettes to 1-to-1 IW4 precision.
 
 1. **Exact Marvel4 / Den Kirson Mechanics in `SnapSim.jl`** (from datamined 2009 IW4 tables):
@@ -84,7 +84,7 @@ Every milestone below is **self-contained, playable live on `http://127.0.0.1:80
 
 ---
 
-### Milestone 5 — Clean-Room Desert Oil-Yard Arena Map (Exact 12-Zone Rust Scale, Verticality & Sightlines)
+### Milestone 5 — Clean-Room Desert Oil-Yard Arena Map (Exact 12-Zone Rust Scale, Verticality & Sightlines) (DONE)
 **Goal:** Build the complete, iconic `~38–40 m` (`1500×1500 u`) square desert oil-rig yard in headless Blender + matching `SnapSim.jl` collision brushes & **real ladder-climbing physics**!
 
 1. **Exact 12-Zone Compass Architecture (`tools/blender/build_oilyard.py` + `SnapSim.jl`)**:

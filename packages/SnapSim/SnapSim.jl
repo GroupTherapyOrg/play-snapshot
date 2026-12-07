@@ -4,7 +4,7 @@
 
 const IW4_U = 0.0254
 
-const SNAP_MAX_BRUSHES = Int32(64)
+const SNAP_MAX_BRUSHES = Int32(96)
 const SNAP_NUM_BOTS    = Int32(6)
 const SNAP_NUM_WPS     = Int32(16)
 const SNAP_MAX_TRACERS = Int32(20)
@@ -40,7 +40,7 @@ const IW4_JUMP_HEIGHT           = 39.0 * IW4_U           # jump_height = 39 u (0
 const IW4_JUMP_VEL              = 249.7999199 * IW4_U    # sqrt(2 * 800 * 39) u/s = 6.3449 m/s
 const IW4_STEP_SIZE             = 18.0 * IW4_U           # jump_stepSize = 18 u (0.4572 m)
 const IW4_PITCH_MAX             = 1.4835298641951802     # player_view_pitch_up/down = 85 deg
-const ARENA_LIMIT               = 21.3
+const ARENA_LIMIT               = 19.2
 
 # Stance enum: 0 = Standing, 1 = Crouching, 2 = Prone
 const STANCE_STAND  = Int32(0)
@@ -74,6 +74,8 @@ mutable struct SnapSimState
     sprinting::Int32
     sprint_rem::Float64  # 0..4.0s sprint stamina
     land_slow::Float64   # jump_slowdownEnable timer
+    sprint_out::Float64  # exact IW4 300ms sprintOutTime
+    on_ladder::Int32     # 1 when climbing a mat==7 ladder
     bob_phase::Float64
     step_accum::Float64
 
@@ -185,7 +187,7 @@ end
 function create_empty_snap_state()::SnapSimState
     return SnapSimState(
         Int32(0), Int32(948271), 0.0, Int32(0), 600.0,
-        0.0, 0.0, 17.5, 0.0, 0.0, 0.0, 0.0, 0.0, PLR_STAND_EYE, Int32(1), STANCE_STAND, Int32(0), IW4_SPRINT_TIME, 0.0, 0.0, 0.0,
+        0.0, 0.0, 17.2, 0.0, 0.0, 0.0, 0.0, 0.0, PLR_STAND_EYE, Int32(1), STANCE_STAND, Int32(0), IW4_SPRINT_TIME, 0.0, 0.0, Int32(0), 0.0, 0.0,
         Int32(0), Int32(0), Int32(0),
         100.0, 100.0, 0.0, 0.0, 0.0, 0.0,
         WEAP_CARBINE, 0.0, 0.0, 0.0, 0.0, 0.0, 2.03, 0.0, Int32(0), 0.0, 0.0,
@@ -230,8 +232,8 @@ end
 
 @inline function weap_ads_time(w::Int32, perk1::Int32)::Float64
     base = w == WEAP_SNIPER ? 0.40 : (w == WEAP_SMG ? 0.20 : 0.25)
-    # Sleight of Hand Pro (perk1 == 0) halves ADS time identically to MW2!
-    return perk1 == Int32(0) ? (base * 0.5) : base
+    # Exact Marvel4 Sleight of Hand Pro: +50% ADS speed (time / 1.5: 250->167ms, 400->267ms, 200->133ms)
+    return perk1 == Int32(0) ? (base / 1.5) : base
 end
 
 @inline function weap_reload_time(w::Int32, perk1::Int32)::Float64
@@ -240,26 +242,44 @@ end
 end
 
 @inline function weap_mobility(w::Int32)::Float64
-    # Exact MW2 weapon mobility scales: SMG 100%, AR/Sniper 95%
-    return w == WEAP_SMG ? 1.00 : 0.95
+    # Exact Marvel4 mobility scales: M4A1 95%, Intervention 100%, UMP45 100%
+    return w == WEAP_CARBINE ? 0.95 : 1.00
 end
 
 @inline function weap_ads_move_scale(w::Int32)::Float64
+    # Exact Marvel4 ADS strafe scales: M4A1 38%, Intervention 40%, UMP45 80%
     if w == WEAP_SNIPER
         return 0.40
     elseif w == WEAP_SMG
         return 0.80
     end
-    return 0.40
+    return 0.38
 end
 
-# Exact IW4 distance-interpolated damage + body/head multipliers + Stopping Power (1.4x)
-@inline function weap_damage_at(w::Int32, dist_m::Float64, headshot::Bool, perk2::Int32)::Float64
+@inline function weap_centerspeed(w::Int32)::Float64
+    # Exact Marvel4 centerspeed: M4A1 1500, Intervention 500, UMP45 1600
+    if w == WEAP_SNIPER
+        return 5.0
+    elseif w == WEAP_SMG
+        return 16.0
+    end
+    return 15.0
+end
+
+@inline function weap_sprint_out_time(perk2::Int32)::Float64
+    # Exact IW4 sprintOutTime = 300ms (shortened by Lightweight Pro to 180ms)
+    return perk2 == Int32(1) ? 0.18 : 0.30
+end
+
+# Exact IW4 distance-interpolated damage + 3-zone hitboxes + Stopping Power (1.4x)
+# hit_zone: 3 = head, 2 = upper chest/neck, 1 = stomach, 0 = limbs
+@inline function weap_damage_zone(w::Int32, dist_m::Float64, hit_zone::Int32, perk2::Int32)::Float64
     dist_u = dist_m / IW4_U
     base = 30.0
     if w == WEAP_SNIPER
-        # Intervention: 70-70 at all ranges; 1.5x head/neck/upper chest -> 105 (1-shot kill!)
-        base = 70.0 * 1.5
+        # Intervention: 70-70 all ranges; 1.5x head/neck/chest (105 1-shot!), 1.1x stomach (77 / 107.8 w/ SP), 1.0x limbs
+        mult = hit_zone >= Int32(2) ? 1.5 : (hit_zone == Int32(1) ? 1.1 : 1.0)
+        base = 70.0 * mult
     elseif w == WEAP_SMG
         # UMP45: 40 up to 600u, drops linearly to 35 at 850u (always 3-shot max!)
         if dist_u <= 600.0
@@ -270,7 +290,7 @@ end
             t = (dist_u - 600.0) / 250.0
             base = 40.0 - 5.0 * t
         end
-        if headshot; base *= 1.4; end
+        if hit_zone == Int32(3); base *= 1.4; end
     else
         # M4A1: 30 up to 1500u, drops linearly to 20 at 2000u; 1.4x head
         if dist_u <= 1500.0
@@ -281,13 +301,17 @@ end
             t = (dist_u - 1500.0) / 500.0
             base = 30.0 - 10.0 * t
         end
-        if headshot; base *= 1.4; end
+        if hit_zone == Int32(3); base *= 1.4; end
     end
     # Stopping Power (perk2 == 0) -> exact 1.4x damage multiplier
     if perk2 == Int32(0)
         base *= 1.4
     end
     return base
+end
+
+@inline function weap_damage_at(w::Int32, dist_m::Float64, headshot::Bool, perk2::Int32)::Float64
+    return weap_damage_zone(w, dist_m, headshot ? Int32(3) : Int32(2), perk2)
 end
 
 @inline function weap_is_auto(w::Int32)::Bool
@@ -308,103 +332,148 @@ function _add_brush!(st::SnapSimState, cx::Float64, cy::Float64, cz::Float64, hx
     return nothing
 end
 
-# Build clean-room 3-lane compact arena: YARD-09
+# Build clean-room 12-zone Desert Oil-Yard (~40x40m / ~1500x1500u, exact 2009 Rust scale, verticality & sightlines)
+# Material IDs: 1=Sand, 2=Concrete, 3=Rust Steel/Red Container, 4=Hazard, 5=Refinery Steel/Grating,
+#               6=Olive Crate, 7=Climbable Steel Ladder (non-blocking climb volume), 8=Blue Container
 function _build_yard09_map!(st::SnapSimState)::Nothing
     st.brush_count = Int32(0)
-    # Ground slab
-    _add_brush!(st, 0.0, -0.3, 0.0, 24.0, 0.3, 24.0, Int32(1))
-    # Outer perimeter walls (+/-22m)
-    _add_brush!(st, 0.0, 2.6, -22.2, 22.8, 2.6, 0.6, Int32(2))
-    _add_brush!(st, 0.0, 2.6,  22.2, 22.8, 2.6, 0.6, Int32(2))
-    _add_brush!(st, -22.2, 2.6, 0.0, 0.6, 2.6, 22.8, Int32(2))
-    _add_brush!(st,  22.2, 2.6, 0.0, 0.6, 2.6, 22.8, Int32(2))
-    # Hazard bands
-    _add_brush!(st, 0.0, 5.35, -22.2, 22.8, 0.2, 0.65, Int32(4))
-    _add_brush!(st, 0.0, 5.35,  22.2, 22.8, 0.2, 0.65, Int32(4))
-    _add_brush!(st, -22.2, 5.35, 0.0, 0.65, 0.2, 22.8, Int32(4))
-    _add_brush!(st,  22.2, 5.35, 0.0, 0.65, 0.2, 22.8, Int32(4))
 
-    # CENTRAL COMMAND TOWER
-    _add_brush!(st, -3.2, 3.0, -3.2, 0.38, 3.0, 0.38, Int32(5))
-    _add_brush!(st,  3.2, 3.0, -3.2, 0.38, 3.0, 0.38, Int32(5))
-    _add_brush!(st, -3.2, 3.0,  3.2, 0.38, 3.0, 0.38, Int32(5))
-    _add_brush!(st,  3.2, 3.0,  3.2, 0.38, 3.0, 0.38, Int32(5))
-    _add_brush!(st, 0.0, 2.28, 0.0, 3.6, 0.16, 3.6, Int32(5))
-    _add_brush!(st, 0.0, 5.9, 0.0, 3.8, 0.18, 3.8, Int32(4))
-    # Chest-high 48-unit cover parapets on N & S edges (1.22 m = exact IW4 stand headglitch cover!)
-    _add_brush!(st, -1.6, 2.95, -3.4, 1.3, 0.52, 0.18, Int32(5))
-    _add_brush!(st,  1.6, 2.95, -3.4, 1.3, 0.52, 0.18, Int32(5))
-    _add_brush!(st, -1.6, 2.95,  3.4, 1.3, 0.52, 0.18, Int32(5))
-    _add_brush!(st,  1.6, 2.95,  3.4, 1.3, 0.52, 0.18, Int32(5))
-    _add_brush!(st, 0.0, 0.60, 0.0, 1.0, 0.60, 1.0, Int32(2))
+    # 0. Desert Sand Floor & Perimeter Concrete Compound Walls (+/-20m -> ~38.4m longshot sightlines!)
+    _add_brush!(st, 0.0, -0.35, 0.0, 22.0, 0.35, 22.0, Int32(1))
+    _add_brush!(st,  0.0, 2.5, -20.2, 20.8, 2.5, 0.5, Int32(2)) # North wall
+    _add_brush!(st,  0.0, 2.5,  20.2, 20.8, 2.5, 0.5, Int32(2)) # South wall
+    _add_brush!(st, -20.2, 2.5,  0.0, 0.5, 2.5, 20.8, Int32(2)) # West wall
+    _add_brush!(st,  20.2, 2.5,  0.0, 0.5, 2.5, 20.8, Int32(2)) # East wall
+    _add_brush!(st,  0.0, 5.15, -20.2, 20.8, 0.16, 0.55, Int32(4))
+    _add_brush!(st,  0.0, 5.15,  20.2, 20.8, 0.16, 0.55, Int32(4))
+    _add_brush!(st, -20.2, 5.15,  0.0, 0.55, 0.16, 20.8, Int32(4))
+    _add_brush!(st,  20.2, 5.15,  0.0, 0.55, 0.16, 20.8, Int32(4))
 
-    # Stepped ramps (<18u = 0.457m step height so IW4 jump_stepSize walks right up smoothly!)
-    _add_brush!(st, -8.2, 0.20, 0.0, 0.65, 0.20, 1.25, Int32(4))
-    _add_brush!(st, -7.2, 0.40, 0.0, 0.65, 0.40, 1.25, Int32(5))
-    _add_brush!(st, -6.2, 0.60, 0.0, 0.65, 0.60, 1.25, Int32(5))
-    _add_brush!(st, -5.2, 0.80, 0.0, 0.65, 0.80, 1.25, Int32(5))
-    _add_brush!(st, -4.3, 1.02, 0.0, 0.65, 1.02, 1.25, Int32(4))
+    # =========================================================================
+    # ZONE 1: CENTRAL 3-TIER REFINERY TOWER (x in [-3.2, 3.2], z in [-3.2, 3.2])
+    # =========================================================================
+    # 4 heavy vertical steel I-beam corner legs (rising 5.6m to top deck)
+    _add_brush!(st, -3.0, 2.85, -3.0, 0.32, 2.85, 0.32, Int32(5))
+    _add_brush!(st,  3.0, 2.85, -3.0, 0.32, 2.85, 0.32, Int32(5))
+    _add_brush!(st, -3.0, 2.85,  3.0, 0.32, 2.85, 0.32, Int32(5))
+    _add_brush!(st,  3.0, 2.85,  3.0, 0.32, 2.85, 0.32, Int32(5))
+    # Under-tower concrete foundation & dark low-clearance crouch/prone crawlspace (ceiling bottom at y=1.32m!)
+    _add_brush!(st, -1.8, 0.66,  0.0, 0.72, 0.66, 2.2, Int32(2)) # West crawlspace side block
+    _add_brush!(st,  1.8, 0.66,  0.0, 0.72, 0.66, 2.2, Int32(2)) # East crawlspace side block
+    _add_brush!(st,  0.0, 1.56,  0.0, 2.45, 0.24, 2.2, Int32(5)) # Crawlspace ceiling slab (1.32m headroom -> crouch/prone!)
+    # Mid wrap-around grated platform (y = 2.55m top)
+    _add_brush!(st,  0.0, 2.43,  0.0, 3.35, 0.12, 3.35, Int32(5))
+    # Mid-deck chest-high 48u (1.22m) guardrails (leaving N pipe bridge, W pipe ramp, S ladder & E side ladder open!)
+    _add_brush!(st, -2.1, 3.08, -3.25, 0.95, 0.52, 0.14, Int32(5))
+    _add_brush!(st,  2.1, 3.08, -3.25, 0.95, 0.52, 0.14, Int32(5))
+    _add_brush!(st, -2.1, 3.08,  3.25, 0.95, 0.52, 0.14, Int32(5))
+    _add_brush!(st,  2.1, 3.08,  3.25, 0.95, 0.52, 0.14, Int32(5))
+    _add_brush!(st,  3.25, 3.08, -1.4, 0.14, 0.52, 1.55, Int32(5))
+    # Exposed Top Sniper Nest Deck (y = 5.35m top) + corner cover plates (open on South for main ladder!)
+    _add_brush!(st,  0.0, 5.23,  0.0, 3.15, 0.12, 3.15, Int32(4))
+    _add_brush!(st, -1.7, 5.85, -3.05, 1.15, 0.50, 0.12, Int32(5))
+    _add_brush!(st,  1.7, 5.85, -3.05, 1.15, 0.50, 0.12, Int32(5))
+    _add_brush!(st, -3.05, 5.85,  0.0, 0.12, 0.50, 1.85, Int32(5))
+    _add_brush!(st,  3.05, 5.85,  0.0, 0.12, 0.50, 1.85, Int32(5))
+    # West Stepped Exhaust Pipe Ramp (ground x=-8.8 -> mid-tower y=2.55m, step size 0.42m < IW4_STEP_SIZE!)
+    _add_brush!(st, -8.3, 0.21, 0.0, 0.65, 0.21, 0.85, Int32(3))
+    _add_brush!(st, -7.3, 0.42, 0.0, 0.65, 0.42, 0.85, Int32(3))
+    _add_brush!(st, -6.3, 0.63, 0.0, 0.65, 0.63, 0.85, Int32(3))
+    _add_brush!(st, -5.3, 0.84, 0.0, 0.65, 0.84, 0.85, Int32(3))
+    _add_brush!(st, -4.3, 1.05, 0.0, 0.65, 1.05, 0.85, Int32(3))
+    _add_brush!(st, -3.6, 1.24, 0.0, 0.48, 1.24, 0.85, Int32(4))
+    # Climbable Steel Ladders (mat = 7 -> non-solid climb triggers, cleanly flush outside deck edges!)
+    _add_brush!(st,  0.0, 2.75,  3.56, 0.44, 2.75, 0.22, Int32(7)) # Main central tower ladder (ground -> top nest 5.5m!)
+    _add_brush!(st,  3.56, 1.35, 1.60, 0.22, 1.35, 0.44, Int32(7)) # East Maintenance side ladder (ground -> mid deck 2.55m!)
 
-    _add_brush!(st, 8.2, 0.20, 0.0, 0.65, 0.20, 1.25, Int32(4))
-    _add_brush!(st, 7.2, 0.40, 0.0, 0.65, 0.40, 1.25, Int32(5))
-    _add_brush!(st, 6.2, 0.60, 0.0, 0.65, 0.60, 1.25, Int32(5))
-    _add_brush!(st, 5.2, 0.80, 0.0, 0.65, 0.80, 1.25, Int32(5))
-    _add_brush!(st, 4.3, 1.02, 0.0, 0.65, 1.02, 1.25, Int32(4))
+    # =========================================================================
+    # ZONE 2 & 3: NORTH ELEVATED PIPELINE + NW OIL DERRICK
+    # =========================================================================
+    # Walkable Elevated Northern Pipeline Deck (z = -12.8, top y = 2.55m) + connector bridge into Tower mid-deck
+    _add_brush!(st, -0.5, 2.38, -12.8, 13.8, 0.17, 0.65, Int32(3))
+    _add_brush!(st,  0.0, 2.38,  -8.0, 0.62, 0.17, 4.9,  Int32(3))
+    # NW Oil Derrick elevated corner deck (y = 2.45m) + sheltered tunnel underneath + sloped corner ascent pipe!
+    _add_brush!(st, -14.8, 2.30, -14.8, 3.0, 0.15, 2.6, Int32(5))
+    _add_brush!(st, -17.5, 1.15, -14.8, 0.35, 1.15, 2.5, Int32(5)) # Derrick west support wall (creates ground tunnel!)
+    _add_brush!(st, -14.8, 1.15, -17.1, 2.9, 1.15, 0.35, Int32(2))
+    # Sloped NW corner pipe steps climbing from z=-7.8 up to NW Oil Derrick (y=2.45m)
+    _add_brush!(st, -15.0, 0.21,  -8.0, 0.72, 0.21, 0.65, Int32(3))
+    _add_brush!(st, -15.0, 0.42,  -9.0, 0.72, 0.42, 0.65, Int32(3))
+    _add_brush!(st, -15.0, 0.63, -10.0, 0.72, 0.63, 0.65, Int32(3))
+    _add_brush!(st, -15.0, 0.84, -11.0, 0.72, 0.84, 0.65, Int32(3))
+    _add_brush!(st, -15.0, 1.05, -12.0, 0.72, 1.05, 0.65, Int32(3))
 
-    # WEST LANE
-    _add_brush!(st, -13.5, 1.45, -8.5, 1.6, 1.45, 4.0, Int32(3))
-    _add_brush!(st, -14.0, 1.45,  8.2, 3.6, 1.45, 1.55, Int32(6))
-    _add_brush!(st, -13.5, 0.61,  0.5, 0.55, 0.61, 2.4, Int32(2))
-    _add_brush!(st, -18.2, 0.72, -1.5, 0.9, 0.72, 0.9, Int32(6))
-    _add_brush!(st, -18.2, 1.95, -1.5, 0.7, 0.55, 0.7, Int32(3))
+    # =========================================================================
+    # ZONE 4 & 5: WEST BLUE CONTAINERS (ONE HOLLOW WALK-THROUGH!) + SW LOADING DOCK
+    # =========================================================================
+    # North solid Blue Shipping Container (climbable top via side crate!)
+    _add_brush!(st, -14.2, 1.32, -3.6, 1.45, 1.32, 3.1, Int32(8))
+    # South HOLLOW Walk-Through Blue Shipping Container (x=-14.2, z in [1.2, 7.6]: left wall + right wall + roof!)
+    _add_brush!(st, -15.55, 1.32, 4.4, 0.16, 1.32, 3.2, Int32(8)) # West wall
+    _add_brush!(st, -12.85, 1.32, 4.4, 0.16, 1.32, 3.2, Int32(8)) # East wall
+    _add_brush!(st, -14.20, 2.52, 4.4, 1.50, 0.14, 3.2, Int32(8)) # Roof (2.38m interior walk-through clearance!)
+    # SW Loading Dock protected spawn container + barrier crates
+    _add_brush!(st, -13.6, 1.32, 14.8, 3.6, 1.32, 1.35, Int32(6))
+    _add_brush!(st, -16.8, 0.61, 10.6, 1.2, 0.61, 0.85, Int32(2))
+    _add_brush!(st, -10.5, 0.61,  1.2, 0.65, 0.61, 1.85, Int32(2))
 
-    # EAST LANE
-    _add_brush!(st, 13.8, 1.45, -8.2, 3.6, 1.45, 1.55, Int32(6))
-    _add_brush!(st, 13.5, 1.45,  8.5, 1.6, 1.45, 4.0, Int32(3))
-    _add_brush!(st, 17.5, 1.75, 0.0, 1.65, 1.75, 1.65, Int32(5))
-    _add_brush!(st, 17.5, 3.65, 0.0, 1.75, 0.22, 1.75, Int32(4))
-    _add_brush!(st, 12.6, 0.61, -0.5, 0.55, 0.61, 2.3, Int32(2))
+    # =========================================================================
+    # ZONE 6, 7 & 8: SOUTH GENERATORS, CONTROL ROOM & MAINTENANCE
+    # =========================================================================
+    # Generators (climbable machinery housing south-west of tower)
+    _add_brush!(st, -5.4, 0.92, 10.2, 2.1, 0.92, 1.35, Int32(5))
+    _add_brush!(st, -5.4, 0.44,  8.3, 1.2, 0.44, 0.65, Int32(6)) # Step crate onto Generators
+    # Control Room (compact central-south structure with jumpable roof)
+    _add_brush!(st,  0.2, 1.22, 11.4, 2.1, 1.22, 1.65, Int32(2))
+    _add_brush!(st,  0.2, 2.50, 11.4, 2.2, 0.10, 1.75, Int32(5))
+    # Maintenance crates & headglitch cover south-east of tower (right beside East side ladder!)
+    _add_brush!(st,  5.6, 0.61,  9.8, 1.5, 0.61, 0.95, Int32(6))
+    _add_brush!(st,  6.2, 0.61,  5.2, 0.95, 0.61, 1.1, Int32(3))
 
-    # NORTH & SOUTH SPAWN COVER
-    _add_brush!(st,  0.0, 1.25, -13.8, 3.6, 1.25, 0.65, Int32(2))
-    _add_brush!(st, -7.2, 0.61, -15.5, 2.1, 0.61, 0.55, Int32(2))
-    _add_brush!(st,  7.2, 0.61, -15.5, 2.1, 0.61, 0.55, Int32(2))
-    _add_brush!(st, -17.5, 1.35, -17.0, 1.8, 1.35, 1.8, Int32(5))
-    _add_brush!(st,  17.5, 1.35, -17.0, 1.8, 1.35, 1.8, Int32(5))
+    # =========================================================================
+    # ZONE 9: SE FUEL DEPOT (CYLINDRICAL OIL SILOS + TANKER TRUCK COLLISION)
+    # =========================================================================
+    # Twin cylindrical silo collision cores (mat=9: solid collider, hidden once oilyard_props.snapmesh loads!)
+    _add_brush!(st, 14.6, 2.20, 14.5, 1.45, 2.20, 1.45, Int32(9))
+    _add_brush!(st, 14.6, 1.80, 10.6, 1.45, 1.80, 1.45, Int32(9))
+    # Desert Fuel Tanker Truck collision hull (mat=9: solid collider, visual rendered by oilyard_props.snapmesh!)
+    _add_brush!(st, 10.2, 1.18, 14.0, 2.55, 1.18, 0.98, Int32(9))
 
-    _add_brush!(st,  0.0, 1.25,  13.8, 3.6, 1.25, 0.65, Int32(2))
-    _add_brush!(st, -7.2, 0.61,  15.5, 2.1, 0.61, 0.55, Int32(2))
-    _add_brush!(st,  7.2, 0.61,  15.5, 2.1, 0.61, 0.55, Int32(2))
-    _add_brush!(st, -17.5, 1.35, 17.0, 1.8, 1.35, 1.8, Int32(5))
-    _add_brush!(st,  17.5, 1.35, 17.0, 1.8, 1.35, 1.8, Int32(5))
-
-    # Diagonal mid-field headglitch crates (exact 48u = 1.22m standing cover!)
-    _add_brush!(st, -6.5, 0.61, -7.8, 1.1, 0.61, 1.1, Int32(3))
-    _add_brush!(st,  6.5, 0.61, -7.8, 1.1, 0.61, 1.1, Int32(6))
-    _add_brush!(st, -6.5, 0.61,  7.8, 1.1, 0.61, 1.1, Int32(6))
-    _add_brush!(st,  6.5, 0.61,  7.8, 1.1, 0.61, 1.1, Int32(3))
+    # =========================================================================
+    # ZONE 10, 11 & 12: EAST RED CONTAINERS, COMMS L-SHACK & NE FRONT GATE
+    # =========================================================================
+    # Red Shipping Container (East lane, climbable via olive crate step!)
+    _add_brush!(st, 14.6, 1.32,  1.8, 1.45, 1.32, 3.6, Int32(3))
+    _add_brush!(st, 12.6, 0.61,  1.8, 0.65, 0.61, 1.25, Int32(6)) # Peek/climb crate into Maintenance
+    # Comms Station (compact concrete L-shack breaking up Pipeline sightlines)
+    _add_brush!(st, 13.0, 1.48, -7.8, 2.2, 1.48, 1.65, Int32(2))
+    _add_brush!(st, 13.0, 3.04, -7.8, 2.3, 0.12, 1.75, Int32(5))
+    # NE Front Gate open spawn barriers + north-center cover
+    _add_brush!(st, 15.2, 0.61, -15.2, 1.8, 0.61, 0.55, Int32(2))
+    _add_brush!(st,  6.8, 0.61,  -8.2, 1.3, 0.61, 0.65, Int32(2))
+    _add_brush!(st, -6.8, 0.61,  -7.8, 1.1, 0.61, 1.10, Int32(6))
     return nothing
 end
 
 function _build_waypoints!(st::SnapSimState)::Nothing
     wx = st.wp_x; wy = st.wp_y; wz = st.wp_z
     @inbounds begin
-        wx[1] = -18.0; wy[1] = 0.0; wz[1] = -12.0
-        wx[2] = -18.0; wy[2] = 0.0; wz[2] =  12.0
-        wx[3] =  18.0; wy[3] = 0.0; wz[3] = -12.0
-        wx[4] =  18.0; wy[4] = 0.0; wz[4] =  12.0
-        wx[5] =  -9.8; wy[5] = 0.0; wz[5] =  -9.8
-        wx[6] =   9.8; wy[6] = 0.0; wz[6] =  -9.8
-        wx[7] =  -9.8; wy[7] = 0.0; wz[7] =   9.8
-        wx[8] =   9.8; wy[8] = 0.0; wz[8] =   9.8
-        wx[9] =   0.0; wy[9] = 0.0; wz[9] = -18.2
-        wx[10]=   0.0; wy[10]= 0.0; wz[10]=  18.2
-        wx[11]= -10.2; wy[11]= 0.0; wz[11]=   0.0
-        wx[12]=  10.2; wy[12]= 0.0; wz[12]=   0.0
-        wx[13]=   0.0; wy[13]= 0.0; wz[13]=  -8.2
-        wx[14]=   0.0; wy[14]= 0.0; wz[14]=   8.2
-        wx[15]= -12.5; wy[15]= 0.0; wz[15]= -18.0
-        wx[16]=  12.5; wy[16]= 0.0; wz[16]=  18.0
+        wx[1] = -16.8; wy[1] = 0.0; wz[1] = -10.5  # NW Oil Derrick approach
+        wx[2] = -14.2; wy[2] = 0.0; wz[2] =   4.4  # Inside Hollow Blue Container!
+        wx[3] = -16.5; wy[3] = 0.0; wz[3] =  17.5  # SW Loading Dock
+        wx[4] =  -8.5; wy[4] = 0.0; wz[4] =  15.5  # South-West lane
+        wx[5] =   0.2; wy[5] = 0.0; wz[5] =  16.8  # South behind Control Room
+        wx[6] =   8.2; wy[6] = 0.0; wz[6] =  17.4  # SE Fuel Depot South
+        wx[7] =  17.6; wy[7] = 0.0; wz[7] =   7.8  # East lane South
+        wx[8] =  17.4; wy[8] = 0.0; wz[8] =  -3.5  # East lane North
+        wx[9] =  16.8; wy[9] = 0.0; wz[9] = -17.2  # NE Front Gate
+        wx[10]=   6.5; wy[10]= 0.0; wz[10]= -16.8  # North Pipeline East
+        wx[11]=  -6.5; wy[11]= 0.0; wz[11]= -16.8  # North Pipeline West
+        wx[12]=  -9.5; wy[12]= 0.0; wz[12]=  -3.2  # West Mid Yard
+        wx[13]=   9.2; wy[13]= 0.0; wz[13]=  -2.2  # East Mid Yard
+        wx[14]=   9.2; wy[14]= 0.0; wz[14]=   6.2  # Maintenance
+        wx[15]=  -9.2; wy[15]= 0.0; wz[15]=   6.8  # Generators West
+        wx[16]=   0.0; wy[16]= 0.0; wz[16]=  -6.8  # North of Tower
     end
     return nothing
 end
@@ -545,6 +614,9 @@ function world_raycast(
     n = st.brush_count
     i = Int32(1)
     while i <= n
+        @inbounds if st.b_mat[i] == Int32(7)
+            i += Int32(1); continue
+        end
         @inbounds t = ray_aabb_t(
             ox, oy, oz, dx, dy, dz,
             st.b_cx[i], st.b_cy[i], st.b_cz[i],
@@ -564,6 +636,9 @@ function _collides_world(st::SnapSimState, x::Float64, y::Float64, z::Float64, r
     n = st.brush_count
     i = Int32(1)
     while i <= n
+        @inbounds if st.b_mat[i] == Int32(7)
+            i += Int32(1); continue
+        end
         @inbounds begin
             cy = st.b_cy[i]; hy = st.b_hy[i]
             if (cy + hy) > y + 0.005
@@ -582,6 +657,9 @@ function _floor_height_under(st::SnapSimState, x::Float64, y::Float64, z::Float6
     n = st.brush_count
     i = Int32(1)
     while i <= n
+        @inbounds if st.b_mat[i] == Int32(7)
+            i += Int32(1); continue
+        end
         @inbounds begin
             cx = st.b_cx[i]; cz = st.b_cz[i]
             hx = st.b_hx[i]; hz = st.b_hz[i]
@@ -595,6 +673,20 @@ function _floor_height_under(st::SnapSimState, x::Float64, y::Float64, z::Float6
         i += Int32(1)
     end
     return best
+end
+
+function _ladder_top_if_touching(st::SnapSimState, x::Float64, y::Float64, z::Float64, r::Float64, h::Float64)::Float64
+    n = st.brush_count
+    i = Int32(1)
+    while i <= n
+        @inbounds if st.b_mat[i] == Int32(7)
+            if aabb_overlap(x, y, y + h, z, r + 0.14, st.b_cx[i], st.b_cy[i], st.b_cz[i], st.b_hx[i], st.b_hy[i], st.b_hz[i])
+                return st.b_cy[i] + st.b_hy[i]
+            end
+        end
+        i += Int32(1)
+    end
+    return -1.0
 end
 
 function _move_horizontal_step(st::SnapSimState, x::Float64, y::Float64, z::Float64, dx::Float64, dz::Float64, r::Float64, h::Float64)::Tuple{Float64, Float64, Float64}
@@ -634,15 +726,15 @@ function snap_start_match!(st::SnapSimState, weapon_id::Int32)::Nothing
     ensure_snap_buffers!(st)
     st.mode = Int32(1)
     st.match_time = 600.0
-    st.px = 0.0; st.py = 0.0; st.pz = 18.0
+    st.px = -9.6; st.py = 0.0; st.pz = 15.8
     st.vx = 0.0; st.vy = 0.0; st.vz = 0.0
-    st.yaw = 0.0; st.pitch = 0.0
+    st.yaw = 0.46; st.pitch = 0.04
     st.eye_h = PLR_STAND_EYE
     st.grounded = Int32(1)
     st.stance = STANCE_STAND
     st.sprinting = Int32(0)
     st.sprint_rem = IW4_SPRINT_TIME
-    st.land_slow = 0.0
+    st.land_slow = 0.0; st.sprint_out = 0.0; st.on_ladder = Int32(0)
     st.hp = 100.0; st.regen_delay = 0.0; st.hurt_flash = 0.0; st.respawn_timer = 0.0
     st.weapon = weapon_id >= Int32(0) && weapon_id <= Int32(2) ? weapon_id : WEAP_CARBINE
     st.ads = 0.0; st.recoil_pitch = 0.0; st.recoil_kick = 0.0
@@ -759,12 +851,15 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
     st.muzzle_flash = 0.065
     st.ev_shot = w + Int32(1)
 
-    kick_p = w == WEAP_SNIPER ? 0.058 : (w == WEAP_SMG ? 0.015 : 0.017)
+    ox = st.px; oy = st.py + st.eye_h; oz = st.pz
+    # Bullet fires along the player's current sightline FIRST, then exact Marvel4 viewkick kicks AFTER the shot!
+    eff_pitch = snap_clamp(st.pitch + st.recoil_pitch * 0.45, -IW4_PITCH_MAX, IW4_PITCH_MAX)
+
+    uk, rk = snap_rand01(st.rng); st.rng = rk
+    # Exact Marvel4 viewkick: Sniper always kicks up (+30..+85), M4 (-30..+50), UMP (-40..+75)
+    kick_p = w == WEAP_SNIPER ? (0.042 + uk * 0.046) : (w == WEAP_SMG ? (-0.004 + uk * 0.024) : (-0.002 + uk * 0.019))
     st.recoil_pitch += kick_p
     st.recoil_kick = w == WEAP_SNIPER ? 1.0 : 0.65
-
-    ox = st.px; oy = st.py + st.eye_h; oz = st.pz
-    eff_pitch = snap_clamp(st.pitch + st.recoil_pitch * 0.45, -IW4_PITCH_MAX, IW4_PITCH_MAX)
 
     # Exact hipfire spread + jump_spreadAdd + Steady Aim (0.65x) + stance reduction
     hip_spread = w == WEAP_SNIPER ? 0.052 : (w == WEAP_SMG ? 0.019 : 0.025)
@@ -783,22 +878,35 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
 
     wall_t = world_raycast(st, ox, oy, oz, dx, dy, dz, 110.0)
 
-    hit_bot = Int32(-1); hit_head = false; best_t = wall_t
+    hit_bot = Int32(-1); hit_zone = Int32(0); best_t = wall_t
     b = Int32(1)
     while b <= SNAP_NUM_BOTS
         @inbounds if st.bot_alive[b] == Int32(1)
             bx = st.bot_x[b]; by = st.bot_y[b]; bz = st.bot_z[b]
-            th = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 1.54, bz, 0.23, 0.22, 0.23, best_t)
+            # Zone 3: Head/Neck (y+1.40 .. y+1.74)
+            th = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 1.57, bz, 0.22, 0.17, 0.22, best_t)
             if th >= 0.0 && th < best_t
-                best_t = th; hit_bot = b; hit_head = true
+                best_t = th; hit_bot = b; hit_zone = Int32(3)
             end
-            tb = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 0.74, bz, 0.35, 0.60, 0.35, best_t)
-            if tb >= 0.0 && tb < best_t
-                best_t = tb; hit_bot = b; hit_head = false
+            # Zone 2: Upper Chest / Shoulders (y+1.02 .. y+1.40) -> 1.5x Sniper 1-shot!
+            tc = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 1.21, bz, 0.34, 0.19, 0.28, best_t)
+            if tc >= 0.0 && tc < best_t
+                best_t = tc; hit_bot = b; hit_zone = Int32(2)
+            end
+            # Zone 1: Stomach / Pelvis (y+0.72 .. y+1.02) -> 1.1x Sniper
+            ts = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 0.87, bz, 0.30, 0.15, 0.24, best_t)
+            if ts >= 0.0 && ts < best_t
+                best_t = ts; hit_bot = b; hit_zone = Int32(1)
+            end
+            # Zone 0: Legs / Limbs (y+0.0 .. y+0.72) -> 1.0x
+            tl = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 0.36, bz, 0.28, 0.36, 0.24, best_t)
+            if tl >= 0.0 && tl < best_t
+                best_t = tl; hit_bot = b; hit_zone = Int32(0)
             end
         end
         b += Int32(1)
     end
+    hit_head = (hit_zone == Int32(3))
 
     rx = cos(st.yaw); rz = sin(st.yaw)
     m_off_r = snap_lerp(0.18, 0.0, st.ads)
@@ -811,7 +919,7 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
     )
 
     if hit_bot > Int32(0)
-        dmg = weap_damage_at(w, best_t, hit_head, st.perk2)
+        dmg = weap_damage_zone(w, best_t, hit_zone, st.perk2)
         @inbounds begin
             st.bot_hp[hit_bot] -= dmg
             st.bot_hit_flash[hit_bot] = 0.16
@@ -896,16 +1004,36 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
         end
 
         move_dx = 0.0; move_dz = 0.0
+        # Gunfire awareness: when player fires loud weapon, nearby bots pick closest tactical waypoint to hunt!
+        if st.ev_shot > Int32(0) && !sees_player && dist_p < 26.0
+            best_w = st.bot_wp[b]; best_d2 = 1.0e9
+            w = Int32(1)
+            while w <= SNAP_NUM_WPS
+                @inbounds begin
+                    wdx = st.wp_x[w] - st.px; wdz = st.wp_z[w] - st.pz
+                    d2 = wdx * wdx + wdz * wdz
+                    if d2 < best_d2 && d2 > 4.0
+                        best_d2 = d2; best_w = w
+                    end
+                end
+                w += Int32(1)
+            end
+            @inbounds st.bot_wp[b] = best_w
+        end
+
         if sees_player
             target_yaw = atan(to_px, -to_pz)
-            @inbounds st.bot_yaw[b] = target_yaw
+            @inbounds cur_yaw = st.bot_yaw[b]
+            dyaw_b = snap_wrap_angle(target_yaw - cur_yaw)
+            max_turn = 9.5 * dt
+            @inbounds st.bot_yaw[b] = cur_yaw + snap_clamp(dyaw_b, -max_turn, max_turn)
             @inbounds sdir = st.bot_strafe[b]
             rx = cos(target_yaw); rz = sin(target_yaw)
             fx = sin(target_yaw); fz = -cos(target_yaw)
-            push_f = dist_p > 15.0 ? 0.55 : (dist_p < 6.5 ? -0.45 : 0.0)
-            spd = IW4_G_SPEED * 0.76
-            move_dx = (rx * sdir * 0.85 + fx * push_f) * spd * dt
-            move_dz = (rz * sdir * 0.85 + fz * push_f) * spd * dt
+            push_f = dist_p > 15.0 ? 0.58 : (dist_p < 6.5 ? -0.48 : 0.0)
+            spd = IW4_G_SPEED * 0.80
+            move_dx = (rx * sdir * 0.88 + fx * push_f) * spd * dt
+            move_dz = (rz * sdir * 0.88 + fz * push_f) * spd * dt
 
             @inbounds st.bot_react[b] -= dt
             @inbounds if st.bot_react[b] <= 0.0 && st.bot_fire_cd[b] <= 0.0
@@ -921,7 +1049,7 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                 u3, r3 = snap_rand01(st.rng); st.rng = r3
                 if u3 < hit_prob
                     st.hp -= 15.0
-                    st.regen_delay = 4.0  # Classic MW2 4s regen delay
+                    st.regen_delay = 5.0  # Exact MW2 5.0s health regen delay
                     st.hurt_flash = 0.55
                     ang_to_bot = atan(bx - st.px, -(bz - st.pz))
                     st.hurt_dir = snap_wrap_angle(ang_to_bot - st.yaw)
@@ -951,7 +1079,9 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                 spd = IW4_G_SPEED * 0.90
                 move_dx = dx * invd * spd * dt
                 move_dz = dz * invd * spd * dt
-                @inbounds st.bot_yaw[b] = atan(dx, -dz)
+                want_y = atan(dx, -dz)
+                @inbounds cur_y = st.bot_yaw[b]
+                @inbounds st.bot_yaw[b] = cur_y + snap_clamp(snap_wrap_angle(want_y - cur_y), -7.5 * dt, 7.5 * dt)
             end
         end
 
@@ -1009,7 +1139,8 @@ function snap_tick!(
     st.uav_timer    = st.uav_timer    > dt ? st.uav_timer    - dt : 0.0
     st.strike_timer = st.strike_timer > dt ? st.strike_timer - dt : 0.0
     st.land_slow    = st.land_slow    > dt ? st.land_slow    - dt : 0.0
-    st.recoil_pitch = st.recoil_pitch * exp(-14.0 * dt)
+    st.sprint_out   = st.sprint_out   > dt ? st.sprint_out   - dt : 0.0
+    st.recoil_pitch = st.recoil_pitch * exp(-weap_centerspeed(st.weapon) * dt)
     st.recoil_kick  = st.recoil_kick  * exp(-18.0 * dt)
 
     ti = Int32(1)
@@ -1024,9 +1155,9 @@ function snap_tick!(
 
     if st.mode != Int32(1)
         ang = st.sim_time * 0.18
-        st.px = sin(ang) * 19.8
-        st.py = 6.0
-        st.pz = cos(ang) * 19.8
+        st.px = sin(ang) * 18.6
+        st.py = 7.4
+        st.pz = cos(ang) * 18.6
         st.eye_h = 0.0
         st.yaw = atan(0.0 - st.px, -(0.0 - st.pz))
         st.pitch = -0.26
@@ -1090,6 +1221,9 @@ function snap_tick!(
             st.sprint_rem = st.sprint_rem > dt ? st.sprint_rem - dt : 0.0
         end
     else
+        if st.sprinting == Int32(1)
+            st.sprint_out = weap_sprint_out_time(st.perk2)
+        end
         st.sprinting = Int32(0)
         st.sprint_rem = snap_clamp(st.sprint_rem + dt * 0.9, 0.0, IW4_SPRINT_TIME)
     end
@@ -1176,25 +1310,56 @@ function snap_tick!(
         end
     end
 
-    nx, ny, nz = _move_horizontal_step(st, st.px, st.py, st.pz, st.vx * dt, st.vz * dt, PLR_RADIUS, col_h)
-
     was_grounded = st.grounded
-    if btn_jump == Int32(1) && st.grounded == Int32(1) && st.stance != STANCE_PRONE
-        st.stance = STANCE_STAND
-        st.vy = IW4_JUMP_VEL
-        st.grounded = Int32(0)
-    end
-    st.vy -= IW4_GRAVITY * dt
-    ny += st.vy * dt
-
-    fl = _floor_height_under(st, nx, ny, nz, PLR_RADIUS, 0.30)
-    if ny <= fl
-        if was_grounded == Int32(0) && st.vy < -3.0
-            st.land_slow = 0.22
-        end
-        ny = fl; st.vy = 0.0; st.grounded = Int32(1)
+    if st.on_ladder == Int32(1)
+        # Keep player aligned on steel ladder rungs while allowing lateral dismount
+        nx, ny, nz = _move_horizontal_step(st, st.px, st.py, st.pz, rx * mr * 1.15 * dt, rz * mr * 1.15 * dt, PLR_RADIUS, col_h)
     else
-        st.grounded = Int32(0)
+        nx, ny, nz = _move_horizontal_step(st, st.px, st.py, st.pz, st.vx * dt, st.vz * dt, PLR_RADIUS, col_h)
+    end
+
+    lad_top = _ladder_top_if_touching(st, nx, ny, nz, PLR_RADIUS, col_h)
+    can_grab_lad = (btn_stance == STANCE_STAND && move_f > 0.1) || (st.on_ladder == Int32(1))
+    if lad_top > 0.0 && btn_jump == Int32(0) && can_grab_lad
+        st.on_ladder = Int32(1)
+        st.stance = STANCE_STAND
+        st.sprinting = Int32(0)
+        st.vx = 0.0; st.vz = 0.0
+        climb_v = mf * 3.45 # Authentic IW4 ~136 u/s steel ladder climb speed
+        st.vy = climb_v
+        ny += climb_v * dt
+        if ny >= lad_top - 0.14
+            # Smoothly vault onto the top tower deck!
+            ny = lad_top
+            st.vy = 1.6
+            st.on_ladder = Int32(0)
+            nx += fx * 0.65; nz += fz * 0.65
+        end
+        fl = _floor_height_under(st, nx, ny, nz, PLR_RADIUS, 0.25)
+        if ny <= fl && mf <= 0.0
+            ny = fl; st.vy = 0.0; st.grounded = Int32(1); st.on_ladder = Int32(0)
+        else
+            st.grounded = Int32(0)
+        end
+    else
+        st.on_ladder = Int32(0)
+        if btn_jump == Int32(1) && (st.grounded == Int32(1) || lad_top > 0.0) && st.stance != STANCE_PRONE
+            st.stance = STANCE_STAND
+            st.vy = IW4_JUMP_VEL
+            st.grounded = Int32(0)
+        end
+        st.vy -= IW4_GRAVITY * dt
+        ny += st.vy * dt
+
+        fl = _floor_height_under(st, nx, ny, nz, PLR_RADIUS, 0.30)
+        if ny <= fl
+            if was_grounded == Int32(0) && st.vy < -3.0
+                st.land_slow = 0.22
+            end
+            ny = fl; st.vy = 0.0; st.grounded = Int32(1)
+        else
+            st.grounded = Int32(0)
+        end
     end
 
     hspd = sqrt(st.vx * st.vx + st.vz * st.vz)
@@ -1239,7 +1404,7 @@ function snap_tick!(
     if st.fire_cd > 0.0
         st.fire_cd = st.fire_cd > dt ? st.fire_cd - dt : 0.0
     end
-    can_fire = (st.fire_cd <= 0.0 && st.reload_timer <= 0.0 && st.switch_timer <= 0.0)
+    can_fire = (st.fire_cd <= 0.0 && st.reload_timer <= 0.0 && st.switch_timer <= 0.0 && st.sprint_out <= 0.0 && st.on_ladder == Int32(0))
     if btn_fire == Int32(1) && can_fire
         if weap_is_auto(st.weapon) || st.prev_fire == Int32(0)
             _fire_player_weapon!(st)

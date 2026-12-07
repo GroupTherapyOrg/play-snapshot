@@ -7,3 +7,4 @@ Manifest.toml
 tools/forma/target/
 assets/generated/*.tmp
 .therapy-dev.log
+__pycache__/
