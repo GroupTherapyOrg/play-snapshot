@@ -571,7 +571,7 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   else if (m == 14) { layer = 8; uvScale = 1.85; normStr = 0.72; }
   else if (m == 15) { layer = 9; uvScale = 0.55; normStr = 0.65; }
   else if (m == 16) { layer = 10; uvScale = 14.0; normStr = 0.62; useLocal = true; }
-  else if (m == 17) { layer = 1; uvScale = 0.62; normStr = 0.42; }
+  else if (m == 17) { layer = 5; uvScale = 0.45; normStr = 0.14; }
   else if (m == 18) { layer = 5; uvScale = 1.25; normStr = 0.34; }
   else if (m == 19) { layer = 6; uvScale = 3.20; normStr = 0.68; useLocal = true; }
 
@@ -616,35 +616,52 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
       base *= (1.0 - baseGrime);
     }
     metallic = 0.0;
-    // Concourse interior polished terrazzo floor (1.2m tile seams + brass dividers + marble aggregate + foot-traffic gloss)
-    if (theme == 1 && useShadow && Ngeom.y > 0.85 && wp.x < 2.25 && inp.color.r > 0.44) {
+    // Concourse (MW2 Terminal) rooftop membrane vs interior polished terrazzo vs exterior airport tarmac
+    if (theme == 1 && useShadow && Ngeom.y > 0.85 && wp.y >= 7.2) {
+      // Commercial single-ply TPO/EPDM roof membrane: clean subtle roll seams, low-contrast weathering
+      let rollU = abs(fract(wp.x / 2.6) - 0.5);
+      let rollSeam = smoothstep(0.484, 0.497, rollU);
+      let roofDust = fbm2_fast(wp.xz * 0.08 + vec2<f32>(2.1, 6.3));
+      base = vLin * (0.88 + 0.16 * roofDust) * (1.0 - rollSeam * 0.16);
+      roughness = clamp(0.66 + roofDust * 0.16, 0.58, 0.86);
+      N = normalize(mix(Ngeom, N, 0.16));
+    } else if (theme == 1 && useShadow && Ngeom.y > 0.85 && (wp.x < 5.0 || wp.z < -16.8) && inp.color.r > 0.40) {
       isConcourseFloor = true;
       let tileU = abs(fract(wp.x / 1.25) - 0.5);
       let tileV = abs(fract(wp.z / 1.25) - 0.5);
       let tileEdge = smoothstep(0.478, 0.496, max(tileU, tileV));
       let tileId = floor(wp.xz / 1.25);
-      let tileVar = (hash21(tileId) - 0.5) * 0.09;
+      let tileVar = (hash21(tileId) - 0.5) * 0.07;
       let aggA = vnoise2(wp.xz * 22.0);
       let aggB = vnoise2(wp.xz * 54.0 + vec2<f32>(11.3, 4.7));
-      let chipDark = smoothstep(0.74, 0.90, aggA) * 0.11;
-      let chipLite = smoothstep(0.76, 0.92, aggB) * 0.09;
+      let chipDark = smoothstep(0.74, 0.90, aggA) * 0.08;
+      let chipLite = smoothstep(0.76, 0.92, aggB) * 0.08;
       let scuff = fbm2_fast(wp.xz * 0.35 + vec2<f32>(3.1, 7.4));
-      base = clamp(base * (1.0 + tileVar - chipDark + chipLite), vec3<f32>(0.02), vec3<f32>(0.90));
-      base = mix(base, vec3<f32>(0.26, 0.24, 0.20), tileEdge * 0.58);
-      roughness = clamp(0.11 + scuff * 0.14 + tileEdge * 0.45, 0.10, 0.55);
-      metallic = tileEdge * 0.35;
-      N = normalize(mix(Ngeom, N, 0.22));
-    } else if (theme == 1 && useShadow && Ngeom.y > 0.85 && wp.x >= 2.25) {
-      // Concourse exterior weathered airport tarmac: 4m expansion joints, tar seams, rubber tire skids & oil stains
+      base = clamp(vLin * (0.96 + 0.06 * texLin) * (1.0 + tileVar * 0.7 - chipDark * 0.65 + chipLite * 0.65), vec3<f32>(0.02), vec3<f32>(0.92));
+      base = mix(base, vec3<f32>(0.34, 0.33, 0.31), tileEdge * 0.38);
+      roughness = clamp(0.24 + scuff * 0.08 + tileEdge * 0.30, 0.22, 0.54);
+      metallic = tileEdge * 0.22;
+      N = normalize(mix(Ngeom, N, 0.025));
+    } else if (theme == 1 && useShadow && Ngeom.y > 0.85 && wp.x >= 5.0 && wp.z >= -16.8) {
+      // Concourse exterior weathered airport tarmac: 4m expansion joints, tar seams, subtle tire skids
       let slabU = abs(fract(wp.x * 0.25) - 0.5);
       let slabV = abs(fract(wp.z * 0.25) - 0.5);
-      let tarSeam = smoothstep(0.484, 0.498, max(slabU, slabV));
+      let tarSeam = smoothstep(0.486, 0.498, max(slabU, slabV));
       let slabId = floor(wp.xz * 0.25);
-      let slabTone = 0.90 + hash21(slabId) * 0.18;
-      let grime = fbm2_fast(wp.xz * 0.16 + vec2<f32>(5.2, 1.9));
-      let skid = smoothstep(0.55, 0.82, fbm2_fast(vec2<f32>(wp.x * 0.45, wp.z * 0.10)));
-      base = base * slabTone * (0.84 + 0.26 * grime) * (1.0 - tarSeam * 0.55 - skid * 0.16);
-      roughness = clamp(0.68 + grime * 0.22 - tarSeam * 0.24, 0.42, 0.94);
+      let slabTone = 0.92 + hash21(slabId) * 0.14;
+      let grime = fbm2_fast(wp.xz * 0.14 + vec2<f32>(5.2, 1.9));
+      let skid = smoothstep(0.60, 0.85, fbm2_fast(vec2<f32>(wp.x * 0.42, wp.z * 0.10)));
+      base = vLin * (0.80 + 0.32 * texLin) * slabTone * (0.88 + 0.20 * grime) * (1.0 - tarSeam * 0.45 - skid * 0.14);
+      roughness = clamp(0.68 + grime * 0.20 - tarSeam * 0.22, 0.44, 0.92);
+      N = normalize(mix(Ngeom, N, 0.35));
+    } else if (theme == 1 && useShadow && abs(Ngeom.y) < 0.35) {
+      // Cleaner precast architectural concrete for Terminal exterior walls (no blotchy cow-spots!)
+      let wU = abs(fract((wp.x + wp.z) / 2.4) - 0.5);
+      let wV = abs(fract(wp.y / 1.4) - 0.5);
+      let wSeam = smoothstep(0.485, 0.498, max(wU, wV));
+      base = vLin * (0.84 + 0.24 * texLin) * (1.0 - wSeam * 0.18);
+      roughness = clamp(0.56 + (roughness - 0.5) * 0.18, 0.46, 0.78);
+      N = normalize(mix(Ngeom, N, 0.28));
     }
   } else if (m == 3 || m == 6 || m == 8) {
     // Heavily rusted corrugated steel: dry, flaky matte iron oxide (roughness 0.62..0.92)
@@ -705,11 +722,21 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
       roughness = mix(0.055, 0.42, mullion);
     }
   } else if (m == 14) {
-    // MAT_WOOD: sun-bleached desert timber pallets, cable reels & crate slats
-    let bleach = smoothstep(0.55, 0.95, Ngeom.y) * 0.18;
-    base = mix(base * vec3<f32>(1.04, 0.98, 0.88), vec3<f32>(0.46, 0.37, 0.25), bleach);
-    metallic = 0.0;
-    roughness = clamp(0.74 + (roughness - 0.5) * 0.28, 0.62, 0.92);
+    if (theme == 1) {
+      // Sleek architectural walnut / mahogany millwork & retail laminate (no masonry brick pattern!)
+      let grain = fbm2_fast(vec2<f32>((wp.x + wp.z) * 1.4, wp.y * 14.0));
+      let fine = vnoise2(vec2<f32>((wp.x + wp.z) * 4.5, wp.y * 38.0));
+      base = clamp(vLin * (0.90 + 0.14 * grain + 0.06 * fine), vec3<f32>(0.02), vec3<f32>(0.78));
+      metallic = 0.02;
+      roughness = clamp(0.42 + grain * 0.14, 0.36, 0.62);
+      N = normalize(mix(Ngeom, N, 0.04));
+    } else {
+      // MAT_WOOD: sun-bleached desert timber pallets, cable reels & crate slats
+      let bleach = smoothstep(0.55, 0.95, Ngeom.y) * 0.18;
+      base = mix(base * vec3<f32>(1.04, 0.98, 0.88), vec3<f32>(0.46, 0.37, 0.25), bleach);
+      metallic = 0.0;
+      roughness = clamp(0.74 + (roughness - 0.5) * 0.28, 0.62, 0.92);
+    }
   } else if (m == 15) {
     // MAT_DRUM: dry weathered & rusted industrial steel pipes, drums & silos (matte flaky rust, zero wet lacquer)
     let rustDrum = smoothstep(0.42, 0.76, fbm2_fast(wp.xz * 0.62 + vec2<f32>(wp.y * 1.1, 3.7)));
@@ -724,19 +751,20 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     roughness = clamp(0.42 + (roughness - 0.5) * 0.32, 0.42, 0.58);
     metallic = 0.0;
   } else if (m == 17) {
-    // MAT_ARCH: modern airport architectural composite wall panels, reveal seams & subtle floor-contact weathering
+    // MAT_ARCH: sleek modern airport composite aluminum/plaster wall panels (clean satin, crisp hairline reveal seams, zero blotchy camo!)
     let pCoordX = wp.x + wp.z;
-    let pRow = floor(wp.y / 1.25);
-    let pCol = floor((pCoordX + pRow * 0.6) / 2.2);
-    let pU = abs(fract((pCoordX + pRow * 0.6) / 2.2) - 0.5);
-    let pV = abs(fract(wp.y / 1.25) - 0.5);
-    let seam = smoothstep(0.478, 0.496, max(pU, pV));
-    let pTone = 0.92 + hash21(vec2<f32>(pCol, pRow)) * 0.14;
-    let wallWear = fbm2_fast(vec2<f32>(pCoordX * 0.28, wp.y * 0.55));
-    let baseScuff = (1.0 - smoothstep(0.0, 0.55, wp.y)) * 0.16;
-    base = vLin * (0.68 + 0.56 * texLin) * pTone * (0.90 + 0.18 * wallWear) * (1.0 - seam * 0.28 - baseScuff);
-    roughness = clamp(0.36 + (roughness - 0.5) * 0.22 + wallWear * 0.14 + seam * 0.20, 0.28, 0.74);
-    metallic = select(0.18, 0.08, Ngeom.y > 0.7);
+    let pRow = floor(wp.y / 1.40);
+    let pCol = floor((pCoordX + pRow * 0.5) / 2.40);
+    let pU = abs(fract((pCoordX + pRow * 0.5) / 2.40) - 0.5);
+    let pV = abs(fract(wp.y / 1.40) - 0.5);
+    let seam = smoothstep(0.484, 0.497, max(pU, pV));
+    let pTone = 0.96 + hash21(vec2<f32>(pCol, pRow)) * 0.07;
+    let wallWear = fbm2_fast(vec2<f32>(pCoordX * 0.18, wp.y * 0.35));
+    let baseScuff = (1.0 - smoothstep(0.0, 0.40, wp.y)) * 0.08;
+    base = vLin * (0.90 + 0.14 * texLin) * pTone * (0.95 + 0.08 * wallWear) * (1.0 - seam * 0.22 - baseScuff);
+    roughness = clamp(0.34 + (roughness - 0.5) * 0.12 + wallWear * 0.08 + seam * 0.18, 0.26, 0.62);
+    metallic = select(0.14, 0.06, Ngeom.y > 0.7);
+    N = normalize(mix(Ngeom, N, 0.05));
   } else if (m == 18) {
     // MAT_STRUCT (layer_5): weathered oxidized aerospace aluminum & structural steel with riveted panel grid & oil grime
     let oilStreak = smoothstep(0.52, 0.82, fbm2_fast(vec2<f32>(wp.x * 1.35 + wp.z * 1.35, wp.y * 0.32)));
@@ -758,8 +786,14 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
       metallic = 0.60;
       roughness = clamp(0.44 + (roughness - 0.5) * 0.20 + oilStreak * 0.14 + panelSeam * 0.08, 0.38, 0.58);
     } else {
-      metallic = 0.66;
-      roughness = clamp(0.36 + (roughness - 0.5) * 0.22 + oilStreak * 0.14 + panelSeam * 0.06, 0.28, 0.56);
+      if (theme == 1) {
+        metallic = 0.42;
+        roughness = clamp(0.38 + (roughness - 0.5) * 0.14 + oilStreak * 0.10 + panelSeam * 0.06, 0.30, 0.56);
+        N = normalize(mix(Ngeom, N, 0.08));
+      } else {
+        metallic = 0.66;
+        roughness = clamp(0.36 + (roughness - 0.5) * 0.22 + oilStreak * 0.14 + panelSeam * 0.06, 0.28, 0.56);
+      }
     }
   } else if (m == 19) {
     // MAT_PATCH (layer_6): sculpted Velcro operator team accent strips (matte ripstop cloth)
@@ -1007,12 +1041,15 @@ struct MeshVSIn {
 
 @vertex
 fn vs_mesh_shadow(inp : MeshVSIn) -> @builtin(position) vec4<f32> {
+  // Architectural glass (MAT_GLASS = 13) lets sunlight stream through skylights & windows
+  if (abs(inp.colMat.w - 13.0) < 0.5) {
+    return vec4<f32>(0.0, 0.0, 2.0, 1.0);
+  }
   let wp4 = mUni.modelMat * vec4<f32>(inp.pos, 1.0);
   return u.lightViewProj * wp4;
 }
 
-@vertex
-fn vs_mesh(inp : MeshVSIn) -> VSOut {
+fn meshVertexCommon(inp : MeshVSIn) -> VSOut {
   var out : VSOut;
   let wp4 = mUni.modelMat * vec4<f32>(inp.pos, 1.0);
   let wn  = normalize((mUni.modelMat * vec4<f32>(inp.norm, 0.0)).xyz);
@@ -1032,6 +1069,90 @@ fn vs_mesh(inp : MeshVSIn) -> VSOut {
   out.hitFlash  = fl;
   out.localNorm = normalize(inp.norm);
   return out;
+}
+
+@vertex
+fn vs_mesh(inp : MeshVSIn) -> VSOut {
+  return meshVertexCommon(inp);
+}
+
+@vertex
+fn vs_mesh_world(inp : MeshVSIn) -> VSOut {
+  var out = meshVertexCommon(inp);
+  // Skip MAT_GLASS (13) in opaque pass; rendered transparently in meshGlass pass
+  if (abs(inp.colMat.w - 13.0) < 0.5) {
+    out.clipPos = vec4<f32>(0.0, 0.0, 2.0, 1.0);
+  }
+  return out;
+}
+
+@vertex
+fn vs_mesh_glass(inp : MeshVSIn) -> VSOut {
+  var out = meshVertexCommon(inp);
+  if (abs(inp.colMat.w - 13.0) >= 0.5) {
+    out.clipPos = vec4<f32>(0.0, 0.0, 2.0, 1.0);
+  }
+  return out;
+}
+
+@fragment
+fn fs_glass(inp : VSOut) -> @location(0) vec4<f32> {
+  let wp = inp.worldPos;
+  let V  = normalize(u.camPos.xyz - wp);
+  var N  = normalize(inp.worldNorm);
+  if (dot(N, V) < 0.0) { N = -N; }
+  let L  = normalize(u.sunDir.xyz);
+  let theme = i32(u.sunDir.w + 0.5);
+
+  let ndv = clamp(dot(N, V), 0.0, 1.0);
+  let fresnel = pow(1.0 - ndv, 2.8);
+
+  let R = reflect(-V, N);
+  let skyZenith = select(
+    select(vec3<f32>(0.36, 0.52, 0.78), vec3<f32>(0.32, 0.56, 0.88), theme == 1),
+    vec3<f32>(0.50, 0.56, 0.68),
+    theme == 2
+  );
+  let skyHoriz = select(
+    select(vec3<f32>(0.82, 0.74, 0.60), vec3<f32>(0.78, 0.84, 0.90), theme == 1),
+    vec3<f32>(0.84, 0.72, 0.58),
+    theme == 2
+  );
+  let envRefl = mix(skyHoriz * 0.72, skyZenith * 1.15, clamp(R.y * 0.75 + 0.25, 0.0, 1.0));
+
+  let H = normalize(V + L);
+  let ndh = max(dot(N, H), 0.0);
+  let sunSpec = pow(ndh, 110.0) * 1.65 + pow(ndh, 18.0) * 0.14;
+  let sunCol = select(
+    select(vec3<f32>(1.18, 1.05, 0.88), vec3<f32>(1.10, 1.08, 1.02), theme == 1),
+    vec3<f32>(1.20, 0.98, 0.78),
+    theme == 2
+  );
+
+  // Architectural glass tint: clear sky-cyan for curtain walls/skylights, dark-tinted for cockpit/vehicle glass
+  let glassTint = pow(clamp(inp.color, vec3<f32>(0.03), vec3<f32>(1.0)), vec3<f32>(2.2));
+  let isTinted = 1.0 - smoothstep(0.18, 0.45, dot(inp.color, vec3<f32>(0.333)));
+  // Subtle architectural diagonal sky-reflection band + micro-seam sheen so even head-on panes read clearly as glass
+  let diagBand = smoothstep(0.62, 0.96, sin((wp.x + wp.z) * 0.55 + wp.y * 0.85) * 0.5 + 0.5) * 0.055;
+  let paneSeam = 0.0;
+  var col = mix(glassTint * mix(0.68, 0.22, isTinted), envRefl, mix(0.46, 0.32, isTinted) + 0.42 * fresnel)
+          + sunCol * sunSpec + vec3<f32>(diagBand);
+
+  // Atmospheric distance fog matching opaque shadePBR
+  let dist = length(u.camPos.xyz - wp);
+  let heightAtten = exp(-max(wp.y, 0.0) * 0.045);
+  let fogDens = select(select(0.0046, 0.0014, theme == 1), 0.0040, theme == 2);
+  let expFog = 1.0 - exp(-max(dist - 28.0, 0.0) * fogDens);
+  let fogCap = select(0.68, 0.44, theme == 1);
+  let fogT = clamp(expFog * (0.48 + 0.52 * heightAtten), 0.0, fogCap);
+  let fogLin = pow(u.fogColor.rgb, vec3<f32>(2.2));
+  col = mix(col, fogLin, fogT);
+
+  // Truly see-through head-on (~19% clear / ~34% dark-tinted cockpit glass) with crisp Fresnel reflectivity at grazing angles
+  let baseAlpha = mix(0.19, 0.34, isTinted);
+  let grazeAlpha = mix(0.58, 0.72, isTinted);
+  let alpha = clamp(mix(baseAlpha, grazeAlpha, fresnel) + sunSpec * 0.30 + paneSeam + diagBand * 0.65, 0.15, 0.86);
+  return vec4<f32>(col, alpha);
 }
 
 // ---- 21-BONE GPU LINEAR BLEND SKINNING PIPELINE (SNPM v2, 48-byte vertices) ----

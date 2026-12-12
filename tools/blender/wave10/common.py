@@ -193,6 +193,13 @@ class MapBuilder:
                         (0.5 * (xmax - xmin) + 0.015, 0.5 * (top_y - bot_vis), 0.5 * abs(z_end - z_start)),
                         tread_col, tread_mat, bevel=0.01, segments=1,
                     )
+                    if escalator:
+                        edge_x = xb if (x1 > x0) else xa
+                        self.b.add_box(
+                            W(edge_x, top_y + 0.005, 0.5 * (z_start + z_end)),
+                            (0.025, 0.008, 0.5 * abs(z_end - z_start) - 0.14),
+                            (0.84, 0.66, 0.16), MAT_ARCH,
+                        )
         if not self.spec_only:
             str_c = (0.20, 0.22, 0.25)
             rise_tot = y1 - y0
@@ -246,15 +253,46 @@ class MapBuilder:
                                     self.b.add_cyl(W(sx, base_supp, zk), W(sx, yk, zk), 0.068, 0.068, segs=8, color=str_c, mat_id=MAT_STEEL)
             else:
                 zmin_s, zmax_s = min(z_start, z_end), max(z_start, z_end)
-                for sz in (zmin_s - 0.035, zmax_s + 0.035):
-                    self.b.add_cyl(W(x0, y0 + 0.02, sz), W(x1, y1 - 0.14, sz), 0.082, 0.082, segs=8, color=str_c, mat_id=MAT_STEEL)
-                    self.b.add_cyl(W(x0, y0 - 0.04, sz), W(x1, y1 - 0.26, sz), 0.055, 0.055, segs=8, color=str_c, mat_id=MAT_STEEL)
+                if escalator:
+                    deck_c = (0.34, 0.37, 0.41)
+                    trim_c = (0.64, 0.67, 0.71)
+                    rub_c = (0.10, 0.11, 0.13)
+                    n_truss = 6
+                    for k in range(n_truss):
+                        ta, tb = k / float(n_truss), (k + 1) / float(n_truss)
+                        tm = 0.5 * (ta + tb)
+                        xm = x0 + (x1 - x0) * tm
+                        ym = y0 + rise_tot * tm
+                        dx_h = 0.5 * abs(x1 - x0) / n_truss + 0.08
+                        self.b.add_box(W(xm, ym - 0.38, 0.5 * (zmin_s + zmax_s)), (dx_h, 0.24, 0.5 * (zmax_s - zmin_s) + 0.12), deck_c, MAT_STRUCT, bevel=0.01)
+                    for sz in (zmin_s - 0.08, zmax_s + 0.08):
+                        for k in range(n_truss):
+                            ta, tb = k / float(n_truss), (k + 1) / float(n_truss)
+                            tm = 0.5 * (ta + tb)
+                            xm = x0 + (x1 - x0) * tm
+                            ym = y0 + rise_tot * tm
+                            dx_h = 0.5 * abs(x1 - x0) / n_truss + 0.04
+                            self.b.add_box(W(xm, ym + 0.18, sz), (dx_h, 0.32, 0.11), trim_c, MAT_STRUCT, bevel=0.01)
+                            self.b.add_box(W(xm, ym + 0.68, sz), (dx_h, 0.26, 0.045), (0.28, 0.42, 0.52), MAT_GLASS)
+                        self.b.add_cyl(W(x0, y0 + 0.98, sz), W(x1, y1 + 0.98, sz), 0.062, 0.062, segs=8, color=rub_c, mat_id=MAT_POLYMER)
+                        self.b.add_box(W(x0, y0 + 0.48, sz), (0.28, 0.48, 0.12), trim_c, MAT_STRUCT, bevel=0.02)
+                        self.b.add_box(W(x1, y1 + 0.48, sz), (0.28, 0.48, 0.12), trim_c, MAT_STRUCT, bevel=0.02)
                     if add_stanchions:
-                        for tk in (0.50, 0.92):
-                            xk = x0 + (x1 - x0) * tk
-                            yk = y0 + rise_tot * tk - 0.14
-                            if yk > base_supp + 0.25:
-                                self.b.add_cyl(W(xk, base_supp, sz), W(xk, yk, sz), 0.068, 0.068, segs=8, color=str_c, mat_id=MAT_STEEL)
+                        xm_s = x0 + (x1 - x0) * 0.32 if y0 > y1 else x0 + (x1 - x0) * 0.68
+                        ym_s = (y0 + rise_tot * 0.32 if y0 > y1 else y0 + rise_tot * 0.68) - 0.48
+                        if ym_s > base_supp + 0.35:
+                            for sz in (zmin_s + 0.25, zmax_s - 0.25):
+                                self.b.add_box(W(xm_s, 0.5 * (base_supp + ym_s), sz), (0.16, 0.5 * (ym_s - base_supp), 0.16), (0.28, 0.30, 0.34), MAT_STEEL, bevel=0.01)
+                else:
+                    for sz in (zmin_s - 0.035, zmax_s + 0.035):
+                        self.b.add_cyl(W(x0, y0 + 0.02, sz), W(x1, y1 - 0.14, sz), 0.082, 0.082, segs=8, color=str_c, mat_id=MAT_STEEL)
+                        self.b.add_cyl(W(x0, y0 - 0.04, sz), W(x1, y1 - 0.26, sz), 0.055, 0.055, segs=8, color=str_c, mat_id=MAT_STEEL)
+                        if add_stanchions:
+                            for tk in (0.50, 0.92):
+                                xk = x0 + (x1 - x0) * tk
+                                yk = y0 + rise_tot * tk - 0.14
+                                if yk > base_supp + 0.25:
+                                    self.b.add_cyl(W(xk, base_supp, sz), W(xk, yk, sz), 0.068, 0.068, segs=8, color=str_c, mat_id=MAT_STEEL)
         if not self.spec_only and rails and not escalator:
             rmat = MAT_GLASS if glass_rail else MAT_STEEL
             if axis == 'Z':
@@ -1156,14 +1194,14 @@ class MapBuilder:
         if axis == 'Z':
             self.ext.add_box(W(cx, hh, cz), (hw, hh, hl), body_col, MAT_STRUCT)
             if arched:
-                self.ext.add_cyl(W(cx, height - 0.5, cz - hl), W(cx, height - 0.5, cz + hl), hw * 0.94, hw * 0.94, segs=10, color=body_col, mat_id=MAT_STRUCT)
+                self.ext.add_cyl(W(cx, height - 0.5, cz - hl), W(cx, height - 0.5, cz + hl), hw * 0.94, hw * 0.94, segs=14, color=body_col, mat_id=MAT_ARCH)
             self.ext.add_box(W(cx, height * 0.42, cz - hl - 0.08), (hw * 0.72, height * 0.42, 0.12), c_door, MAT_STEEL)
             self.ext.add_box(W(cx, height * 0.88, cz - hl - 0.12), (hw * 0.96, 0.45, 0.14), accent_col, MAT_ARCH)
             self.ext.add_box(W(cx, height * 0.88, cz + hl + 0.12), (hw * 0.96, 0.45, 0.14), accent_col, MAT_ARCH)
         else:
             self.ext.add_box(W(cx, hh, cz), (hl, hh, hw), body_col, MAT_STRUCT)
             if arched:
-                self.ext.add_cyl(W(cx - hl, height - 0.5, cz), W(cx + hl, height - 0.5, cz), hw * 0.94, hw * 0.94, segs=10, color=body_col, mat_id=MAT_STRUCT)
+                self.ext.add_cyl(W(cx - hl, height - 0.5, cz), W(cx + hl, height - 0.5, cz), hw * 0.94, hw * 0.94, segs=14, color=body_col, mat_id=MAT_ARCH)
             self.ext.add_box(W(cx - hl - 0.08, height * 0.42, cz), (0.12, height * 0.42, hw * 0.72), c_door, MAT_STEEL)
             self.ext.add_box(W(cx - hl - 0.12, height * 0.88, cz), (0.14, 0.45, hw * 0.96), accent_col, MAT_ARCH)
             self.ext.add_box(W(cx + hl + 0.12, height * 0.88, cz), (0.14, 0.45, hw * 0.96), accent_col, MAT_ARCH)

@@ -454,7 +454,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                         bmat = st.b_mat[bi]
                         bhx = st.b_hx[bi]
                         bhz = st.b_hz[bi]
-                        if bbot <= 2.4 && bcy <= 6.5 && bmat != Int32(7) && (bmat != Int32(9) || bhx >= 0.45 || bhz >= 0.45)
+                        if bbot <= 4.3 && bcy <= 7.8 && st.b_hy[bi] >= 0.36 && bmat != Int32(7) && (bmat != Int32(9) || bhx >= 0.45 || bhz >= 0.45)
                             rx = Float32(st.b_cx[bi] - bhx) * sc
                             ry = Float32(st.b_cz[bi] - bhz) * sc
                             rw = Float32(bhx * 2.0) * sc
@@ -518,7 +518,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                     @inbounds hx = st.b_hx[i]
                     @inbounds hz = st.b_hz[i]
                     # Include architectural brushes AND structural MAT_PROP cover (fuselages, turbines, jetbridge)
-                    if bbot <= 2.4 && cy <= 6.5 && mat != Int32(7) && (mat != Int32(9) || hx >= 0.45 || hz >= 0.45)
+                    if bbot <= 4.3 && cy <= 7.8 && st.b_hy[i] >= 0.36 && mat != Int32(7) && (mat != Int32(9) || hx >= 0.45 || hz >= 0.45)
                         base = rc * Int32(5)
                         @inbounds _lm_f32!(_MEM_BRUSH_OFF, base,            Float32(st.b_cx[i]))
                         @inbounds _lm_f32!(_MEM_BRUSH_OFF, base + Int32(1), Float32(st.b_cz[i]))
@@ -680,6 +680,22 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 @noinline
                 _snap_play_sfx!(cue)
                 return nothing
+            end
+
+            Base.@ccallable "snap_set_pose" function _snap_set_pose(
+                x::Float64, y::Float64, z::Float64, yaw::Float64, pitch::Float64
+            )::Int32
+                @noinline
+                st = _SNAP_STATE
+                ui = _SNAP_UI
+                if ui.is_private != Int32(1) || ui.bot_count != Int32(0)
+                    return Int32(0)
+                end
+                st.px = x; st.py = y; st.pz = z
+                st.yaw = yaw; st.pitch = pitch
+                st.vx = 0.0; st.vy = 0.0; st.vz = 0.0
+                st.grounded = Int32(1); st.on_ladder = Int32(0); st.mantle_t = 0.0
+                return Int32(1)
             end
 
             Base.@ccallable "snap_key_event" function _snap_key_event(kid::Int32, down::Int32, locked::Int32)::Int32
@@ -1115,6 +1131,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
         :(_snap_mp_sync_room(Int32(0), Int32(0), 10.0f0, Int32(1), Int32(1), Int32(1), Int32(30), Int32(6))),
         :(_snap_key_event(Int32(1), Int32(0), Int32(0))),
         :(_snap_play_sfx_export(Int32(0))),
+        :(_snap_set_pose(0.0, 0.0, 0.0, 0.0, 0.0)),
     ]
 
     return (p2, keep)
@@ -1421,7 +1438,8 @@ function _snap_runtime_js()::String
           ['skinShadow', sShL, worldMod, 'vs_skinned_shadow', null, { vb: [skinV], cull: 'back', df: 'depth32float', db: 1, dbs: 1.5 }],
           ['sky', shL, worldMod, 'vs_sky', 'fs_sky', { df: 'depth24plus', dw: false, dc: 'always', ms: MSAA }],
           ['world', mnL, worldMod, 'vs_main', 'fs_main', { vb: [cubeV, instV], cull: 'back', df: 'depth24plus', ms: MSAA }],
-          ['meshWorld', mMnL, worldMod, 'vs_mesh', 'fs_main', { vb: [meshV], cull: 'back', df: 'depth24plus', ms: MSAA }],
+          ['meshWorld', mMnL, worldMod, 'vs_mesh_world', 'fs_main', { vb: [meshV], cull: 'back', df: 'depth24plus', ms: MSAA }],
+          ['meshGlass', mMnL, worldMod, 'vs_mesh_glass', 'fs_glass', { vb: [meshV], cull: 'back', df: 'depth24plus', dw: false, dc: 'less-equal', ms: MSAA, bl: mkBl('src-alpha', 'one-minus-src-alpha', 'one') }],
           ['skinWorld', sMnL, worldMod, 'vs_skinned', 'fs_main', { vb: [skinV], cull: 'back', df: 'depth24plus', ms: MSAA }],
           ['wisp', shL, worldMod, 'vs_wisp', 'fs_wisp', { vb: [wispV], df: 'depth24plus', dw: false, dc: 'less-equal', ms: MSAA, bl: mkBl('src-alpha', 'one-minus-src-alpha', 'one') }],
           ['vm', mnL, worldMod, 'vs_main', 'fs_viewmodel', { vb: [cubeV, instV], cull: 'back', df: 'depth24plus', ms: MSAA }],
@@ -1579,6 +1597,7 @@ function _snap_runtime_js()::String
       if (instC > 0) drawInst(wp, gpu.pipes.world, gpu.mainBg, B.inst, instC);
       drawMeshes(wp, gpu.pipes.meshWorld, gpu.mainBg, false);
       drawSkinned(wp, gpu.pipes.skinWorld, gpu.mainBg);
+      drawMeshes(wp, gpu.pipes.meshGlass, gpu.mainBg, false);
       if (wispC > 0) {
         wp.setPipeline(gpu.pipes.wisp);
         wp.setBindGroup(0, gpu.shadowBg);
@@ -1972,6 +1991,11 @@ function _snap_runtime_js()::String
 
     function bindExports(ex) {
       wasmEx = ex;
+      window.__snapSetPose = (x, y, z, yaw, pitch = 0) => ex.snap_set_pose ? ex.snap_set_pose(x, y, z, yaw, pitch) : 0;
+      window.__snapGetPose = () => {
+        const [, f32] = memViews();
+        return { x: f32[77], y: f32[78], z: f32[79], yaw: f32[80], pitch: f32[81] };
+      };
       Object.entries(COPY.dom || {}).forEach(([k, s]) => (dom[k] = q(s)));
       Object.entries(COPY.domAll || {}).forEach(([k, s]) => (dom[k] = qa(s)));
       dom.radarCtx = dom.radar?.getContext('2d');

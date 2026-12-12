@@ -445,29 +445,30 @@ end
 end
 
 @testset "8. Wave 10 Full-Scale Concourse (84x64) & Boneyard (72x56): Geometry, Navgraphs (104 WPs) & Floyd-Warshall Paths" begin
-    # 8A. Concourse (map_id == 1, 84m x 64m, 319 colliders, 52 WPs)
+    # 8A. Exact 1:1 Verbatim MW2 Terminal (map_id == 1, 128m x 88m, 288 colliders, 56 WPs)
     st = create_empty_snap_state()
     snap_init_map!(st, MAP_CONCOURSE, MODE_DOM)
     snap_start_match!(st, WEAP_CARBINE)
     @test st.map_id == MAP_CONCOURSE
-    @test st.brush_count == Int32(348) && st.brush_count <= SNAP_MAX_BRUSHES
-    @test st.wp_count == Int32(56)
+    @test st.brush_count == Int32(344) && st.brush_count <= SNAP_MAX_BRUSHES
+    @test st.wp_count == Int32(59)
+    @test isapprox(st.py, 3.66; atol=0.05) # Security Spawn sits on exact 3.66m Upper Concourse!
     @test !_collides_world(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
-    # Team mode (DOM) Slot 1 spawns safely inside SW compound (>=10m from Flag A), while FFA start_spawn has >=15.5m vista
-    @test hypot(st.px - st.flag_x[1], st.pz - st.flag_z[1]) >= 10.0
+    # Team mode (DOM) Slot 1 spawns safely inside Security (>=20m from Flag A), while FFA start_spawn looks straight east through Metal Detectors
+    @test hypot(st.px - st.flag_x[1], st.pz - st.flag_z[1]) >= 20.0
     st_ffa = create_empty_snap_state(); snap_init_map!(st_ffa, MAP_CONCOURSE, MODE_FFA); snap_start_match!(st_ffa, WEAP_CARBINE)
-    @test world_raycast(st_ffa, st_ffa.px, st_ffa.py + PLR_STAND_EYE, st_ffa.pz, sin(st_ffa.yaw), 0.0, -cos(st_ffa.yaw), 30.0) >= 15.5
-    # Mezzanine (y=4.25), Airside Books Roof (y=3.05), Jetbridge (y=2.60), Widebody Airliner Cabin (y=2.60) walkable & sheltered
-    @test isapprox(_floor_height_under(st, -22.0, 4.35, -21.5, PLR_RADIUS, 0.2), 4.25; atol=0.05)
-    @test isapprox(_floor_height_under(st, -10.0, 3.15,  24.5, PLR_RADIUS, 0.2), 3.05; atol=0.05)
-    @test isapprox(_floor_height_under(st,   9.0, 2.70,   2.5, PLR_RADIUS, 0.2), 2.60; atol=0.05)
-    @test isapprox(_floor_height_under(st,  19.0, 2.70,   2.5, PLR_RADIUS, 0.2), 2.60; atol=0.05)
-    @test !_collides_world(st,  9.0, 2.60, 2.5, PLR_RADIUS, PLR_STAND_H)
-    @test !_collides_world(st, 19.0, 2.60, 2.5, PLR_RADIUS, PLR_STAND_H)
-    @test !_collides_world(st,  6.0, 0.00, 2.5, PLR_RADIUS, PLR_STAND_H) # 2.40m walkable clearance UNDER Jetbridge!
-    @test  _collides_world(st, 19.0, 0.50, 2.5, PLR_RADIUS, 1.0)         # Solid widebody cargo keel blocks crouch-cap underneath!
-    @test world_raycast(st, 19.0, 3.5, 2.5, 0.0, 1.0, 0.0, 26.0) < 3.0   # Widebody fuselage roof shelter!
-    @test isapprox(st.flag_x[1], -17.8; atol=0.01) && isapprox(st.flag_x[2], -3.8; atol=0.01) && isapprox(st.flag_x[3], 20.5; atol=0.01)
+    @test world_raycast(st_ffa, st_ffa.px, st_ffa.py + PLR_STAND_EYE, st_ffa.pz, sin(st_ffa.yaw), 0.0, -cos(st_ffa.yaw), 40.0) >= 24.0
+    # Upper Terminal (y=3.66), Jetbridge (y=3.82), 38m FLUGRUGER Cabin (y=3.92), Red Top Maintenance Roof (y=6.50), Fuel Tanker (y=3.05)
+    @test isapprox(_floor_height_under(st, -16.0, 3.76, -26.0, PLR_RADIUS, 0.2), 3.66; atol=0.05)
+    @test isapprox(_floor_height_under(st,  14.0, 3.92,  22.0, PLR_RADIUS, 0.2), 3.82; atol=0.05)
+    @test isapprox(_floor_height_under(st,  35.0, 4.02,  15.8, PLR_RADIUS, 0.2), 3.92; atol=0.05)
+    @test isapprox(_floor_height_under(st,  21.5, 6.60, -12.5, PLR_RADIUS, 0.2), 6.50; atol=0.05)
+    @test !_collides_world(st,  14.0, 3.82,  22.0, PLR_RADIUS, PLR_STAND_H)
+    @test !_collides_world(st,  35.0, 3.92,  15.8, PLR_RADIUS, PLR_STAND_H)
+    @test !_collides_world(st,  14.0, 0.00,  22.0, PLR_RADIUS, PLR_STAND_H) # Clear 3.45m tarmac underpass UNDER Jetbridge!
+    @test !_collides_world(st,  35.0, 0.00,  15.8, PLR_RADIUS, PLR_STAND_H) # Clear 3.45m underbelly clearance UNDER 38m Airliner!
+    @test world_raycast(st,  35.0, 4.9,  15.8, 0.0, 1.0, 0.0, 26.0) < 3.0   # Airliner fuselage roof shelter!
+    @test isapprox(st.flag_x[1], -33.5; atol=0.01) && isapprox(st.flag_x[2], 30.0; atol=0.01) && isapprox(st.flag_x[3], 30.0; atol=0.01)
     # All 52 Concourse waypoints collision-free, connected & Floyd-Warshall reachable from WP 1
     for w in 1:Int(st.wp_count)
         @test !_collides_world(st, st.wp_x[w], st.wp_y[w], st.wp_z[w], PLR_RADIUS, PLR_STAND_H)
@@ -1037,9 +1038,9 @@ println("ALL Round 1 + Round 2 + Round 3 SnapSim Physics, 3 Maps, 4 Modes, Smoot
     st = create_empty_snap_state()
     snap_init_map!(st, MAP_CONCOURSE, MODE_TDM)
     # Indoor terminal floor under 8.1m skylight waffle roof must be sky-occluded against airstrikes
-    @test world_raycast(st, -8.0, 1.5, 4.0, 0.0, 1.0, 0.0, 26.0) < 7.0
+    @test world_raycast(st, -10.0, 4.5, 2.0, 0.0, 1.0, 0.0, 26.0) < 7.0
     # Open tarmac apron away from jetbridge remains open sky
-    @test world_raycast(st, 28.5, 1.5, -10.2, 0.0, 1.0, 0.0, 26.0) >= 25.5
+    @test world_raycast(st,  32.0, 1.5, 3.0, 0.0, 1.0, 0.0, 26.0) >= 25.5
 
     # Differentiated spawns for Slot 1 vs Slot 2
     st.player_slot = Int32(1); st.player_team = Int32(1)
@@ -1202,10 +1203,10 @@ end
             _set_initial_map_spawn!(st_t)
             @test !_collides_world(st_t, st_t.px, st_t.py, st_t.pz, PLR_RADIUS, PLR_STAND_H)
             if team == Int32(1)
-                @test st_t.px < 0.0 && st_t.pz > 0.0
+                @test (map_id == MAP_CONCOURSE ? (st_t.px < -38.0 && st_t.py >= 3.5) : (st_t.px < 0.0 && st_t.pz > 0.0))
                 push!(t1_pts, (st_t.px, st_t.pz))
             else
-                @test st_t.px > 0.0 && st_t.pz < 0.0
+                @test (map_id == MAP_CONCOURSE ? (st_t.px > 40.0 && st_t.py < 0.2) : (st_t.px > 0.0 && st_t.pz < 0.0))
                 push!(t2_pts, (st_t.px, st_t.pz))
             end
         end
@@ -1220,7 +1221,7 @@ end
             st_t.player_slot = slot
             st_t.player_team = Int32(1)
             _set_initial_map_spawn!(st_t)
-            @test st_t.px < 0.0 && st_t.pz > 0.0
+            @test (map_id == MAP_CONCOURSE ? (st_t.px < -38.0 && st_t.py >= 3.5) : (st_t.px < 0.0 && st_t.pz > 0.0))
             push!(t1_seq, (st_t.px, st_t.pz))
         end
         for i in 1:4, j in (i + 1):4

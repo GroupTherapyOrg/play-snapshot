@@ -94,7 +94,8 @@ def gen_wp_fn(fn_name, mspec):
     for idx, (x, y, z) in enumerate(wps, 1):
         if idx in wp_lad:
             lines.append(f"        wl[{idx:2d}] = Int32({wp_lad[idx]})")
-        if y >= 0.25:
+        # Allow ground floor (y ~ 0.0) AND Terminal Upper Concourse deck (y ~ 3.66) as spawnable WPs!
+        if y >= 0.25 and abs(y - 3.66) > 0.15:
             lines.append(f"        wok[{idx:2d}] = Int32(0)")
     lines.append("    end")
     for (u, v) in edges:
@@ -109,31 +110,31 @@ def gen_spawns_fn(maps):
     def fmt_side(spawns, start_spawn, aim_x, aim_z, is_alt):
         out = []
         if is_alt:
-            for idx, (sx, _, sz) in enumerate(spawns, 1):
+            for idx, (sx, sy, sz) in enumerate(spawns, 1):
                 kw = "if" if idx == 1 else ("elseif" if idx < len(spawns) else "else")
                 if idx < len(spawns):
-                    out.append(f"            {kw} s == Int32({idx});  st.px = {sx:7.3f}; st.pz = {sz:7.3f}")
+                    out.append(f"            {kw} s == Int32({idx});  st.px = {sx:7.3f}; st.py = {sy:6.3f}; st.pz = {sz:7.3f}")
                 else:
-                    out.append(f"            else;                st.px = {sx:7.3f}; st.pz = {sz:7.3f}")
+                    out.append(f"            else;                st.px = {sx:7.3f}; st.py = {sy:6.3f}; st.pz = {sz:7.3f}")
             out.append("            end")
             out.append(f"            st.yaw = atan({aim_x:.2f} - st.px, -({aim_z:.2f} - st.pz))")
         else:
-            sx0, _, sz0, yaw0 = start_spawn
-            sw0x, _, sw0z = spawns[0]
+            sx0, sy0, sz0, yaw0 = start_spawn
+            sw0x, sw0y, sw0z = spawns[0]
             out.append(f"            if s == Int32(1)")
             out.append(f"                if is_team_mode")
-            out.append(f"                    st.px = {sw0x:7.3f}; st.pz = {sw0z:7.3f}; st.yaw = atan({aim_x:.2f} - st.px, -({aim_z:.2f} - st.pz))")
+            out.append(f"                    st.px = {sw0x:7.3f}; st.py = {sw0y:6.3f}; st.pz = {sw0z:7.3f}; st.yaw = atan({aim_x:.2f} - st.px, -({aim_z:.2f} - st.pz))")
             out.append(f"                else")
-            out.append(f"                    st.px = {sx0:7.3f}; st.pz = {sz0:7.3f}; st.yaw = {yaw0:.4f}")
+            out.append(f"                    st.px = {sx0:7.3f}; st.py = {sy0:6.3f}; st.pz = {sz0:7.3f}; st.yaw = {yaw0:.4f}")
             out.append(f"                end")
             for idx in range(2, len(spawns) + 1):
-                sx, _, sz = spawns[idx - 1]
+                sx, sy, sz = spawns[idx - 1]
                 kw = "elseif" if idx < len(spawns) else "else"
                 if idx < len(spawns):
                     out.append(f"            {kw} s == Int32({idx})")
                 else:
                     out.append("            else")
-                out.append(f"                st.px = {sx:7.3f}; st.pz = {sz:7.3f}; st.yaw = atan({aim_x:.2f} - st.px, -({aim_z:.2f} - st.pz))")
+                out.append(f"                st.px = {sx:7.3f}; st.py = {sy:6.3f}; st.pz = {sz:7.3f}; st.yaw = atan({aim_x:.2f} - st.px, -({aim_z:.2f} - st.pz))")
             out.append("            end")
         return "\n".join(out)
 
@@ -148,9 +149,9 @@ def gen_spawns_fn(maps):
     st.py = 0.0
     if st.map_id == MAP_CONCOURSE
         if alt_side
-{fmt_side(mc['spawns_ne'], mc['start_spawn'], -1.0, -4.0, True)}
+{fmt_side(mc['spawns_ne'], mc['start_spawn'], 28.0, -5.0, True)}
         else
-{fmt_side(mc['spawns_sw'], mc['start_spawn'], -1.0, -4.0, False)}
+{fmt_side(mc['spawns_sw'], mc['start_spawn'], -25.0, 2.8, False)}
         end
         st.pitch = 0.02
     elseif st.map_id == MAP_BONEYARD
@@ -186,27 +187,23 @@ def main():
     src = replace_function(src, "_build_boneyard_waypoints!", gen_wp_fn("_build_boneyard_waypoints!", maps["boneyard"]))
     src = replace_function(src, "_set_initial_map_spawn!", gen_spawns_fn(maps))
 
-    # Upgrade lobby orbit camera to showcase full-scale 48x48 / 84x64 / 72x56 architectural silhouettes cleanly!
-    old_orbit = """    if st.mode != Int32(1)
-        ang = st.sim_time * 0.18
-        st.px = sin(ang) * (st.arena_hx * 0.72)
-        st.py = st.map_id == MAP_OILYARD ? 9.5 : 13.5
-        st.pz = cos(ang) * (st.arena_hz * 0.72)
-        st.eye_h = 0.0
-        st.yaw = atan(0.0 - st.px, -(0.0 - st.pz))
-        st.pitch = -0.26"""
+    # Upgrade lobby orbit camera to showcase full-scale 88x128 Terminal cleanly!
+    orbit_pat = re.compile(
+        r"    if st\.mode != Int32\(1\)\n        ang = st\.sim_time \* 0\.18\n.*?        st\.pitch = [^\n]+",
+        re.DOTALL,
+    )
     new_orbit = """    if st.mode != Int32(1)
         ang = st.sim_time * 0.18
         orbit_s = st.map_id == MAP_CONCOURSE ? 0.96 : (st.map_id == MAP_BONEYARD ? 0.92 : 0.86)
         st.px = sin(ang) * (st.arena_hx * orbit_s)
-        st.py = st.map_id == MAP_CONCOURSE ? 18.5 : (st.map_id == MAP_BONEYARD ? 15.5 : 11.5)
+        st.py = st.map_id == MAP_CONCOURSE ? 24.5 : (st.map_id == MAP_BONEYARD ? 15.5 : 11.5)
         st.pz = cos(ang) * (st.arena_hz * orbit_s)
         st.eye_h = 0.0
         st.yaw = atan(0.0 - st.px, -(0.0 - st.pz))
-        st.pitch = st.map_id == MAP_CONCOURSE ? -0.34 : -0.30"""
-    if old_orbit in src:
-        src = src.replace(old_orbit, new_orbit, 1)
-        print("[Sync] Upgraded lobby orbit camera for full-scale Wave 10 maps!")
+        st.pitch = st.map_id == MAP_CONCOURSE ? -0.36 : -0.30"""
+    if orbit_pat.search(src):
+        src = orbit_pat.sub(new_orbit, src, count=1)
+        print("[Sync] Upgraded lobby orbit camera for full-scale 88x128 Terminal!")
 
     with open(SNAPSIM_PATH, "w") as f:
         f.write(src)
