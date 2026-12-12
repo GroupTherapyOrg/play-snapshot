@@ -8,7 +8,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
         return (Expr[], Expr[])
     end
 
-    sig_sync_stmts = if length(analysis.signals) >= 23
+    sig_sync_stmts = if length(analysis.signals) >= 52
         pairs = [
             (0,  :(ui.screen)),
             (1,  :(ui.paused)),
@@ -33,6 +33,9 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
             (20, :(ui.vote_skip_done)),
             (21, :(ui.cac_slot)),
             (22, :(ui.controls_open)),
+            (45, :(ui.in_match_class_pick)),
+            (46, :(ui.class_notice_timer > 0.01f0 ? Int32(1) : Int32(0))),
+            (47, :(ui.match_outcome)),
         ]
         out = Expr[:(_batch_start())]
         for (idx, expr) in pairs
@@ -46,7 +49,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
         Expr[]
     end
 
-    hud_sig_sync_stmts = if length(analysis.signals) >= 45
+    hud_sig_sync_stmts = if length(analysis.signals) >= 52
         pairs = [
             (22, :(ui.controls_open)),
             (23, :(ui.ads_toggled)),
@@ -68,9 +71,16 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
             (39, :(ui.hud_streak_uav)),
             (40, :(ui.hud_streak_strike)),
             (41, :(ui.hud_streak_harrier)),
-            (42, :(st.hit_timer > 0.001 ? (st.hit_kind >= Int32(3) ? Int32(2) : Int32(1)) : Int32(0))),
+            (42, :(st.hit_timer > 0.001 ? st.hit_kind : Int32(0))),
             (43, :(st.streak)),
             (44, :(ui.popup_timer > 0.01f0 ? ui.popup_val : Int32(0))),
+            (45, :(ui.in_match_class_pick)),
+            (46, :(ui.class_notice_timer > 0.01f0 ? Int32(1) : Int32(0))),
+            (47, :(ui.match_outcome)),
+            (48, :(st.plr_dom_state)),
+            (49, :(ui.cs_timer > 0.01f0 ? ui.cs_kind : Int32(0))),
+            (50, :((st.kc_active == Int32(1) && st.kc_play_t >= 2.4) ? Int32(1) : Int32(0))),
+            (51, :(ui.popup_timer > 0.01f0 ? ui.popup_acc_mask : Int32(0))),
         ]
         out = Expr[:(_batch_start())]
         for (idx, expr) in pairs
@@ -88,17 +98,20 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
         quote
             const _MEM_HEADER_OFF    = Int32(0)      # 512 B (128 x 32-bit, idx 0)
             const _MEM_UI_OFF        = Int32(512)    # 512 B (128 x 32-bit, idx 128)
-            const _MEM_POST_UNI_OFF  = Int32(1024)   # 16 B  (4 f32, idx 256)
+            const _MEM_POST_UNI_OFF  = Int32(1024)   # 32 B  (8 f32, idx 256)
             const _MEM_UNI_OFF       = Int32(1280)   # 256 B (64 f32, idx 320)
-            const _MEM_MESH_UNI_OFF  = Int32(1536)   # 16384 B (64 * 64 f32, idx 384)
-            const _MEM_MESH_META_OFF = Int32(17920)  # 768 B (64 * 3 i32, idx 4480)
-            const _MEM_INST_OFF      = Int32(18688)  # 49152 B (1024 * 12 f32, idx 4672)
-            const _MEM_WISP_OFF      = Int32(67840)  # 2048 B (64 * 8 f32, idx 16960)
-            const _MEM_VM_INST_OFF   = Int32(69888)  # 7680 B (160 * 12 f32, idx 17472)
-            const _MEM_RADAR_OFF     = Int32(77568)  # 768 B (32 * 6 f32, idx 19392)
-            const _MEM_BRUSH_OFF     = Int32(78336)  # 5120 B (256 * 5 f32, idx 19584)
-            const _MEM_CUBE_PN_OFF   = Int32(83456)  # 864 B (216 f32, idx 20864)
-            const _MEM_TOTAL_BYTES   = Int32(98304)  # < 2 Wasm pages (131072 B)
+            const _MEM_MESH_UNI_OFF  = Int32(1536)   # 65536 B (256 * 64 f32, idx 384)
+            const _MEM_MESH_META_OFF = Int32(67072)  # 3072 B (256 * 3 i32, idx 16768)
+            const _MEM_INST_OFF      = Int32(70144)  # 73728 B (1536 * 12 f32, idx 17536)
+            const _MEM_WISP_OFF      = Int32(143872) # 2048 B (64 * 8 f32, idx 35968)
+            const _MEM_VM_INST_OFF   = Int32(145920) # 7680 B (160 * 12 f32, idx 36480)
+            const _MEM_RADAR_OFF     = Int32(153600) # 768 B (32 * 6 f32, idx 38400)
+            const _MEM_BRUSH_OFF     = Int32(154368) # 10240 B (512 * 5 f32, idx 38592)
+            const _MEM_CUBE_PN_OFF   = Int32(164608) # 864 B (216 f32, idx 41152)
+            const _MEM_SKIN_META_OFF = Int32(165632) # 256 B (i32[41408] = skin_op_count)
+            const _MEM_SKIN_UNI_OFF  = Int32(165888) # 4096 B (16 * 64 f32, idx 41472)
+            const _MEM_SKIN_BONES_OFF = Int32(170240) # 24576 B (16 * 24 * 16 f32, idx 42560)
+            const _MEM_TOTAL_BYTES   = Int32(262144) # 4 Wasm pages (262144 B)
 
             const _SNAP_STATE      = Main.create_empty_snap_state()
             const _SNAP_RENDER     = Main.create_snap_render_state()
@@ -106,6 +119,8 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
             const _SNAP_MESH_FLAGS = Int32[Int32(0)]
             const _SNAP_BRUSH_CNT  = Int32[Int32(0)]
             const _SNAP_LAST_MAP   = Int32[Int32(-1)]
+            const _SNAP_STEP_ALT   = Int32[Int32(0)]
+            const _SNAP_WAS_REL    = Int32[Int32(0)]
 
             @inline function _lm_i32!(base::Int32, idx::Int32, val::Int32)::Nothing
                 Main.WasmTarget.linear_mem_store_i32!(base + idx * Int32(4), val)
@@ -120,10 +135,16 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
             # Typed WasmGC host-module imports ("snap_host"): thin raw WebAudio & Canvas2D hardware drivers
             @noinline _sh_a_vol(v::Float32)::Cvoid =
                 ccall((:a_vol, "snap_host"), Cvoid, (Float32,), v)
-            @noinline _sh_a_noise(dur::Float32, freq::Float32, q::Float32, gain::Float32, pan::Float32, ft::Int32)::Cvoid =
-                ccall((:a_noise, "snap_host"), Cvoid, (Float32, Float32, Float32, Float32, Float32, Int32), dur, freq, q, gain, pan, ft)
-            @noinline _sh_a_tone(f0::Float32, f1::Float32, dur::Float32, gain::Float32, ot::Int32, dly::Float32)::Cvoid =
-                ccall((:a_tone, "snap_host"), Cvoid, (Float32, Float32, Float32, Float32, Int32, Float32), f0, f1, dur, gain, ot, dly)
+            @noinline _sh_a_noise_ex(dur::Float32, freq::Float32, q::Float32, gain::Float32, pan::Float32, ft::Int32, dly::Float32, atk::Float32)::Cvoid =
+                ccall((:a_noise, "snap_host"), Cvoid, (Float32, Float32, Float32, Float32, Float32, Int32, Float32, Float32), dur, freq, q, gain, pan, ft, dly, atk)
+            @inline _sh_a_noise(dur::Float32, freq::Float32, q::Float32, gain::Float32, pan::Float32, ft::Int32)::Cvoid =
+                _sh_a_noise_ex(dur, freq, q, gain, pan, ft, 0.0f0, 0.002f0)
+            @noinline _sh_a_tone_ex(f0::Float32, f1::Float32, dur::Float32, gain::Float32, ot::Int32, dly::Float32, pan::Float32)::Cvoid =
+                ccall((:a_tone, "snap_host"), Cvoid, (Float32, Float32, Float32, Float32, Int32, Float32, Float32), f0, f1, dur, gain, ot, dly, pan)
+            @inline _sh_a_tone(f0::Float32, f1::Float32, dur::Float32, gain::Float32, ot::Int32, dly::Float32)::Cvoid =
+                _sh_a_tone_ex(f0, f1, dur, gain, ot, dly, 0.0f0)
+            @noinline _sh_a_stop_rel()::Cvoid =
+                ccall((:a_stop_rel, "snap_host"), Cvoid, ())
             @noinline _sh_rumble(ms::Int32, st::Float32)::Cvoid =
                 ccall((:rumble, "snap_host"), Cvoid, (Int32, Float32), ms, st)
 
@@ -145,66 +166,160 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 ccall((:r_ch, "snap_host"), Cvoid, (Int32, Float32, Float32, Int32, Int32), code, x, y, fc, sz)
 
             # Pure-Julia Audio Synthesizer & Event Dispatcher (zero sound recipes in JS!)
-            # ftype: 0=bandpass, 1=lowpass | otype: 0=sine, 1=triangle, 2=sawtooth, 3=square
+            # ftype bits: 0..3 (0=bandpass,1=lowpass,2=highpass,3=peaking) | +8 = cleanBus | +16 = cancelable reload node
+            # otype bits: 0..3 (0=sine,1=triangle,2=sawtooth,3=square)      | +8 = cleanBus | +16 = cancelable reload node
             # cue: 0=hover, 1=select, 2=kill, 3=reload, 4=dry, 5=step, 6=hurt, 7=knife, 8=streak, 9=uav, 10=strike, 11=boom0, 12=boom1
             function _snap_play_sfx!(cue::Int32)::Nothing
                 if cue == Int32(0)
-                    _sh_a_tone(620.0f0, 740.0f0, 0.032f0, 0.045f0, Int32(0), 0.0f0)
+                    _sh_a_tone(620.0f0, 740.0f0, 0.028f0, 0.042f0, Int32(8), 0.0f0)
                 elseif cue == Int32(1)
-                    _sh_a_tone(520.0f0, 880.0f0, 0.055f0, 0.075f0, Int32(1), 0.0f0)
+                    _sh_a_tone(520.0f0, 880.0f0, 0.048f0, 0.072f0, Int32(9), 0.0f0)
                 elseif cue == Int32(2)
-                    _sh_a_tone(660.0f0, 990.0f0, 0.11f0, 0.16f0, Int32(1), 0.0f0)
-                    _sh_a_tone(990.0f0, 1320.0f0, 0.14f0, 0.12f0, Int32(0), 0.055f0)
+                    # Authentic MW2 dry tactical kill-confirm low thump + subtle metallic click (never arcade chime!)
+                    _sh_a_tone_ex(138.0f0, 52.0f0, 0.075f0, 0.24f0, Int32(8), 0.014f0, 0.0f0)
+                    _sh_a_noise_ex(0.026f0, 1750.0f0, 2.6f0, 0.16f0, 0.0f0, Int32(8), 0.014f0, 0.001f0)
                 elseif cue == Int32(3)
-                    _sh_a_noise(0.05f0, 1900.0f0, 2.2f0, 0.12f0, 0.0f0, Int32(0))
-                    _sh_a_tone(460.0f0, 620.0f0, 0.045f0, 0.08f0, Int32(1), 0.03f0)
+                    _sh_a_noise(0.05f0, 1900.0f0, 2.2f0, 0.12f0, 0.0f0, Int32(8))
+                    _sh_a_tone(460.0f0, 620.0f0, 0.045f0, 0.08f0, Int32(9), 0.03f0)
                 elseif cue == Int32(4)
-                    _sh_a_noise(0.025f0, 2800.0f0, 3.2f0, 0.11f0, 0.0f0, Int32(0))
-                    _sh_a_tone(980.0f0, 520.0f0, 0.022f0, 0.07f0, Int32(3), 0.0f0)
+                    _sh_a_noise(0.024f0, 3100.0f0, 3.4f0, 0.13f0, 0.0f0, Int32(8))
+                    _sh_a_tone(980.0f0, 480.0f0, 0.020f0, 0.075f0, Int32(9), 0.0f0)
                 elseif cue == Int32(5)
-                    _sh_a_noise(0.045f0, 360.0f0, 1.4f0, 0.075f0, 0.0f0, Int32(1))
+                    _sh_a_noise(0.045f0, 360.0f0, 1.4f0, 0.085f0, 0.0f0, Int32(9))
                 elseif cue == Int32(6)
-                    _sh_a_tone(150.0f0, 72.0f0, 0.11f0, 0.20f0, Int32(2), 0.0f0)
+                    _sh_a_tone(145.0f0, 62.0f0, 0.11f0, 0.22f0, Int32(1), 0.0f0)
+                    _sh_a_noise(0.065f0, 520.0f0, 1.2f0, 0.18f0, 0.0f0, Int32(1))
                 elseif cue == Int32(7)
-                    _sh_a_noise(0.10f0, 2400.0f0, 1.8f0, 0.24f0, 0.0f0, Int32(0))
-                    _sh_a_tone(380.0f0, 140.0f0, 0.08f0, 0.15f0, Int32(2), 0.0f0)
+                    _sh_a_noise(0.10f0, 2400.0f0, 1.8f0, 0.24f0, 0.0f0, Int32(8))
+                    _sh_a_tone(360.0f0, 130.0f0, 0.075f0, 0.14f0, Int32(9), 0.0f0)
                 elseif cue == Int32(8)
-                    _sh_a_tone(440.0f0, 660.0f0, 0.10f0, 0.16f0, Int32(1), 0.0f0)
-                    _sh_a_tone(660.0f0, 880.0f0, 0.14f0, 0.16f0, Int32(1), 0.09f0)
+                    # Gritty military snare-thump & low brass chord for killstreak ready
+                    _sh_a_tone_ex(185.0f0, 92.0f0, 0.14f0, 0.20f0, Int32(9), 0.0f0, 0.0f0)
+                    _sh_a_tone_ex(277.0f0, 277.0f0, 0.22f0, 0.13f0, Int32(9), 0.05f0, 0.0f0)
+                    _sh_a_noise_ex(0.045f0, 1600.0f0, 1.8f0, 0.11f0, 0.0f0, Int32(8), 0.0f0, 0.002f0)
                 elseif cue == Int32(9)
-                    _sh_a_tone(1180.0f0, 1420.0f0, 0.07f0, 0.06f0, Int32(0), 0.0f0)
+                    _sh_a_tone(1180.0f0, 1420.0f0, 0.07f0, 0.06f0, Int32(8), 0.0f0)
                 elseif cue == Int32(10)
-                    _sh_a_noise(0.50f0, 420.0f0, 0.7f0, 0.30f0, 0.0f0, Int32(0))
-                    _sh_a_tone(240.0f0, 95.0f0, 0.42f0, 0.24f0, Int32(2), 0.05f0)
+                    _sh_a_noise(0.55f0, 420.0f0, 0.7f0, 0.32f0, 0.0f0, Int32(0))
+                    _sh_a_tone(240.0f0, 95.0f0, 0.45f0, 0.24f0, Int32(1), 0.05f0)
                 elseif cue == Int32(11)
-                    _sh_a_noise(0.42f0, 240.0f0, 0.5f0, 0.52f0, 0.0f0, Int32(1))
-                    _sh_a_tone(95.0f0, 28.0f0, 0.36f0, 0.42f0, Int32(2), 0.0f0)
+                    _sh_a_noise(0.46f0, 230.0f0, 0.5f0, 0.54f0, 0.0f0, Int32(1))
+                    _sh_a_tone(92.0f0, 26.0f0, 0.38f0, 0.46f0, Int32(0), 0.0f0)
                 elseif cue == Int32(12)
-                    _sh_a_tone(2650.0f0, 2400.0f0, 0.34f0, 0.18f0, Int32(0), 0.0f0)
-                    _sh_a_noise(0.18f0, 2200.0f0, 1.4f0, 0.25f0, 0.0f0, Int32(0))
+                    _sh_a_tone(2650.0f0, 2400.0f0, 0.34f0, 0.16f0, Int32(8), 0.0f0)
+                    _sh_a_noise(0.18f0, 2200.0f0, 1.4f0, 0.24f0, 0.0f0, Int32(0))
                 end
                 return nothing
             end
 
-            function _snap_play_shot!(w::Int32)::Nothing
-                if w == Int32(1)
-                    _sh_a_noise(0.26f0, 700.0f0, 0.6f0, 0.52f0, 0.0f0, Int32(0))
-                    _sh_a_tone(125.0f0, 36.0f0, 0.18f0, 0.44f0, Int32(2), 0.0f0)
-                elseif w == Int32(2)
-                    _sh_a_noise(0.08f0, 1650.0f0, 1.0f0, 0.28f0, 0.0f0, Int32(0))
-                    _sh_a_tone(195.0f0, 62.0f0, 0.06f0, 0.22f0, Int32(2), 0.0f0)
-                elseif w == Int32(3)
-                    _sh_a_noise(0.16f0, 950.0f0, 0.7f0, 0.44f0, 0.0f0, Int32(0))
-                    _sh_a_tone(140.0f0, 42.0f0, 0.12f0, 0.36f0, Int32(2), 0.0f0)
+            function _snap_play_slapback!(map_id::Int32, base_gain::Float32)::Nothing
+                # Map-specific 2-tap acoustic environment slapback reflections
+                if map_id == Main.MAP_CONCOURSE
+                    _sh_a_noise_ex(0.12f0, 1650.0f0, 0.75f0, base_gain * 0.48f0, -0.35f0, Int32(8), 0.028f0, 0.004f0)
+                    _sh_a_noise_ex(0.24f0, 1120.0f0, 0.65f0, base_gain * 0.30f0,  0.38f0, Int32(8), 0.074f0, 0.010f0)
+                elseif map_id == Main.MAP_BONEYARD
+                    _sh_a_noise_ex(0.18f0, 980.0f0,  0.85f0, base_gain * 0.42f0,  0.32f0, Int32(8), 0.048f0, 0.006f0)
+                    _sh_a_noise_ex(0.32f0, 620.0f0,  0.60f0, base_gain * 0.26f0, -0.30f0, Int32(9), 0.112f0, 0.014f0)
                 else
-                    _sh_a_noise(0.10f0, 1200.0f0, 0.8f0, 0.34f0, 0.0f0, Int32(0))
-                    _sh_a_tone(155.0f0, 48.0f0, 0.08f0, 0.28f0, Int32(2), 0.0f0)
+                    _sh_a_noise_ex(0.16f0, 740.0f0,  0.65f0, base_gain * 0.38f0, -0.28f0, Int32(9), 0.062f0, 0.008f0)
+                    _sh_a_noise_ex(0.30f0, 480.0f0,  0.55f0, base_gain * 0.22f0,  0.32f0, Int32(9), 0.135f0, 0.016f0)
+                end
+                return nothing
+            end
+
+            function _snap_play_shot!(w::Int32, rng_seed::Int32, map_id::Int32)::Nothing
+                # Subtle +/-4% pitch variance per round so full-auto sounds organic, never sewing-machine flat
+                jit = 0.96f0 + Float32(rng_seed & Int32(255)) * (0.08f0 / 255.0f0)
+                if w == Int32(1)
+                    # Intervention .408 CheyTac: supersonic cannon crack + clean lowpass chest boom + long desert echo (zero sawtooth buzz!)
+                    _sh_a_noise_ex(0.026f0, 3050.0f0 * jit, 0.72f0, 0.64f0, 0.0f0, Int32(2), 0.0f0, 0.001f0)
+                    _sh_a_noise_ex(0.24f0,  640.0f0  * jit, 0.65f0, 0.56f0, 0.0f0, Int32(0), 0.0f0, 0.002f0)
+                    _sh_a_tone_ex(108.0f0 * jit, 26.0f0, 0.20f0, 0.54f0, Int32(0), 0.0f0, 0.0f0)
+                    _sh_a_noise_ex(0.16f0,  220.0f0  * jit, 0.80f0, 0.42f0, 0.0f0, Int32(1), 0.0f0, 0.002f0)
+                    _snap_play_slapback!(map_id, 0.48f0)
+                elseif w == Int32(2)
+                    # UMP-45: heavy subsonic .45 ACP thump + crisp polymer bolt cycle + multi-bounce brass
+                    _sh_a_noise_ex(0.016f0, 2500.0f0 * jit, 0.90f0, 0.44f0, 0.0f0, Int32(2), 0.0f0, 0.001f0)
+                    _sh_a_noise_ex(0.078f0, 1250.0f0 * jit, 0.95f0, 0.34f0, 0.0f0, Int32(0), 0.0f0, 0.0015f0)
+                    _sh_a_tone_ex(168.0f0 * jit, 48.0f0, 0.068f0, 0.32f0, Int32(1), 0.0f0, 0.0f0)
+                    _sh_a_noise_ex(0.022f0, 3600.0f0 * jit, 3.2f0, 0.16f0, 0.15f0, Int32(8), 0.020f0, 0.001f0)
+                    _snap_play_slapback!(map_id, 0.26f0)
+                    _sh_a_tone_ex(6300.0f0 * jit, 5600.0f0, 0.020f0, 0.028f0, Int32(8), 0.42f0, 0.36f0)
+                    _sh_a_tone_ex(6550.0f0 * jit, 5900.0f0, 0.015f0, 0.016f0, Int32(8), 0.56f0, 0.42f0)
+                elseif w == Int32(3)
+                    # Desert Eagle .50 AE: sharp magnum blast + bright chrome slide clack + booming slapback
+                    _sh_a_noise_ex(0.020f0, 3200.0f0 * jit, 0.80f0, 0.56f0, 0.0f0, Int32(2), 0.0f0, 0.001f0)
+                    _sh_a_noise_ex(0.15f0,  940.0f0  * jit, 0.72f0, 0.46f0, 0.0f0, Int32(0), 0.0f0, 0.0015f0)
+                    _sh_a_tone_ex(136.0f0 * jit, 34.0f0, 0.13f0, 0.44f0, Int32(0), 0.0f0, 0.0f0)
+                    _sh_a_noise_ex(0.024f0, 4400.0f0 * jit, 3.6f0, 0.20f0, 0.12f0, Int32(8), 0.022f0, 0.001f0)
+                    _snap_play_slapback!(map_id, 0.38f0)
+                    _sh_a_tone_ex(5800.0f0 * jit, 5200.0f0, 0.022f0, 0.034f0, Int32(8), 0.45f0, 0.32f0)
+                    _sh_a_tone_ex(6050.0f0 * jit, 5450.0f0, 0.016f0, 0.019f0, Int32(8), 0.60f0, 0.38f0)
+                else
+                    # M4A1 5.56mm: crisp supersonic crack + punchy mid body + BCG metallic clack + slapback
+                    _sh_a_noise_ex(0.018f0, 3400.0f0 * jit, 0.85f0, 0.52f0, 0.0f0, Int32(2), 0.0f0, 0.001f0)
+                    _sh_a_noise_ex(0.095f0, 1180.0f0 * jit, 0.80f0, 0.38f0, 0.0f0, Int32(0), 0.0f0, 0.0015f0)
+                    _sh_a_tone_ex(148.0f0 * jit, 40.0f0, 0.082f0, 0.34f0, Int32(1), 0.0f0, 0.0f0)
+                    _sh_a_noise_ex(0.020f0, 4100.0f0 * jit, 3.4f0, 0.17f0, 0.16f0, Int32(8), 0.018f0, 0.001f0)
+                    _sh_a_tone_ex(1450.0f0 * jit, 720.0f0, 0.018f0, 0.09f0, Int32(9), 0.018f0, 0.16f0)
+                    _snap_play_slapback!(map_id, 0.32f0)
+                    _sh_a_tone_ex(6600.0f0 * jit, 5900.0f0, 0.018f0, 0.026f0, Int32(8), 0.44f0, 0.38f0)
+                    _sh_a_tone_ex(6850.0f0 * jit, 6100.0f0, 0.014f0, 0.014f0, Int32(8), 0.58f0, 0.44f0)
+                end
+                return nothing
+            end
+
+            function _snap_play_reload_stage!(stage::Int32)::Nothing
+                # All reload foley routes to cleanBus (+8) & reload-cancelable tracker (+16) => +24
+                if stage == Int32(1)
+                    _sh_a_noise_ex(0.016f0, 4200.0f0, 3.0f0, 0.18f0, -0.10f0, Int32(26), 0.0f0, 0.001f0)
+                    _sh_a_tone_ex(1850.0f0, 920.0f0, 0.018f0, 0.14f0, Int32(25), 0.0f0, -0.10f0)
+                elseif stage == Int32(2)
+                    _sh_a_noise_ex(0.115f0, 1380.0f0, 2.8f0, 0.17f0, -0.14f0, Int32(24), 0.0f0, 0.022f0)
+                    _sh_a_tone_ex(245.0f0, 165.0f0, 0.065f0, 0.09f0, Int32(25), 0.025f0, -0.14f0)
+                elseif stage == Int32(3)
+                    _sh_a_noise_ex(0.068f0, 1950.0f0, 2.6f0, 0.14f0, -0.08f0, Int32(24), 0.0f0, 0.012f0)
+                elseif stage == Int32(4)
+                    _sh_a_tone_ex(168.0f0, 56.0f0, 0.058f0, 0.30f0, Int32(24), 0.0f0, -0.06f0)
+                    _sh_a_noise_ex(0.038f0, 540.0f0, 4.2f0, 0.26f0, -0.06f0, Int32(24), 0.0f0, 0.002f0)
+                    _sh_a_noise_ex(0.018f0, 3450.0f0, 3.2f0, 0.22f0, -0.04f0, Int32(24), 0.018f0, 0.001f0)
+                elseif stage == Int32(5)
+                    _sh_a_tone_ex(195.0f0, 74.0f0, 0.024f0, 0.22f0, Int32(24), 0.0f0, -0.12f0)
+                    _sh_a_noise_ex(0.030f0, 2650.0f0, 2.8f0, 0.26f0, 0.05f0, Int32(24), 0.014f0, 0.001f0)
+                    _sh_a_tone_ex(1120.0f0, 410.0f0, 0.024f0, 0.16f0, Int32(25), 0.014f0, 0.05f0)
+                elseif stage == Int32(6)
+                    _sh_a_noise_ex(0.026f0, 960.0f0, 2.2f0, 0.26f0, -0.15f0, Int32(24), 0.0f0, 0.001f0)
+                    _sh_a_noise_ex(0.034f0, 2250.0f0, 3.0f0, 0.28f0, 0.06f0, Int32(24), 0.016f0, 0.001f0)
+                    _sh_a_tone_ex(265.0f0, 78.0f0, 0.046f0, 0.22f0, Int32(25), 0.016f0, 0.06f0)
+                elseif stage == Int32(7)
+                    _sh_a_tone_ex(3100.0f0, 1850.0f0, 0.026f0, 0.18f0, Int32(25), 0.0f0, 0.04f0)
+                    _sh_a_noise_ex(0.020f0, 4200.0f0, 3.2f0, 0.24f0, 0.04f0, Int32(26), 0.0f0, 0.001f0)
+                elseif stage == Int32(8)
+                    _sh_a_noise_ex(0.075f0, 1750.0f0, 2.8f0, 0.22f0, 0.16f0, Int32(24), 0.0f0, 0.008f0)
+                    _sh_a_noise_ex(0.065f0, 2150.0f0, 3.0f0, 0.22f0, 0.16f0, Int32(24), 0.12f0, 0.008f0)
+                    _sh_a_tone_ex(340.0f0, 110.0f0, 0.038f0, 0.20f0, Int32(25), 0.20f0, 0.16f0)
+                elseif stage == Int32(11)
+                    _sh_a_noise_ex(0.018f0, 2850.0f0, 3.4f0, 0.18f0, 0.18f0, Int32(8), 0.0f0, 0.001f0)
+                    _sh_a_tone_ex(1650.0f0, 980.0f0, 0.016f0, 0.11f0, Int32(9), 0.0f0, 0.18f0)
+                elseif stage == Int32(12)
+                    _sh_a_noise_ex(0.085f0, 1680.0f0, 2.8f0, 0.20f0, 0.18f0, Int32(8), 0.0f0, 0.010f0)
+                    _sh_a_tone_ex(5400.0f0, 4800.0f0, 0.024f0, 0.042f0, Int32(8), 0.28f0, 0.42f0)
+                    _sh_a_tone_ex(5650.0f0, 5050.0f0, 0.018f0, 0.022f0, Int32(8), 0.44f0, 0.48f0)
+                elseif stage == Int32(13)
+                    _sh_a_noise_ex(0.078f0, 2080.0f0, 2.9f0, 0.20f0, 0.16f0, Int32(8), 0.0f0, 0.008f0)
+                elseif stage == Int32(14)
+                    _sh_a_tone_ex(320.0f0, 108.0f0, 0.034f0, 0.22f0, Int32(9), 0.0f0, 0.14f0)
+                    _sh_a_noise_ex(0.022f0, 3250.0f0, 3.2f0, 0.20f0, 0.14f0, Int32(8), 0.006f0, 0.001f0)
                 end
                 return nothing
             end
 
             function _snap_emit_audio!(ui::Main.SnapUIState, st::Main.SnapSimState, bot_pan::Float32, bot_gain::Float32)::Nothing
                 if ui.screen != Int32(6) || ui.paused != Int32(0)
+                    @inbounds if _SNAP_WAS_REL[1] == Int32(1)
+                        _sh_a_stop_rel()
+                        _SNAP_WAS_REL[1] = Int32(0)
+                    end
                     return nothing
                 end
                 vib = ui.vibration != Int32(0)
@@ -214,27 +329,94 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 end
                 ui.uav_was_active = uav_act
 
+                # Cancel any in-flight scheduled reload audio immediately if reload was aborted mid-way!
+                is_rel = st.reload_timer > 0.0 ? Int32(1) : Int32(0)
+                @inbounds begin
+                    if _SNAP_WAS_REL[1] == Int32(1) && is_rel == Int32(0) && st.ev_reload == Int32(0)
+                        _sh_a_stop_rel()
+                    end
+                    _SNAP_WAS_REL[1] = is_rel
+                end
+
                 if st.ev_shot > Int32(0)
-                    _snap_play_shot!(st.weapon)
+                    _snap_play_shot!(st.weapon, st.rng, st.map_id)
                     if vib; _sh_rumble(Int32(55), 0.45f0); end
                 end
                 if st.ev_hit > Int32(0)
-                    f0 = st.ev_hit >= Int32(2) ? 1550.0f0 : 1200.0f0
-                    gn = st.ev_hit >= Int32(2) ? 0.22f0 : 0.16f0
-                    _sh_a_tone(f0, 680.0f0, 0.045f0, gn, Int32(3), 0.0f0)
+                    # Crisp MW2 hitmarker on cleanBus offset +12ms so gun transient never masks it!
+                    _sh_a_noise_ex(0.022f0, 2320.0f0, 2.4f0, 0.36f0, 0.0f0, Int32(8), 0.012f0, 0.001f0)
+                    _sh_a_tone_ex(445.0f0, 165.0f0, 0.020f0, 0.24f0, Int32(9), 0.012f0, 0.0f0)
+                    if st.ev_hit == Int32(2) || st.ev_hit == Int32(4)
+                        _sh_a_tone_ex(3380.0f0, 3140.0f0, 0.048f0, 0.20f0, Int32(8), 0.018f0, 0.0f0)
+                        _sh_a_tone_ex(5120.0f0, 4880.0f0, 0.036f0, 0.12f0, Int32(8), 0.020f0, 0.0f0)
+                    end
+                    if st.ev_wallbang > Int32(0)
+                        _sh_a_noise_ex(0.035f0, 1450.0f0, 1.8f0, 0.20f0, 0.0f0, Int32(8), 0.010f0, 0.001f0)
+                    end
                     if vib; _sh_rumble(Int32(45), 0.35f0); end
                 end
                 if st.ev_bot_shot > Int32(0)
-                    _sh_a_noise(0.08f0, 1050.0f0, 0.9f0, 0.22f0 * bot_gain, bot_pan, Int32(0))
+                    b_id = st.ev_bot_shot
+                    @inbounds bw = (b_id >= Int32(1) && b_id <= length(st.bot_weap)) ? st.bot_weap[b_id] : Int32(0)
+                    if bw == Main.WEAP_SNIPER
+                        _sh_a_noise_ex(0.18f0, 720.0f0, 0.7f0, 0.34f0 * bot_gain, bot_pan, Int32(0), 0.0f0, 0.001f0)
+                        _sh_a_tone_ex(115.0f0, 32.0f0, 0.14f0, 0.26f0 * bot_gain, Int32(0), 0.0f0, bot_pan)
+                    elseif bw == Main.WEAP_SMG
+                        _sh_a_noise_ex(0.07f0, 1320.0f0, 1.0f0, 0.22f0 * bot_gain, bot_pan, Int32(0), 0.0f0, 0.002f0)
+                        _sh_a_tone_ex(165.0f0, 56.0f0, 0.048f0, 0.14f0 * bot_gain, Int32(1), 0.0f0, bot_pan)
+                    else
+                        _sh_a_noise_ex(0.09f0, 1080.0f0, 0.85f0, 0.25f0 * bot_gain, bot_pan, Int32(0), 0.0f0, 0.002f0)
+                        _sh_a_tone_ex(140.0f0, 48.0f0, 0.060f0, 0.16f0 * bot_gain, Int32(1), 0.0f0, bot_pan)
+                    end
                 end
                 if st.ev_harrier_shot > Int32(0)
                     _sh_a_noise(0.08f0, 1050.0f0, 0.9f0, 0.121f0, 0.0f0, Int32(0))
                 end
                 if st.ev_kill > Int32(0);          _snap_play_sfx!(Int32(2));  if vib; _sh_rumble(Int32(110), 0.72f0); end; end
                 if st.ev_hurt > Int32(0);          _snap_play_sfx!(Int32(6));  if vib; _sh_rumble(Int32(130), 0.85f0); end; end
+                if st.ev_player_died > Int32(0)
+                    _sh_a_tone_ex(110.0f0, 34.0f0, 0.28f0, 0.32f0, Int32(8), 0.0f0, 0.0f0)
+                    _sh_a_noise_ex(0.24f0, 260.0f0, 0.8f0, 0.22f0, 0.0f0, Int32(9), 0.0f0, 0.015f0)
+                end
                 if st.ev_streak > Int32(0);        _snap_play_sfx!(Int32(8));  end
-                if st.ev_footstep > Int32(0);      _snap_play_sfx!(Int32(5));  end
-                if st.ev_reload > Int32(0);        _snap_play_sfx!(Int32(3));  end
+                if st.ev_medal > Int32(0)
+                    _sh_a_tone_ex(310.0f0, 465.0f0, 0.09f0, 0.10f0, Int32(9), 0.03f0, 0.0f0)
+                end
+                if st.ev_footstep > Int32(0)
+                    @inbounds begin
+                        _SNAP_STEP_ALT[1] = Int32(1) - _SNAP_STEP_ALT[1]
+                        fpan = _SNAP_STEP_ALT[1] == Int32(0) ? -0.14f0 : 0.14f0
+                        fpit = _SNAP_STEP_ALT[1] == Int32(0) ? 0.94f0 : 1.07f0
+                    end
+                    if st.ev_footstep == Int32(2)
+                        # Crisp metallic ladder rung clank
+                        _sh_a_tone_ex(920.0f0 * fpit, 440.0f0, 0.036f0, 0.10f0, Int32(9), 0.0f0, fpan)
+                        _sh_a_noise_ex(0.028f0, 2800.0f0 * fpit, 3.2f0, 0.11f0, fpan, Int32(8), 0.0f0, 0.001f0)
+                    elseif st.map_id == Main.MAP_CONCOURSE
+                        # Hard indoor terrazzo boot heel tap
+                        _sh_a_noise_ex(0.030f0, 920.0f0 * fpit, 1.8f0, 0.085f0, fpan, Int32(8), 0.0f0, 0.001f0)
+                        _sh_a_tone_ex(195.0f0 * fpit, 88.0f0, 0.026f0, 0.060f0, Int32(8), 0.0f0, fpan)
+                    else
+                        # Gritty desert gravel/sand boot crunch
+                        _sh_a_noise_ex(0.052f0, 480.0f0 * fpit, 1.2f0, 0.095f0, fpan, Int32(9), 0.0f0, 0.004f0)
+                        _sh_a_noise_ex(0.038f0, 2100.0f0 * fpit, 1.6f0, 0.042f0, fpan, Int32(8), 0.005f0, 0.004f0)
+                    end
+                end
+                if st.ev_land_vy > 0.6
+                    lg = Float32(clamp((st.ev_land_vy - 0.6) * 0.055, 0.08, 0.34))
+                    _sh_a_tone_ex(122.0f0, 38.0f0, 0.095f0, lg, Int32(8), 0.0f0, 0.0f0)
+                    _sh_a_noise_ex(0.080f0, 420.0f0, 1.0f0, lg * 0.78f0, 0.0f0, Int32(9), 0.0f0, 0.002f0)
+                end
+                if st.ev_swap > Int32(0)
+                    _sh_a_noise_ex(0.095f0, 1450.0f0, 1.8f0, 0.12f0, 0.10f0, Int32(8), 0.0f0, 0.015f0)
+                    _sh_a_tone_ex(520.0f0, 310.0f0, 0.032f0, 0.065f0, Int32(9), 0.045f0, 0.10f0)
+                end
+                if st.ev_breath == Int32(1)
+                    _sh_a_noise_ex(0.22f0, 920.0f0, 2.0f0, 0.075f0, 0.0f0, Int32(8), 0.0f0, 0.06f0)
+                elseif st.ev_breath == Int32(2)
+                    _sh_a_noise_ex(0.28f0, 1280.0f0, 1.6f0, 0.13f0, 0.0f0, Int32(8), 0.0f0, 0.02f0)
+                end
+                if st.ev_reload_sfx > Int32(0);    _snap_play_reload_stage!(st.ev_reload_sfx); end
                 if st.ev_strike_launch > Int32(0); _snap_play_sfx!(Int32(10)); end
                 if st.ev_strike_impact > Int32(0); _snap_play_sfx!(Int32(11)); if vib; _sh_rumble(Int32(240), 0.95f0); end; end
                 if st.ev_frag_boom > Int32(0);     _snap_play_sfx!(Int32(11)); if vib; _sh_rumble(Int32(160), 0.80f0); end; end
@@ -257,20 +439,22 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 cx = wf * 0.5f0
                 cy = cx
                 sc = wf * rs.radar_scale
-                half = rs.arena_half
+                hx_r = rs.arena_hx
+                hz_r = rs.arena_hz
 
                 _sh_r_xf(cx, cy, -Float32(st.yaw), -Float32(st.px) * sc, -Float32(st.pz) * sc)
-                _sh_r_rect(-half * sc, -half * sc, half * 2.0f0 * sc, half * 2.0f0 * sc, Int32(0), Int32(1), 1.1f0)
+                _sh_r_rect(-hx_r * sc, -hz_r * sc, hx_r * 2.0f0 * sc, hz_r * 2.0f0 * sc, Int32(0), Int32(1), 1.1f0)
                 n = st.brush_count
                 bi = Int32(2)
                 drawn = Int32(0)
-                while bi <= n && drawn < Int32(256)
+                while bi <= n && drawn < Main.SNAP_MAX_BRUSHES
                     @inbounds begin
                         bcy = st.b_cy[bi]
+                        bbot = bcy - st.b_hy[bi]
                         bmat = st.b_mat[bi]
                         bhx = st.b_hx[bi]
                         bhz = st.b_hz[bi]
-                        if bcy <= 4.2 && bmat != Int32(7) && (bmat != Int32(9) || bhx >= 0.45 || bhz >= 0.45)
+                        if bbot <= 2.4 && bcy <= 6.5 && bmat != Int32(7) && (bmat != Int32(9) || bhx >= 0.45 || bhz >= 0.45)
                             rx = Float32(st.b_cx[bi] - bhx) * sc
                             ry = Float32(st.b_cz[bi] - bhz) * sc
                             rw = Float32(bhx * 2.0) * sc
@@ -327,13 +511,14 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 n = st.brush_count
                 rc = Int32(0)
                 i = Int32(2)
-                while i <= n && rc < Int32(256)
+                while i <= n && rc < Main.SNAP_MAX_BRUSHES
                     @inbounds cy = st.b_cy[i]
+                    @inbounds bbot = cy - st.b_hy[i]
                     @inbounds mat = st.b_mat[i]
                     @inbounds hx = st.b_hx[i]
                     @inbounds hz = st.b_hz[i]
                     # Include architectural brushes AND structural MAT_PROP cover (fuselages, turbines, jetbridge)
-                    if cy <= 4.2 && mat != Int32(7) && (mat != Int32(9) || hx >= 0.45 || hz >= 0.45)
+                    if bbot <= 2.4 && cy <= 6.5 && mat != Int32(7) && (mat != Int32(9) || hx >= 0.45 || hz >= 0.45)
                         base = rc * Int32(5)
                         @inbounds _lm_f32!(_MEM_BRUSH_OFF, base,            Float32(st.b_cx[i]))
                         @inbounds _lm_f32!(_MEM_BRUSH_OFF, base + Int32(1), Float32(st.b_cz[i]))
@@ -405,6 +590,47 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                     _lm_i32!(b, Int32(70), ui.sb_kills[8])
                     _lm_i32!(b, Int32(71), ui.sb_deaths[8])
                 end
+                bt_mask = Int32(0)
+                ba_mask = Int32(0)
+                bi_p = Int32(1)
+                while bi_p <= Main.SNAP_NUM_BOTS
+                    @inbounds begin
+                        if length(st.bot_team) >= bi_p && st.bot_team[bi_p] == st.player_team
+                            bt_mask |= (Int32(1) << (bi_p - Int32(1)))
+                        end
+                        if length(st.bot_alive) >= bi_p && st.bot_alive[bi_p] == Int32(1)
+                            ba_mask |= (Int32(1) << (bi_p - Int32(1)))
+                        end
+                    end
+                    bi_p += Int32(1)
+                end
+                ri_p = Int32(1)
+                while ri_p <= Main.MAX_REMOTES
+                    @inbounds if st.rem_active[ri_p] == Int32(1)
+                        rs_slot = st.rem_slot[ri_p]
+                        if rs_slot >= Int32(1) && rs_slot <= Int32(8)
+                            rem_alive = (st.rem_flags[ri_p] & Int32(16)) == Int32(0) && st.rem_hp[ri_p] > 0.0
+                            if rem_alive
+                                ba_mask |= (Int32(1) << (Int32(7) + rs_slot))
+                            end
+                        end
+                    end
+                    ri_p += Int32(1)
+                end
+                _lm_i32!(b, Int32(72), ui.in_match_class_pick)
+                _lm_f32!(b, Int32(73), ui.class_notice_timer)
+                _lm_i32!(b, Int32(74), ui.match_outcome)
+                _lm_i32!(b, Int32(75), ui.cs_kind)
+                _lm_i32!(b, Int32(76), ui.cs_caller_id)
+                _lm_f32!(b, Int32(77), ui.cs_timer)
+                _lm_i32!(b, Int32(78), bt_mask)
+                _lm_i32!(b, Int32(79), ba_mask)
+                kfa_i = Int32(1)
+                while kfa_i <= Main.SNAP_UI_KF_SLOTS
+                    @inbounds _lm_f32!(b, Int32(79) + kfa_i, ui.kf_age[kfa_i])
+                    kfa_i += Int32(1)
+                end
+                _lm_i32!(b, Int32(84), st.pending_class)
                 _sh_a_vol(Float32(ui.volume) * 0.1f0)
                 $(sig_sync_stmts...)
                 return nothing
@@ -521,6 +747,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 st = _SNAP_STATE
                 ui = _SNAP_UI
                 Main.ensure_snap_buffers!(st)
+                st.mp_human_count = humans > Int32(0) ? humans : Int32(1)
                 if team == Int32(1) || team == Int32(2)
                     st.player_team = team
                 end
@@ -579,20 +806,27 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                     pbtns, kmask, emask, Float64(wdelta), dt,
                 )
 
-                # 2. Pure-Julia simulation tick (strictly gated when paused)
-                if ui.paused == Int32(0)
-                    bm = ui.in_btn_mask
-                    b_jump   = (bm & Main.IN_BTN_JUMP)   != Int32(0) ? Int32(1) : Int32(0)
-                    b_sprint = (bm & Main.IN_BTN_SPRINT) != Int32(0) ? Int32(1) : Int32(0)
-                    b_fire   = (bm & Main.IN_BTN_FIRE)   != Int32(0) ? Int32(1) : Int32(0)
-                    b_ads    = (bm & Main.IN_BTN_ADS)    != Int32(0) ? Int32(1) : Int32(0)
-                    b_reload = (bm & Main.IN_BTN_RELOAD) != Int32(0) ? Int32(1) : Int32(0)
-
-                    Main.snap_tick!(
-                        st, dt, ui.in_fwd, ui.in_right, ui.in_dyaw, ui.in_dpitch,
-                        b_jump, ui.in_stance, b_sprint, b_fire, b_ads, b_reload,
-                        ui.in_req_weapon, ui.in_req_streak, ui.in_btn_extra,
-                    )
+                # 2. Pure-Julia simulation tick (solo pauses cleanly; multi-human keeps ticking with zero local input!)
+                if ui.paused == Int32(0) || (st.mode == Int32(1) && st.mp_human_count > Int32(1))
+                    if ui.paused == Int32(0)
+                        bm = ui.in_btn_mask
+                        b_jump   = (bm & Main.IN_BTN_JUMP)   != Int32(0) ? Int32(1) : Int32(0)
+                        b_sprint = (bm & Main.IN_BTN_SPRINT) != Int32(0) ? Int32(1) : Int32(0)
+                        b_fire   = (bm & Main.IN_BTN_FIRE)   != Int32(0) ? Int32(1) : Int32(0)
+                        b_ads    = (bm & Main.IN_BTN_ADS)    != Int32(0) ? Int32(1) : Int32(0)
+                        b_reload = (bm & Main.IN_BTN_RELOAD) != Int32(0) ? Int32(1) : Int32(0)
+                        Main.snap_tick!(
+                            st, dt, ui.in_fwd, ui.in_right, ui.in_dyaw, ui.in_dpitch,
+                            b_jump, ui.in_stance, b_sprint, b_fire, b_ads, b_reload,
+                            ui.in_req_weapon, ui.in_req_streak, ui.in_btn_extra,
+                        )
+                    else
+                        Main.snap_tick!(
+                            st, dt, 0.0, 0.0, 0.0, 0.0,
+                            Int32(0), st.stance, Int32(0), Int32(0), Int32(0), Int32(0),
+                            Int32(-1), Int32(0), Int32(0),
+                        )
+                    end
 
                     # One-shot VFX spawns (casings, impacts, explosions, harrier hits) are handled once inside snap_build_render_frame!
                 else
@@ -602,7 +836,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                     st.ev_bot_shot = Int32(0); st.ev_strike_launch = Int32(0); st.ev_strike_impact = Int32(0)
                     st.ev_frag_boom = Int32(0); st.ev_stun_boom = Int32(0); st.ev_melee = Int32(0)
                     st.ev_harrier_shot = Int32(0); st.ev_wallbang = Int32(0); st.ev_kf_count = Int32(0)
-                    st.ev_hit_remote_idx = Int32(-1); st.ev_dry_fire = Int32(0)
+                    st.ev_hit_remote_idx = Int32(-1); st.ev_dry_fire = Int32(0); st.ev_reload_sfx = Int32(0); st.ev_land_vy = 0.0; st.ev_swap = Int32(0); st.ev_breath = Int32(0)
                 end
 
                 # 3. Pure-Julia HUD / Menu / Persistent Killfeed / Scoreboard tick
@@ -615,7 +849,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 @inbounds mflags = _SNAP_MESH_FLAGS[1]
                 has_props    = (mflags & Int32(1)) != Int32(0) ? Int32(1) : Int32(0)
                 has_exterior = (mflags & Int32(2)) != Int32(0) ? Int32(1) : Int32(0)
-                has_op       = (mflags & Int32(4)) != Int32(0) ? Int32(1) : Int32(0)
+                has_op       = (mflags & Int32(32)) != Int32(0) ? Int32(3) : ((mflags & Int32(16)) != Int32(0) ? Int32(2) : ((mflags & Int32(4)) != Int32(0) ? Int32(1) : Int32(0)))
                 has_vm_mesh  = (mflags & Int32(8)) != Int32(0) ? Int32(1) : Int32(0)
                 Main.snap_build_render_frame!(
                     rs, st, dt, st.sim_time, Float32(aspect),
@@ -645,7 +879,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                     rx = cos(st.yaw)
                     rz = sin(st.yaw)
                     bot_pan = Float32(clamp((dx * rx + dz * rz) / dist, -1.0, 1.0))
-                    bot_gain = Float32(clamp(1.0 - dist / 46.0, 0.15, 1.0))
+                    bot_gain = Float32(clamp(1.0 - dist / (max(st.arena_hx, st.arena_hz) * 2.0), 0.15, 1.0))
                 end
 
                 my_disp = st.mode_id == Int32(1) || st.mode_id == Int32(2) ? (st.player_team == Int32(1) ? st.team_score_a : st.team_score_b) : st.kills
@@ -795,29 +1029,25 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                     ki += Int32(1)
                 end
 
-                # Extended Round 4 HDR slots 112..116: remote hit weapon, dry-fire, Domination capture bar
-                dom_flag = Int32(0)
-                dom_prog = 0.0f0
-                if st.mode_id == Main.MODE_DOM && st.mode == Int32(1) && st.respawn_timer <= 0.0
-                    fi = Int32(1)
-                    while fi <= Main.SNAP_NUM_FLAGS
-                        @inbounds begin
-                            dfx = st.px - st.flag_x[fi]
-                            dfz = st.pz - st.flag_z[fi]
-                            if (dfx * dfx + dfz * dfz) <= 10.24 && st.flag_owner[fi] != st.player_team
-                                dom_flag = fi
-                                p_val = st.flag_prog[fi]
-                                dom_prog = p_val < 0.0f0 ? -p_val : p_val
-                                break
-                            end
-                        end
-                        fi += Int32(1)
-                    end
-                end
+                # Extended Round 4 + Wave 9 HDR slots 112..127: Domination, Kill Screen, Killcam Slow-Mo & Accolades
+                dom_flag = (st.mode_id == Main.MODE_DOM && st.mode == Int32(1) && st.plr_dom_state > Int32(0)) ? st.plr_dom_flag : Int32(0)
+                dom_prog = dom_flag > Int32(0) ? st.plr_dom_prog : 0.0f0
                 _lm_i32!(h, Int32(112), st.ev_hit_remote_weap)
                 _lm_i32!(h, Int32(113), st.ev_dry_fire)
+                _lm_i32!(h, Int32(114), rs.vm_prop_kind)
                 _lm_i32!(h, Int32(115), dom_flag)
                 _lm_f32!(h, Int32(116), dom_prog)
+                _lm_i32!(h, Int32(117), rs.vm_part_mask)
+                _lm_i32!(h, Int32(118), st.flag_contested)
+                _lm_i32!(h, Int32(119), st.plr_dom_state)
+                _lm_i32!(h, Int32(120), st.last_killer_id)
+                _lm_i32!(h, Int32(121), st.last_killer_weap)
+                _lm_i32!(h, Int32(122), st.last_killer_head)
+                _lm_i32!(h, Int32(123), st.last_killer_hp)
+                _lm_f32!(h, Int32(124), st.last_killer_dist)
+                _lm_f32!(h, Int32(125), Float32(st.death_elapsed))
+                _lm_f32!(h, Int32(126), Float32(st.kc_play_t))
+                _lm_i32!(h, Int32(127), ui.popup_acc_mask)
 
                 _snap_pack_ui!(ui, st)
                 $(hud_sig_sync_stmts...)
@@ -825,18 +1055,22 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 _snap_draw_radar!(ui, st, rs)
 
                 # 6. Zero-copy GPU staging copies directly into Wasm linear memory
-                Main.WasmTarget.linear_mem_copy_f32!(_MEM_POST_UNI_OFF, rs.post_uni_buf, Int32(4))
+                Main.WasmTarget.linear_mem_copy_f32!(_MEM_POST_UNI_OFF, rs.post_uni_buf, Int32(8))
                 Main.WasmTarget.linear_mem_copy_f32!(_MEM_UNI_OFF, rs.uni_buf, Int32(64))
                 if rs.mesh_draw_count > Int32(0)
                     Main.WasmTarget.linear_mem_copy_f32!(_MEM_MESH_UNI_OFF, rs.mesh_uni_buf, rs.mesh_draw_count * Int32(64))
                 end
                 if rs.vm_draw_active == Int32(1)
-                    vm_src = Main.SNAP_VM_MESH_SLOT * Main.SNAP_MESH_SLOT_FLOATS
-                    vm_dst = _MEM_MESH_UNI_OFF + Main.SNAP_VM_MESH_SLOT * Int32(256)
-                    vi = Int32(0)
-                    while vi < Int32(20)
-                        @inbounds _lm_f32!(vm_dst, vi, rs.mesh_uni_buf[vm_src + vi + Int32(1)])
-                        vi += Int32(1)
+                    slot_i = Main.SNAP_VM_SLOT_START
+                    while slot_i <= Main.SNAP_VM_MESH_SLOT
+                        vm_src = slot_i * Main.SNAP_MESH_SLOT_FLOATS
+                        vm_dst = _MEM_MESH_UNI_OFF + slot_i * Int32(256)
+                        vi = Int32(0)
+                        while vi < Int32(20)
+                            @inbounds _lm_f32!(vm_dst, vi, rs.mesh_uni_buf[vm_src + vi + Int32(1)])
+                            vi += Int32(1)
+                        end
+                        slot_i += Int32(1)
                     end
                 end
                 md = Int32(1)
@@ -858,6 +1092,11 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 end
                 if rs.radar_blip_count > Int32(0)
                     Main.WasmTarget.linear_mem_copy_f32!(_MEM_RADAR_OFF, rs.radar_blip_buf, rs.radar_blip_count * Int32(6))
+                end
+                _lm_i32!(_MEM_SKIN_META_OFF, Int32(0), rs.skin_op_count)
+                if rs.skin_op_count > Int32(0)
+                    Main.WasmTarget.linear_mem_copy_f32!(_MEM_SKIN_UNI_OFF, rs.skin_uni_buf, rs.skin_op_count * Int32(64))
+                    Main.WasmTarget.linear_mem_copy_f32!(_MEM_SKIN_BONES_OFF, rs.skin_bone_buf, rs.skin_op_count * Main.SNAP_SKIN_BONES_STRIDE * Int32(16))
                 end
 
                 return st.mode
@@ -890,14 +1129,16 @@ function _snap_runtime_js()::String
   window.__snapGpuErrors = window.__snapGpuErrors || [];
   window.__snapPerfStats = { fps: 0, rafP50: 0, rafP95: 0, rafP99: 0, simMs: 0, gpuMs: null, hasTimestampQuery: false };
 
-  const M = { HDR: 0, UI: 128, POST: 256, UNI: 320, MUNI: 384, MMETA: 4480, INST: 4672, WISP: 16960, VM: 17472, CUBE: 20864 };
-  const SHADOW = 2048, LAYERS = 11, TSIZE = 512, MIPS = 5, VM_SLOT = 63, MSAA = 4;
+  const M = { HDR: 0, UI: 128, POST: 256, UNI: 320, MUNI: 384, MMETA: 16768, INST: 17536, WISP: 35968, VM: 36480, CUBE: 41152, SKINM: 41408, SKINU: 41472, SKINB: 42560 };
+  const SHADOW = 2048, LAYERS = 11, TSIZE = 1024, MIPS = 10, VM_BASE = 250, VM_SLOT = 255, MSAA = 4;
+  const SK_NAMES = ['op_pelvis', 'op_chest', 'op_head', 'op_uarm_l', 'op_uarm_r', 'op_farm_l', 'op_farm_r', 'op_thigh', 'op_shin', 'op_boot', 'op_weap_m4', 'op_weap_ump45', 'op_weap_sniper', 'op_weap_deagle'];
+  const VM_PROP_NAMES = ['vm_knife', 'vm_frag', 'vm_stun'];
   const RPAL = [
     '', 'rgba(242,236,225,0.44)', 'rgba(242,236,225,0.22)', 'rgba(242,236,225,0.40)',
     'rgba(207,159,86,0.62)', '#66ad7b', '#f3c969', '#ff443a',
     '#d57f7f', '#f2ece1', '#141210', 'rgba(207,159,86,0.92)', '#f6d365',
   ];
-  const FTYPES = ['bandpass', 'lowpass'];
+  const FTYPES = ['bandpass', 'lowpass', 'highpass', 'peaking'];
   const OTYPES = ['sine', 'triangle', 'sawtooth', 'square'];
   const KEY_IDS = {
     Enter: 1, Space: 2, Escape: 3, ArrowUp: 4, ArrowDown: 5, ArrowLeft: 6, ArrowRight: 7,
@@ -908,11 +1149,19 @@ function _snap_runtime_js()::String
     const q = s => el.querySelector(s), qa = s => Array.from(el.querySelectorAll(s));
     const COPY = JSON.parse((el.getAttribute('data-snap-copy') || q('[data-snap-copy]')?.getAttribute('data-snap-copy')) || '{}');
     const keys = Object.create(null);
-    const urlP = new URLSearchParams(location.search), urlRoom = urlP.get('room') || '', mpSelfName = (urlP.get('name') || 'OPERATOR').slice(0, 16);
-    const meshes = { weap: [null, null, null, null], opTorso: null, opLeg: null }, mapCache = [0, 1, 2].map(() => ({ props: null, exterior: null, req: false }));
+    const urlP = new URLSearchParams(location.search);
+    const urlRoom = (urlP.get('room') || '').trim().toUpperCase();
+    const isPrivUrl = !!urlRoom && !urlRoom.startsWith('PUBLIC');
+    let savedName = '';
+    try {
+      savedName = localStorage.getItem('snap_callsign') || '';
+    } catch {}
+    let mpSelfName = (urlP.get('name') || savedName || 'OPERATOR').toUpperCase().replace(/[^A-Z0-9_ -]/g, '').slice(0, 16) || 'OPERATOR';
+    let mpVotes = 0, mpVoteNeed = 1;
+    const meshes = { weap: [null, null, null, null], weapParts: [0, 1, 2, 3].map(() => [null, null, null, null, null]), vmProps: [null, null, null], sk: SK_NAMES.map(() => null), opTorso: null, opLeg: null, opSkinned: null }, mapCache = [0, 1, 2].map(() => ({ props: null, exterior: null, req: false }));
     const rafSamples = [], dom = {};
     let wasmEx = null, memBuf = null, memI32 = null, memF32 = null, gpu = null, lastTs = 0, vtxUploaded = false;
-    let aCtx = null, nBuf = null, aVol = 0.8;
+    let aCtx = null, aGunBus = null, aCleanBus = null, nBuf = null, aVol = 0.8, relNodes = [];
     let pointerLocked = false, mouseFire = false, mouseAds = false, pendingDx = 0, pendingDy = 0, pendingWheel = 0, shotLatch = 0;
     let lastScreen = -1, lastPaused = -1, lastUiKey = '', lastAmmoKey = '', lastKfKey = '';
     let ws = null, mpSlot = 0, mpTeam = 1, mpIsHost = true, mpRoom = 'PUBLIC', mpPlayers = [], mpLastPoseTs = 0;
@@ -921,23 +1170,60 @@ function _snap_runtime_js()::String
     const ensureAudio = () => {
       if (!aCtx) aCtx = new (window.AudioContext || window.webkitAudioContext)();
       if (aCtx.state === 'suspended') aCtx.resume();
+      if (!aGunBus) {
+        const pre = aCtx.createGain();
+        pre.gain.value = 0.48;
+        const sh = aCtx.createWaveShaper();
+        const curve = new Float32Array(256);
+        for (let i = 0; i < 256; i++) curve[i] = Math.tanh(((i / 127.5) - 1) * 1.45);
+        sh.curve = curve;
+        sh.oversample = '2x';
+        const comp = aCtx.createDynamicsCompressor();
+        comp.threshold.value = -10;
+        comp.ratio.value = 5;
+        comp.attack.value = 0.002;
+        comp.release.value = 0.08;
+        const post = aCtx.createGain();
+        post.gain.value = 1.42;
+        pre.connect(sh).connect(comp).connect(post).connect(aCtx.destination);
+        aGunBus = pre;
+        const lim = aCtx.createDynamicsCompressor();
+        lim.threshold.value = -3;
+        lim.ratio.value = 4;
+        lim.attack.value = 0.001;
+        lim.release.value = 0.05;
+        lim.connect(aCtx.destination);
+        aCleanBus = lim;
+      }
       if (!nBuf) {
-        nBuf = aCtx.createBuffer(1, Math.floor(aCtx.sampleRate * 0.5), aCtx.sampleRate);
+        nBuf = aCtx.createBuffer(1, Math.floor(aCtx.sampleRate * 2.0), aCtx.sampleRate);
         nBuf.getChannelData(0).forEach((_, i, a) => (a[i] = Math.random() * 2 - 1));
       }
     };
-    const emitNode = (node, src, t, dur, gain, pan) => {
+    const emitNode = (node, src, t, dur, gain, pan, atk = 0.002, isClean = false, isRel = false, startOff = -1) => {
       const g = aCtx.createGain();
-      g.gain.setValueAtTime(gain * aVol, t);
+      const pk = Math.max(0.001, gain * aVol);
+      const aT = Math.min(atk, dur * 0.35);
+      if (aT >= 0.0005) {
+        g.gain.setValueAtTime(0.0008, t);
+        g.gain.linearRampToValueAtTime(pk, t + aT);
+      } else g.gain.setValueAtTime(pk, t);
       g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
       node.connect(g);
+      const dst = (isClean ? aCleanBus : aGunBus) || aCtx.destination;
       if (pan && aCtx.createStereoPanner) {
         const p = aCtx.createStereoPanner();
         p.pan.value = Math.max(-1, Math.min(1, pan));
-        g.connect(p).connect(aCtx.destination);
-      } else g.connect(aCtx.destination);
-      src.start(t);
-      src.stop(t + dur);
+        g.connect(p).connect(dst);
+      } else g.connect(dst);
+      if (startOff >= 0) src.start(t, startOff);
+      else src.start(t);
+      src.stop(t + dur + 0.01);
+      if (isRel) {
+        const entry = { src, g, t };
+        relNodes.push(entry);
+        src.onended = () => { relNodes = relNodes.filter(x => x !== entry); };
+      }
     };
     const paintC2D = (c, fc, sc, lw) => {
       if (fc > 0) {
@@ -964,22 +1250,45 @@ function _snap_runtime_js()::String
     // Thin browser-host WasmGC import module ("snap_host"): raw WebAudio & Canvas2D primitives invoked by Julia
     const snap_host = {
       a_vol: v => { aVol = Math.max(0, Math.min(1, v)); },
-      a_noise: (dur, freq, qv, gain, pan, ft) => {
-        ensureAudio();
-        if (!aCtx || aVol <= 0.001) return;
-        const t = aCtx.currentTime, s = Object.assign(aCtx.createBufferSource(), { buffer: nBuf });
-        const f = Object.assign(aCtx.createBiquadFilter(), { type: FTYPES[ft] || 'bandpass' });
-        f.frequency.setValueAtTime(freq, t);
-        f.Q.value = qv;
-        emitNode(s.connect(f), s, t, dur, gain, pan);
+      a_stop_rel: () => {
+        const now = aCtx ? aCtx.currentTime : 0;
+        relNodes.forEach(e => {
+          try {
+            if (e.t > now) {
+              e.g.gain.cancelScheduledValues(now);
+              e.g.gain.setValueAtTime(0.0001, now);
+              e.src.stop(now);
+            } else {
+              const cur = Math.max(0.0008, e.g.gain.value);
+              if (e.g.gain.cancelAndHoldAtTime) {
+                e.g.gain.cancelAndHoldAtTime(now);
+              } else {
+                e.g.gain.cancelScheduledValues(now);
+                e.g.gain.setValueAtTime(cur, now);
+              }
+              e.g.gain.linearRampToValueAtTime(0.0001, now + 0.008);
+              e.src.stop(now + 0.01);
+            }
+          } catch {}
+        });
+        relNodes = [];
       },
-      a_tone: (f0, f1, dur, gain, ot, dly) => {
+      a_noise: (dur, freq, qv, gain, pan, ft, dly = 0, atk = 0.002) => {
         ensureAudio();
         if (!aCtx || aVol <= 0.001) return;
-        const t = aCtx.currentTime + dly, o = Object.assign(aCtx.createOscillator(), { type: OTYPES[ot] || 'triangle' });
-        o.frequency.setValueAtTime(f0, t);
-        o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
-        emitNode(o, o, t, dur, gain, 0);
+        const t = aCtx.currentTime + (dly || 0), s = Object.assign(aCtx.createBufferSource(), { buffer: nBuf, loop: true });
+        const f = Object.assign(aCtx.createBiquadFilter(), { type: FTYPES[ft & 3] || 'bandpass' });
+        f.frequency.setValueAtTime(Math.max(20, freq), t);
+        f.Q.value = qv;
+        emitNode(s.connect(f), s, t, dur, gain, pan, atk || 0.002, (ft & 8) !== 0, (ft & 16) !== 0, Math.random() * 1.4);
+      },
+      a_tone: (f0, f1, dur, gain, ot, dly = 0, pan = 0) => {
+        ensureAudio();
+        if (!aCtx || aVol <= 0.001) return;
+        const t = aCtx.currentTime + (dly || 0), o = Object.assign(aCtx.createOscillator(), { type: OTYPES[ot & 3] || 'triangle' });
+        o.frequency.setValueAtTime(Math.max(20, f0), t);
+        o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+        emitNode(o, o, t, dur, gain, pan || 0, 0.0015, (ot & 8) !== 0, (ot & 16) !== 0, -1);
       },
       rumble: (ms, st) => navigator.getGamepads && Array.from(navigator.getGamepads()).find(Boolean)?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: st, weakMagnitude: st * 0.5 }).catch(() => {}),
       r_begin: () => {
@@ -1054,14 +1363,15 @@ function _snap_runtime_js()::String
         if (!res.ok) return;
         const buf = await res.arrayBuffer(), dv = new DataView(buf);
         if (buf.byteLength < 16 || dv.getUint32(0, true) !== 0x4D504E53) return;
-        const vc = dv.getUint32(8, true), ic = dv.getUint32(12, true), vbSz = vc * 40, ibSz = ic * 4;
+        const ver = dv.getUint32(4, true), stride = ver === 2 ? 48 : 40;
+        const vc = dv.getUint32(8, true), ic = dv.getUint32(12, true), vbSz = vc * stride, ibSz = ic * 4;
         if (16 + vbSz + ibSz > buf.byteLength) return;
         const mk = (sz, u, off) => {
           const b = gpu.device.createBuffer({ size: (sz + 3) & ~3, usage: u | GPUBufferUsage.COPY_DST });
           gpu.device.queue.writeBuffer(b, 0, new Uint8Array(buf, off, sz));
           return b;
         };
-        onLoad({ vb: mk(vbSz, GPUBufferUsage.VERTEX, 16), ib: mk(ibSz, GPUBufferUsage.INDEX, 16 + vbSz), ic });
+        onLoad({ vb: mk(vbSz, GPUBufferUsage.VERTEX, 16), ib: mk(ibSz, GPUBufferUsage.INDEX, 16 + vbSz), ic, ver });
         window.__snapMeshesLoaded = (window.__snapMeshesLoaded || 0) + 1;
       } catch {}
     }
@@ -1087,28 +1397,32 @@ function _snap_runtime_js()::String
         ctx.configure({ device, format: swapFmt, alphaMode: 'opaque' });
         const [worldSrc, postSrc, mipSrc] = await Promise.all(['world_pbr', 'post_bloom', 'mipmap'].map(n => fetch(`shaders/${n}.wgsl`).then(r => r.text())));
         const [worldMod, postMod, mipMod] = [worldSrc, postSrc, mipSrc].map(code => device.createShaderModule({ code }));
-        const VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, F = GPUShaderStage.FRAGMENT;
+        const VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, V = GPUShaderStage.VERTEX, F = GPUShaderStage.FRAGMENT;
         const bgl = entries => device.createBindGroupLayout({ entries: entries.map((e, i) => ({ binding: i, ...e })) });
         const pl = ls => device.createPipelineLayout({ bindGroupLayouts: ls });
         const mkBG = (layout, res) => device.createBindGroup({ layout, entries: res.map((resource, i) => ({ binding: i, resource })) });
-        const [shB, mnB, mshB, mipB, cmbB] = [
+        const [shB, mnB, mshB, sknB, mipB, cmbB] = [
           [{ visibility: VF, buffer: { type: 'uniform' } }],
           [{ visibility: VF, buffer: { type: 'uniform' } }, { visibility: F, texture: { sampleType: 'depth' } }, { visibility: F, sampler: { type: 'comparison' } }, { visibility: F, texture: { viewDimension: '2d-array' } }, { visibility: F, texture: { viewDimension: '2d-array' } }, { visibility: F, sampler: { type: 'filtering' } }],
           [{ visibility: VF, buffer: { type: 'uniform', hasDynamicOffset: true } }],
+          [{ visibility: VF, buffer: { type: 'uniform', hasDynamicOffset: true } }, { visibility: V, buffer: { type: 'read-only-storage' } }],
           [{ visibility: F, texture: {} }, { visibility: F, sampler: {} }],
           [{ visibility: F, texture: {} }, { visibility: F, sampler: {} }, { visibility: F, texture: {} }, { visibility: F, buffer: { type: 'uniform' } }],
         ].map(bgl);
-        const [shL, mnL, mShL, mMnL, bL] = [[shB], [mnB], [shB, mshB], [mnB, mshB], [mipB]].map(pl);
+        const [shL, mnL, mShL, mMnL, sShL, sMnL, bL] = [[shB], [mnB], [shB, mshB], [mnB, mshB], [shB, sknB], [mnB, sknB], [mipB]].map(pl);
         const vbl = (stride, attrs, stepMode) => ({ arrayStride: stride, stepMode, attributes: attrs.map(([l, o, f]) => ({ shaderLocation: l, offset: o, format: f })) });
         const cubeV = vbl(24, [[0, 0, 'float32x3'], [1, 12, 'float32x3']]), instV = vbl(48, [[2, 0, 'float32x4'], [3, 16, 'float32x4'], [4, 32, 'float32x4']], 'instance');
         const meshV = vbl(40, [[0, 0, 'float32x3'], [1, 12, 'float32x3'], [2, 24, 'float32x4']]), wispV = vbl(32, [[0, 0, 'float32x4'], [1, 16, 'float32x4']], 'instance');
+        const skinV = vbl(48, [[0, 0, 'float32x3'], [1, 12, 'float32x3'], [2, 24, 'float32x4'], [3, 40, 'uint8x4'], [4, 44, 'unorm8x4']]);
         const mkBl = (sf, df, af) => ({ color: { srcFactor: sf, dstFactor: df, operation: 'add' }, alpha: { srcFactor: af, dstFactor: df, operation: 'add' } });
         const pipes = Object.fromEntries([
-          ['shadow', shL, worldMod, 'vs_shadow', null, { vb: [cubeV, instV], cull: 'back', df: 'depth32float', db: 2, dbs: 2 }],
-          ['meshShadow', mShL, worldMod, 'vs_mesh_shadow', null, { vb: [meshV], cull: 'back', df: 'depth32float', db: 2, dbs: 2 }],
+          ['shadow', shL, worldMod, 'vs_shadow', null, { vb: [cubeV, instV], cull: 'back', df: 'depth32float', db: 1, dbs: 1.5 }],
+          ['meshShadow', mShL, worldMod, 'vs_mesh_shadow', null, { vb: [meshV], cull: 'back', df: 'depth32float', db: 1, dbs: 1.5 }],
+          ['skinShadow', sShL, worldMod, 'vs_skinned_shadow', null, { vb: [skinV], cull: 'back', df: 'depth32float', db: 1, dbs: 1.5 }],
           ['sky', shL, worldMod, 'vs_sky', 'fs_sky', { df: 'depth24plus', dw: false, dc: 'always', ms: MSAA }],
           ['world', mnL, worldMod, 'vs_main', 'fs_main', { vb: [cubeV, instV], cull: 'back', df: 'depth24plus', ms: MSAA }],
           ['meshWorld', mMnL, worldMod, 'vs_mesh', 'fs_main', { vb: [meshV], cull: 'back', df: 'depth24plus', ms: MSAA }],
+          ['skinWorld', sMnL, worldMod, 'vs_skinned', 'fs_main', { vb: [skinV], cull: 'back', df: 'depth24plus', ms: MSAA }],
           ['wisp', shL, worldMod, 'vs_wisp', 'fs_wisp', { vb: [wispV], df: 'depth24plus', dw: false, dc: 'less-equal', ms: MSAA, bl: mkBl('src-alpha', 'one-minus-src-alpha', 'one') }],
           ['vm', mnL, worldMod, 'vs_main', 'fs_viewmodel', { vb: [cubeV, instV], cull: 'back', df: 'depth24plus', ms: MSAA }],
           ['meshVm', mMnL, worldMod, 'vs_mesh', 'fs_viewmodel', { vb: [meshV], cull: 'back', df: 'depth24plus', ms: MSAA }],
@@ -1124,14 +1438,14 @@ function _snap_runtime_js()::String
           depthStencil: o.df ? { format: o.df, depthWriteEnabled: o.dw !== false, depthCompare: o.dc || 'less', depthBias: o.db || 0, depthBiasSlopeScale: o.dbs || 0 } : undefined,
           multisample: o.ms ? { count: o.ms } : undefined,
         })]));
-        const VB = GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST, UB = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, TU = GPUTextureUsage;
-        const bufs = Object.fromEntries([['vtx', 864, VB], ['uni', 256, UB], ['post', 16, UB], ['mUni', 16384, UB], ['inst', 49152, VB], ['wisp', 2048, VB], ['vm', 7680, VB]].map(([k, size, usage]) => [k, device.createBuffer({ size, usage })]));
+        const VB = GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST, UB = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, SB = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, TU = GPUTextureUsage;
+        const bufs = Object.fromEntries([['vtx', 864, VB], ['uni', 256, UB], ['post', 32, UB], ['mUni', 65536, UB], ['inst', 73728, VB], ['wisp', 2048, VB], ['vm', 7680, VB], ['skinUni', 4096, UB], ['skinBones', 24576, SB]].map(([k, size, usage]) => [k, device.createBuffer({ size, usage })]));
         const shadowTex = device.createTexture({ size: [SHADOW, SHADOW], format: 'depth32float', usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING }), shadowV = shadowTex.createView();
         const mkArr = () => device.createTexture({ size: [TSIZE, TSIZE, LAYERS], mipLevelCount: MIPS, format: 'rgba8unorm', usage: TU.TEXTURE_BINDING | TU.COPY_DST | TU.RENDER_ATTACHMENT });
         const [pbrAlb, pbrNrm] = [mkArr(), mkArr()];
         const [shadowSamp, pbrSamp, linSamp] = [
           { compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' },
-          { addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 4 },
+          { addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 16 },
           { addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' },
         ].map(d => device.createSampler(d));
         const fAlb = new Uint32Array(TSIZE * TSIZE).fill(0xFFB2B2B2), fNrm = new Uint32Array(TSIZE * TSIZE).fill(0x0CBE8080);
@@ -1156,14 +1470,23 @@ function _snap_runtime_js()::String
           shadowBg: mkBG(shB, [{ buffer: bufs.uni }]),
           mainBg: mkBG(mnB, [{ buffer: bufs.uni }, shadowV, shadowSamp, pbrAlb.createView({ dimension: '2d-array' }), pbrNrm.createView({ dimension: '2d-array' }), pbrSamp]),
           meshBg: mkBG(mshB, [{ buffer: bufs.mUni, size: 256 }]),
+          skinBg: mkBG(sknB, [{ buffer: bufs.skinUni, size: 256 }, { buffer: bufs.skinBones }]),
           tsQuery: hasTS ? device.createQuerySet({ type: 'timestamp', count: 2 }) : null,
           tsResolve: hasTS ? device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }) : null,
           tsRead: hasTS ? device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) : null,
           tsPending: false, w: 0, h: 0, hdrMsaa: null, hdrMsaaV: null, hdrTex: null, hdrV: null, depthMsaa: null, depthMsaaV: null, bloomTex: [], bloomV: [], bloomDownBg: [], bloomUpBg: [], combineBg: null,
         };
         ensureMapMeshes(0);
+        loadMesh('assets/meshes/operator_skinned.snapmesh', g => (meshes.opSkinned = g));
         [['operator_torso', 'opTorso'], ['operator_leg', 'opLeg']].forEach(([f, k]) => loadMesh(`assets/meshes/${f}.snapmesh`, g => (meshes[k] = g)));
-        (COPY.weapMeshes || []).forEach((n, i) => loadMesh(`assets/meshes/${n}.snapmesh`, g => (meshes.weap[i] = g)));
+        SK_NAMES.forEach((n, i) => loadMesh(`assets/meshes/${n}.snapmesh`, g => (meshes.sk[i] = g)));
+        VM_PROP_NAMES.forEach((n, i) => loadMesh(`assets/meshes/${n}.snapmesh`, g => (meshes.vmProps[i] = g)));
+        (COPY.weapMeshes || []).forEach((n, i) => {
+          loadMesh(`assets/meshes/${n}.snapmesh`, g => (meshes.weap[i] = g));
+          ['lhand', 'rhand', 'bolt', 'mag', 'body'].forEach((part, pi) => {
+            loadMesh(`assets/meshes/${n}_${part}.snapmesh`, g => (meshes.weapParts[i][pi] = g));
+          });
+        });
       } catch (e) { console.error('[SnapWebGPU]', e); }
     }
 
@@ -1192,10 +1515,11 @@ function _snap_runtime_js()::String
       const qW = gpu.device.queue, buf = f32.buffer, B = gpu.bufs;
       if (!vtxUploaded) { qW.writeBuffer(B.vtx, 0, buf, M.CUBE * 4, 864); vtxUploaded = true; }
       const [mdC, vmA, vmW, instC, shC, wispC, vmIC] = i32.subarray(M.HDR + 31, M.HDR + 38);
-      [[B.post, M.POST, 16], [B.uni, M.UNI, 256], [B.mUni, M.MUNI, mdC * 256], [B.inst, M.INST, instC * 48], [B.wisp, M.WISP, wispC * 32], [B.vm, M.VM, vmIC * 48]].forEach(([b, off, sz]) => sz > 0 && qW.writeBuffer(b, 0, buf, off * 4, sz));
-      if (vmA === 1) qW.writeBuffer(B.mUni, VM_SLOT * 256, buf, (M.MUNI + VM_SLOT * 64) * 4, 256);
+      const skinOpC = Math.min(16, Math.max(0, i32[M.SKINM] | 0));
+      [[B.post, M.POST, 32], [B.uni, M.UNI, 256], [B.mUni, M.MUNI, mdC * 256], [B.inst, M.INST, instC * 48], [B.wisp, M.WISP, wispC * 32], [B.vm, M.VM, vmIC * 48], [B.skinUni, M.SKINU, skinOpC * 256], [B.skinBones, M.SKINB, skinOpC * 24 * 64]].forEach(([b, off, sz]) => sz > 0 && qW.writeBuffer(b, 0, buf, off * 4, sz));
+      if (vmA === 1) qW.writeBuffer(B.mUni, VM_BASE * 256, buf, (M.MUNI + VM_BASE * 64) * 4, 1536);
 
-      const curM = mapCache[i32[M.UI + 17]] || mapCache[0], mByK = [curM.props, curM.exterior, meshes.opTorso, meshes.opLeg, ...meshes.weap];
+      const curM = mapCache[i32[M.UI + 17]] || mapCache[0], mByK = [curM.props, curM.exterior, meshes.opTorso, meshes.opLeg, ...meshes.weap, ...meshes.sk];
       const enc = gpu.device.createCommandEncoder(), wantTS = !!(gpu.tsQuery && !gpu.tsPending);
       const dep = (v, st) => ({ view: v, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: st ? 'store' : 'discard' });
       const drawInst = (p, pipe, bg, vb, n) => {
@@ -1220,6 +1544,18 @@ function _snap_runtime_js()::String
           if (g && (!shOnly || i32[base + 2] !== 0)) drawMesh(p, g, i32[base]);
         }
       };
+      const drawSkinned = (p, pipe, bg) => {
+        const g = meshes.opSkinned;
+        if (!g || g.ver !== 2 || skinOpC <= 0) return;
+        p.setPipeline(pipe);
+        p.setBindGroup(0, bg);
+        p.setVertexBuffer(0, g.vb);
+        p.setIndexBuffer(g.ib, 'uint32');
+        for (let i = 0; i < skinOpC; i++) {
+          p.setBindGroup(1, gpu.skinBg, [i * 256]);
+          p.drawIndexed(g.ic);
+        }
+      };
       const fsPass = (v, loadOp, pipe, bg, endTS) => {
         const p = enc.beginRenderPass({ colorAttachments: [{ view: v, loadOp, storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }], timestampWrites: endTS ? { querySet: gpu.tsQuery, endOfPassWriteIndex: 1 } : undefined });
         p.setPipeline(pipe);
@@ -1230,14 +1566,19 @@ function _snap_runtime_js()::String
       const sp = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: dep(gpu.shadowV, true), timestampWrites: wantTS ? { querySet: gpu.tsQuery, beginningOfPassWriteIndex: 0 } : undefined });
       if (shC > 0) drawInst(sp, gpu.pipes.shadow, gpu.shadowBg, B.inst, shC);
       drawMeshes(sp, gpu.pipes.meshShadow, gpu.shadowBg, true);
+      drawSkinned(sp, gpu.pipes.skinShadow, gpu.shadowBg);
       sp.end();
-      const aW = vmA ? meshes.weap[vmW] : null, hasVm = !!(aW || vmIC > 0);
+      const pW = vmA ? meshes.weapParts[vmW] : null;
+      const hasParts = !!(pW && pW[0] && pW[1] && pW[2] && pW[3] && pW[4]);
+      const vmProp = i32[M.HDR + 114], vmMask = i32[M.HDR + 117];
+      const aW = vmA ? meshes.weap[vmW] : null, hasVm = !!(hasParts || aW || vmIC > 0);
       const wp = enc.beginRenderPass({ colorAttachments: [{ view: gpu.hdrMsaaV, resolveTarget: hasVm ? undefined : gpu.hdrV, loadOp: 'clear', storeOp: hasVm ? 'store' : 'discard', clearValue: { r: 0.78, g: 0.68, b: 0.53, a: 1 } }], depthStencilAttachment: dep(gpu.depthMsaaV, false) });
       wp.setPipeline(gpu.pipes.sky);
       wp.setBindGroup(0, gpu.shadowBg);
       wp.draw(3);
       if (instC > 0) drawInst(wp, gpu.pipes.world, gpu.mainBg, B.inst, instC);
       drawMeshes(wp, gpu.pipes.meshWorld, gpu.mainBg, false);
+      drawSkinned(wp, gpu.pipes.skinWorld, gpu.mainBg);
       if (wispC > 0) {
         wp.setPipeline(gpu.pipes.wisp);
         wp.setBindGroup(0, gpu.shadowBg);
@@ -1247,7 +1588,14 @@ function _snap_runtime_js()::String
       wp.end();
       if (hasVm) {
         const vp = enc.beginRenderPass({ colorAttachments: [{ view: gpu.hdrMsaaV, resolveTarget: gpu.hdrV, loadOp: 'load', storeOp: 'discard' }], depthStencilAttachment: dep(gpu.depthMsaaV, false) });
-        if (aW) {
+        if (hasParts) {
+          vp.setPipeline(gpu.pipes.meshVm);
+          vp.setBindGroup(0, gpu.mainBg);
+          if (vmProp > 0 && (vmMask & 1) && meshes.vmProps[vmProp - 1]) drawMesh(vp, meshes.vmProps[vmProp - 1], VM_BASE);
+          for (let pi = 0; pi < 5; pi++) {
+            if ((vmMask & (1 << (pi + 1))) !== 0) drawMesh(vp, pW[pi], VM_BASE + 1 + pi);
+          }
+        } else if (aW) {
           vp.setPipeline(gpu.pipes.meshVm);
           vp.setBindGroup(0, gpu.mainBg);
           drawMesh(vp, aW, VM_SLOT);
@@ -1272,8 +1620,55 @@ function _snap_runtime_js()::String
       }
     }
 
-    const wsSend = data => ws?.readyState === 1 && ws.send(JSON.stringify({ type: 'channel_message', channel: 'mp', data }));
-    const wsJoin = (room, isPriv) => wsSend({ type: 'join', room: (mpRoom = room), callsign: mpSelfName, isPrivate: !!isPriv });
+    let pendJoin = null, mpJoinSent = false, wsLeaveHandled = false;
+    const wsSend = data => {
+      if (ws?.readyState !== 1) return false;
+      ws.send(JSON.stringify({ type: 'channel_message', channel: 'mp', data }));
+      return true;
+    };
+    const wsJoin = (room, isPriv) => {
+      mpJoinSent = true;
+      const p = { type: 'join', room: (mpRoom = room), callsign: mpSelfName, isPrivate: !!isPriv };
+      pendJoin = wsSend(p) ? null : p;
+    };
+    const clearRemotes = () => {
+      mpPlayers = [];
+      mpSlot = 0;
+      mpIsHost = false;
+      pendJoin = null;
+      mpJoinSent = false;
+      if (!wasmEx?.snap_mp_set_remote) return;
+      for (let s = 1; s <= 8; s++) wasmEx.snap_mp_set_remote(s, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0);
+      wasmEx.snap_mp_sync_room?.(-1, -1, -1, 1, -1, -1, -1, -1);
+    };
+    const savePrefs = i32 => {
+      try {
+        localStorage.setItem('snap_opts', JSON.stringify(Array.from(i32.subarray(M.UI + 9, M.UI + 15))));
+        localStorage.setItem('snap_cac', JSON.stringify([i32[M.UI + 67], i32[M.UI + 5], i32[M.UI + 6], i32[M.UI + 7], i32[M.UI + 8]]));
+      } catch {}
+    };
+    const loadPrefs = () => {
+      try {
+        const opts = JSON.parse(localStorage.getItem('snap_opts') || 'null');
+        if (Array.isArray(opts) && opts.length === 6) {
+          opts.forEach((v, idx) => {
+            for (let k = 0; k < 12; k++) {
+              const cur = memViews()[0][M.UI + 9 + idx];
+              if (cur === v) break;
+              wasmEx.snap_ui_action(cur < v ? 9 : 10, idx);
+            }
+          });
+        }
+        const cac = JSON.parse(localStorage.getItem('snap_cac') || 'null');
+        if (Array.isArray(cac) && cac.length === 5) {
+          wasmEx.snap_ui_action(36, cac[0]);
+          wasmEx.snap_ui_action(5, cac[1]);
+          wasmEx.snap_ui_action(6, cac[2]);
+          wasmEx.snap_ui_action(7, cac[3]);
+          wasmEx.snap_ui_action(8, cac[4]);
+        }
+      } catch {}
+    };
 
     function initWS() {
       try {
@@ -1294,7 +1689,7 @@ function _snap_runtime_js()::String
               for (let s = 1; s <= 8; s++) if (s !== mpSlot && !seen.has(s)) wasmEx.snap_mp_set_remote(s, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0);
             } else if (op === 0x11 && ev.data.byteLength >= 12) {
               const sh = dv.getUint8(1), tg = dv.getUint8(2), fl = dv.getUint8(3), dm = dv.getFloat32(4, true), wp = dv.getUint8(9);
-              if (tg === mpSlot) wasmEx.snap_mp_apply_dmg(dm, (fl & 4) ? 1 : 0, sh, wp);
+              if (tg === mpSlot) wasmEx.snap_mp_apply_dmg(dm, ((fl & 4) ? 1 : 0) | ((fl & 1) ? 2 : 0), sh, wp);
               else if (sh === mpSlot && (fl & 4)) wasmEx.snap_mp_credit_kill(tg, (fl & 1) ? 1 : 0, (fl & 2) ? 1 : 0, wp);
             }
             return;
@@ -1302,20 +1697,27 @@ function _snap_runtime_js()::String
           let raw;
           try { raw = JSON.parse(ev.data); } catch { return; }
           const msg = raw.type === 'channel_message' && raw.data ? raw.data : raw;
-          if (msg.type === 'connected' && urlRoom) wsJoin(urlRoom, true);
+          if (msg.type === 'connected') {
+            if (pendJoin) { wsSend(pendJoin); pendJoin = null; }
+            else if (urlRoom) wsJoin(urlRoom, isPrivUrl);
+          }
           if (!['joined', 'room_info', 'match_start'].includes(msg.type)) return;
           if (msg.slot) mpSlot = msg.slot;
           if (msg.team) mpTeam = msg.team;
           if (typeof msg.isHost === 'boolean') mpIsHost = msg.isHost;
           else if (typeof msg.hostSlot === 'number' && mpSlot > 0) mpIsHost = (msg.hostSlot === mpSlot);
           if (msg.room) mpRoom = msg.room;
+          if (typeof msg.voteSkips === 'number') mpVotes = msg.voteSkips;
+          if (typeof msg.voteNeeded === 'number') mpVoteNeed = Math.max(1, msg.voteNeeded);
           if (Array.isArray(msg.players)) mpPlayers = msg.players;
           setTxt(dom.roomCode, mpRoom);
           if (wasmEx && typeof msg.mapId === 'number') {
             const cd = msg.type === 'match_start' ? 0 : (typeof msg.countdown === 'number' ? msg.countdown : -1);
             wasmEx.snap_mp_sync_room(msg.mapId, msg.modeId || 0, cd, mpPlayers.length || 1, mpTeam, mpSlot || 1, typeof msg.scoreLimit === 'number' ? msg.scoreLimit : -1, typeof msg.bots === 'number' ? msg.bots : -1);
             ensureMapMeshes(msg.mapId);
-            if (msg.type === 'match_start' && lastScreen === 2) wasmEx.snap_ui_action(1, 5);
+            const inLobbyChild = (lastScreen === 2 || lastScreen === 3 || lastScreen === 4);
+            if (msg.type === 'match_start' && inLobbyChild) wasmEx.snap_ui_action(1, 5);
+            else if (msg.type === 'joined' && msg.state === 'playing' && lastScreen === 2) wasmEx.snap_ui_action(1, 5);
             syncUI(...memViews());
           }
         };
@@ -1323,40 +1725,94 @@ function _snap_runtime_js()::String
     }
 
     const nameOf = id => (id === 0 ? mpSelfName : (id >= 100 ? (mpPlayers.find(x => x.slot === id - 100)?.callsign || `PLAYER-${id - 100}`) : (COPY.roster?.[id]?.name || `BOT-${id}`)));
-    const patchSB = (rows, i32) => (rows || []).forEach((tr, r) => {
-      const id = r < 7 ? i32[M.UI + 35 + r] : (r === 7 ? i32[M.UI + 68] : -1);
-      tog(tr, 'is-hidden-row', r >= 8 || id < 0);
-      if (r >= 8 || id < 0) return;
-      const c = tr.children, sc = r < 7 ? i32[M.UI + 42 + r] : i32[M.UI + 69], kl = r < 7 ? i32[M.UI + 49 + r] : i32[M.UI + 70], dt = r < 7 ? i32[M.UI + 56 + r] : i32[M.UI + 71];
-      tr.className = id === 0 ? 'sb-self is-self' : (r === 0 ? 'is-winner' : '');
-      [nameOf(id), String(sc), String(kl), String(dt)].forEach((v, i) => setTxt(c[i], v));
-    });
+    const tagOf = id => (id === 0 ? 'TF141' : (id >= 100 ? 'LIVE' : (COPY.roster?.[id]?.tag || 'BOT')));
+    const isAlly = (id, modeId, pt, btMask) => {
+      if (id === 0) return true;
+      if (modeId !== 1 && modeId !== 2) return false;
+      if (id >= 100) return mpPlayers.find(x => x.slot === id - 100)?.team === pt;
+      return id >= 1 && id <= 6 && ((btMask & (1 << (id - 1))) !== 0);
+    };
+    const patchSB = (rows, i32) => {
+      const modeId = i32[M.UI + 18], pt = i32[M.UI + 64], btMask = i32[M.UI + 78], baMask = i32[M.UI + 79];
+      const teamMode = (modeId === 1 || modeId === 2);
+      (rows || []).forEach((tr, r) => {
+        const id = r < 7 ? i32[M.UI + 35 + r] : (r === 7 ? i32[M.UI + 68] : -1);
+        tog(tr, 'is-hidden-row', r >= 8 || id < 0);
+        if (r >= 8 || id < 0) return;
+        const c = tr.children;
+        const sc = r < 7 ? i32[M.UI + 42 + r] : i32[M.UI + 69];
+        const kl = r < 7 ? i32[M.UI + 49 + r] : i32[M.UI + 70];
+        const dt = r < 7 ? i32[M.UI + 56 + r] : i32[M.UI + 71];
+        const kd = (kl / Math.max(1, dt)).toFixed(2);
+        const ally = isAlly(id, modeId, pt, btMask);
+        const alive = id === 0 ? (i32[M.HDR + 61] & 16) === 0 : (id >= 1 && id <= 6 ? (baMask & (1 << (id - 1))) !== 0 : (id >= 101 && id <= 108 ? (baMask & (1 << (7 + (id - 100)))) !== 0 : true));
+        const isBot = (id >= 1 && id <= 6);
+        const teamCls = teamMode ? (ally ? ' sb-ally' : ' sb-enemy') : '';
+        tr.className = (id === 0 ? 'sb-self is-self' : (r === 0 ? 'is-winner' : '')) + teamCls + (alive ? '' : ' is-dead');
+        const label = `${alive ? '● ' : '✕ '}${nameOf(id)}${isBot ? ' [BOT]' : ''}`;
+        [label, String(sc), String(kl), String(dt), kd].forEach((v, i) => c[i] && setTxt(c[i], v));
+      });
+    };
 
     function syncUI(i32, f32) {
       const [scr, , paused, , , w, p1, p2, p3, , , , , , , , selR, mapId, modeId, isPriv, scoreLim, botLim, , mFocus] = i32.subarray(M.UI, M.UI + 24);
       const cdSec = Math.max(0, Math.ceil(f32[M.UI + 63]));
       ensureMapMeshes(mapId);
       if (scr !== lastScreen || paused !== lastPaused) {
+        const prevScr = lastScreen;
         clearKeys();
         [lastScreen, lastPaused] = [scr, paused];
         tog(document.body, 'screen-play', scr === 6 && paused === 0);
         tog(document.body, 'is-paused', paused !== 0);
-        if (scr === 6 && paused === 1) [[dom.piKd, (i32[M.HDR + 44] / 100).toFixed(2)], [dom.piScore, String(i32[M.HDR + 10])], [dom.piStreak, String(i32[M.HDR + 11])], [dom.piK, `${i32[M.HDR + 8]}/${i32[M.HDR + 9]}`]].forEach(([n, v]) => setTxt(n, v));
-        if (scr === 7) { setTxt(dom.victoryStats, `${i32[M.HDR + 8]} KILLS • ${i32[M.HDR + 9]} DEATHS • SCORE ${i32[M.HDR + 10]}`); patchSB(dom.victorySbRows, i32); }
+        if (scr === 7 || (scr === 6 && paused === 1) || scr < 6) {
+          if (document.pointerLockElement) document.exitPointerLock();
+        }
+        if ((prevScr === 2 || prevScr === 7) && scr === 1 && !wsLeaveHandled) {
+          wsSend({ type: 'leave' });
+          clearRemotes();
+        }
+        if (prevScr === 6 && scr === 2 && !wsLeaveHandled) {
+          if ((isPriv === 1 && mpIsHost) || mpPlayers.length <= 1) wsSend({ type: 'return_lobby' });
+          else {
+            wsSend({ type: 'leave' });
+            clearRemotes();
+            wasmEx?.snap_ui_action(1, 1);
+            lastScreen = 1;
+            wsLeaveHandled = false;
+            return syncUI(...memViews());
+          }
+        }
+        if (prevScr === 1 && scr === 2 && !mpPlayers.length && !pendJoin && !mpJoinSent) {
+          wsJoin(isPriv ? (isPrivUrl ? urlRoom : 'NEW') : 'PUBLIC', !!isPriv);
+        }
+        wsLeaveHandled = false;
+        if (scr === 6 && paused === 1) {
+          [[dom.piKd, (i32[M.HDR + 44] / 100).toFixed(2)], [dom.piScore, String(i32[M.HDR + 10])], [dom.piStreak, String(i32[M.HDR + 11])], [dom.piK, `${i32[M.HDR + 8]}/${i32[M.HDR + 9]}`]].forEach(([n, v]) => setTxt(n, v));
+        }
+        if (scr === 7) {
+          const kdTxt = (i32[M.HDR + 44] / 100).toFixed(2);
+          setTxt(dom.victoryStats, `${i32[M.HDR + 8]} KILLS • ${i32[M.HDR + 9]} DEATHS • ${kdTxt} K/D • SCORE ${i32[M.HDR + 10]}`);
+          patchSB(dom.victorySbRows, i32);
+          wsSend({ type: 'match_end' });
+        }
       }
-      const uiKey = `${scr}|${w}|${p1}|${p2}|${p3}|${selR}|${mapId}|${modeId}|${isPriv}|${scoreLim}|${botLim}|${mFocus}|${cdSec}|${mpRoom}|${mpIsHost}|${mpPlayers.map(p => p.callsign).join(',')}`;
+      const uiKey = `${scr}|${w}|${p1}|${p2}|${p3}|${selR}|${mapId}|${modeId}|${isPriv}|${scoreLim}|${botLim}|${mFocus}|${cdSec}|${mpRoom}|${mpIsHost}|${mpVotes}|${mpVoteNeed}|${mpSelfName}|${mpPlayers.map(p => p.callsign).join(',')}`;
       if (uiKey === lastUiKey) return;
       lastUiKey = uiKey;
       const nh = Math.max(1, mpPlayers.length);
-      [[dom.lobbyCd, isPriv ? 'WAITING FOR HOST TO START' : `MATCH STARTING IN 0:${String(cdSec).padStart(2, '0')}`], [dom.roomCode, mpRoom], [dom.rosterSub, `${nh} ${nh === 1 ? 'human' : 'humans'} in room`]].forEach(([n, v]) => setTxt(n, v));
-      const roster = mpPlayers.map(p => ({ tag: p.isHost ? 'HOST' : 'LIVE', name: p.callsign, rank: '70', motto: p.slot === mpSlot ? 'SQUAD LEADER' : 'ONLINE PLAYER', self: p.slot === mpSlot }));
-      const cap = Math.min(8, Math.max(roster.length, roster.length + botLim));
-      (COPY.roster || []).forEach((r, idx) => roster.length < cap && (idx > 0 || !roster.length) && roster.push(idx === 0 ? { ...r, name: mpSelfName } : r));
+      const cdTxt = isPriv ? (botLim === 0 ? 'PRIVATE LOBBY • BOTS OFF' : `PRIVATE LOBBY • ${botLim} ${botLim === 1 ? 'BOT' : 'BOTS'}`) : `MATCH STARTING IN 0:${String(cdSec).padStart(2, '0')}`;
+      [[dom.lobbyCd, cdTxt], [dom.roomCode, mpRoom], [dom.rosterSub, `${nh} ${nh === 1 ? 'human' : 'humans'} • ${botLim === 0 ? 'bots off' : `${botLim} bots`}`]].forEach(([n, v]) => setTxt(n, v));
+      if (dom.prBotsVal) setTxt(dom.prBotsVal, botLim === 0 ? 'OFF (0)' : String(botLim));
+      if (dom.voteTxt && !isPriv) setTxt(dom.voteTxt, i32[M.UI + 22] ? `MAP VOTED (${mpVotes}/${mpVoteNeed})` : (mpVotes > 0 ? `VOTE TO SKIP (${mpVotes}/${mpVoteNeed})` : 'VOTE TO SKIP'));
+      const roster = mpPlayers.map(p => ({ tag: p.isHost ? 'HOST' : 'LIVE', name: p.callsign, rank: '70', motto: p.slot === mpSlot ? 'SQUAD LEADER' : 'ONLINE PLAYER', self: p.slot === mpSlot, isBot: false }));
+      if (!roster.length) roster.push({ tag: 'HOST', name: mpSelfName, rank: '70', motto: 'SQUAD LEADER', self: true, isBot: false });
+      const cap = Math.min(8, roster.length + botLim);
+      (COPY.roster || []).slice(1).forEach(r => roster.length < cap && roster.push({ ...r, tag: 'BOT', isBot: true }));
       setTxt(dom.rosterCount, `${roster.length} PLAYERS (8 MAX)`);
       tog(q('[data-screen="LOBBY"]'), 'is-non-host', mpPlayers.length > 1 && !mpIsHost);
       dom.rosterRows.forEach((row, i) => {
         const e = roster[i];
-        [['is-hidden-row', !e], ['is-selected', i === selR], ['is-self', e?.self]].forEach(([c, on]) => tog(row, c, on));
+        [['is-hidden-row', !e], ['is-selected', i === selR], ['is-self', e?.self], ['is-bot', e?.isBot]].forEach(([c, on]) => tog(row, c, on));
         if (e) [`[${e.tag}]`, e.name, String(e.rank)].forEach((v, k) => setTxt(row.children[k], v));
       });
       const rc = roster[selR] || roster[0];
@@ -1371,34 +1827,73 @@ function _snap_runtime_js()::String
 
     function syncHUD(i32, f32) {
       if (i32[M.UI] !== 6 || i32[M.UI + 2] !== 0) return;
-      const kfc = i32[M.HDR + 53], kfk = Array.from({ length: kfc }, (_, i) => i32.subarray(M.HDR + 96 + i * 4, M.HDR + 100 + i * 4).join(',')).join('|');
+      const kfc = i32[M.HDR + 53], modeId = i32[M.UI + 18], pt = i32[M.UI + 64], btMask = i32[M.UI + 78];
+      const kfk = Array.from({ length: kfc }, (_, i) => i32.subarray(M.HDR + 96 + i * 4, M.HDR + 100 + i * 4).join(',')).join('|');
       if (kfk !== lastKfKey) {
         lastKfKey = kfk;
-        const modeId = i32[M.UI + 18], pt = i32[M.UI + 64];
-        const clsFor = id => (id === 0 ? 'kf-self' : ((modeId === 1 || modeId === 2) && id >= 100 && mpPlayers.find(x => x.slot === id - 100)?.team === pt ? 'kf-ally' : 'kf-hostile'));
+        const clsFor = id => (id === 0 ? 'kf-self' : (isAlly(id, modeId, pt, btMask) ? 'kf-ally' : 'kf-hostile'));
         dom.kfRows.forEach((row, i) => {
           tog(row, 'is-hidden-row', i >= kfc);
           if (i >= kfc) return;
-          const kb = M.HDR + 96 + i * 4, kr = i32[kb], vc = i32[kb + 1], hs = i32[kb + 3] !== 0, sp = row.children;
+          const kb = M.HDR + 96 + i * 4, kr = i32[kb], vc = i32[kb + 1], wp = COPY.kfWeap[i32[kb + 2]] || 'M4A1', hs = i32[kb + 3] !== 0, sp = row.children;
           tog(row, 'kf-hs', hs);
-          [sp[0].className, sp[2].className] = [clsFor(kr), clsFor(vc)];
-          [nameOf(kr), `[${COPY.kfWeap[i32[kb + 2]] || 'M4A1'}${hs ? ' HS' : ''}]`, nameOf(vc)].forEach((v, j) => setTxt(sp[j], v));
+          const selfDeath = (kr === vc);
+          sp[0].className = clsFor(kr);
+          sp[2].className = clsFor(vc);
+          setTxt(sp[0], nameOf(kr));
+          setTxt(sp[1], `[${wp}${hs ? ' HS' : ''}]`);
+          setTxt(sp[2], selfDeath ? '' : nameOf(vc));
         });
       }
-      if (dom.xh) { dom.xh.style.opacity = f32[M.HDR + 65].toFixed(3); dom.xh.style.setProperty('--xh-gap', `${f32[M.HDR + 64].toFixed(1)}px`); }
-      const rspT = f32[M.HDR + 75], rfrac = f32[M.HDR + 73], cf = i32[M.UI + 18] === 2 ? i32[M.HDR + 115] : 0;
+      dom.kfRows.forEach((row, i) => {
+        if (i < kfc) row.style.opacity = Math.max(0, Math.min(1, 6.0 - f32[M.UI + 80 + i])).toFixed(2);
+      });
+      if (dom.xh) {
+        dom.xh.style.opacity = f32[M.HDR + 65].toFixed(3);
+        dom.xh.style.setProperty('--xh-gap', `${f32[M.HDR + 64].toFixed(1)}px`);
+      }
+      const kcOn = i32[M.HDR + 45] === 1, rspT = kcOn ? 0 : f32[M.HDR + 75], rfrac = f32[M.HDR + 73];
+      const cf = modeId === 2 ? i32[M.HDR + 115] : 0;
       tog(dom.respawn, 'is-active', rspT > 0.05);
       tog(dom.relBar, 'is-active', rfrac > 0.001);
       [[dom.vig, 'opacity', f32[M.HDR + 66].toFixed(3)], [dom.myBar, 'width', `${f32[M.HDR + 68].toFixed(1)}%`], [dom.enBar, 'width', `${f32[M.HDR + 69].toFixed(1)}%`], [dom.relFill, 'width', `${(rfrac * 100).toFixed(1)}%`], cf > 0 && [dom.domCapFill, 'width', `${(f32[M.HDR + 116] * 100).toFixed(1)}%`]].forEach(it => it && it[0] && (it[0].style[it[1]] = it[2]));
       if (dom.hurtArc) Object.assign(dom.hurtArc.style, { opacity: f32[M.HDR + 86].toFixed(3), transform: `translate(-50%,-50%) rotate(${f32[M.HDR + 85].toFixed(1)}deg)` });
-      if (i32[M.UI + 18] === 2) dom.domPills.forEach((f, idx) => {
-        const ow = i32[M.HDR + 50 + idx], prg = Math.abs(f32[M.HDR + 90 + idx]);
-        [['is-neutral', ow === 0], ['is-friendly', ow === i32[M.UI + 64]], ['is-hostile', ow > 0 && ow !== i32[M.UI + 64]], ['is-contested', prg > 0.02 && prg < 0.98]].forEach(([k, on]) => tog(f, k, on));
-      });
+      if (modeId === 2) {
+        const contMask = i32[M.HDR + 118];
+        dom.domPills.forEach((f, idx) => {
+          const ow = i32[M.HDR + 50 + idx];
+          [['is-neutral', ow === 0], ['is-friendly', ow === pt], ['is-hostile', ow > 0 && ow !== pt], ['is-contested', (contMask & (1 << idx)) !== 0]].forEach(([k, on]) => tog(f, k, on));
+        });
+      }
       const mt = Math.max(0, Math.floor(f32[M.HDR + 72]));
       setTxt(dom.timer, `${Math.floor(mt / 60)}:${String(mt % 60).padStart(2, '0')}`);
-      if (rspT > 0.05) setTxt(dom.respawn, `KILLED IN ACTION • RESPAWN ${rspT.toFixed(1)}s`);
-      if (i32[M.HDR + 45] === 1) setTxt(dom.kcFooter, `${nameOf(i32[M.HDR + 56])} [${COPY.kfWeap[i32[M.HDR + 58]] || 'M4A1'}] ${nameOf(i32[M.HDR + 57])}`);
+      if (rspT > 0.05) {
+        const kid = i32[M.HDR + 120], kw = COPY.kfWeap[i32[M.HDR + 121]] || 'M4A1', khs = i32[M.HDR + 122] !== 0;
+        const khp = Math.max(0, Math.min(100, i32[M.HDR + 123])), kdist = Math.round(f32[M.HDR + 124]);
+        const canSkip = f32[M.HDR + 125] >= 0.65;
+        const isSelf = kid <= 0;
+        setTxt(dom.kcEye, isSelf ? 'MISADVENTURE' : 'KILLED BY');
+        setTxt(dom.kcName, isSelf ? `[${kw}] ${mpSelfName}` : `[${tagOf(kid)}] ${nameOf(kid)}`);
+        setTxt(dom.kcMeta, isSelf ? `ELIMINATED BY ${kw}` : `${kw} • ${kdist}M${khs ? ' • HEADSHOT' : ''}`);
+        setTxt(dom.kcHpTxt, isSelf ? '' : `KILLER HP ${khp}%`);
+        if (dom.kcHpFill) dom.kcHpFill.style.width = isSelf ? '0%' : `${khp}%`;
+        tog(dom.respawn, 'is-skip-ready', canSkip);
+        setTxt(dom.kcPrompt, canSkip ? `PRESS [SPACE] TO RESPAWN • ${rspT.toFixed(1)}s` : `RESPAWN IN ${rspT.toFixed(1)}s`);
+      }
+      if (kcOn) {
+        const kcr = i32[M.HDR + 56], kcv = i32[M.HDR + 57], kcw = COPY.kfWeap[i32[M.HDR + 58]] || 'M4A1';
+        setTxt(dom.kcFooter, `${nameOf(kcr)} [${kcw}] ${nameOf(kcv)}`);
+        setTxt(dom.kcCardName, `[${tagOf(kcr)}] ${nameOf(kcr)}`);
+        setTxt(dom.kcCardWeap, `WEAPON: ${kcw}`);
+      }
+      if (i32[M.UI + 75] > 0) {
+        const ck = i32[M.UI + 75], cid = i32[M.UI + 76];
+        const flagN = cid === 1 ? 'ALPHA' : (cid === 2 ? 'BRAVO' : 'CHARLIE');
+        const cTitle = ck === 1 ? 'UAV ONLINE' : (ck === 2 ? 'PRECISION AIRSTRIKE' : (ck === 3 ? 'HARRIER STRIKE' : (ck === 4 ? `SECURED ${flagN}` : `LOST ${flagN}`)));
+        const cSub = ck <= 3 ? `[${tagOf(cid)}] ${nameOf(cid)}` : 'DOMINATION OBJECTIVE';
+        setTxt(dom.csTitle, cTitle);
+        setTxt(dom.csSub, cSub);
+      }
       const mag = i32[M.HDR + 4], mcap = i32[M.HDR + 5], low = i32[M.HDR + 41], ak = `${mag}|${mcap}|${low}`;
       if (ak !== lastAmmoKey) {
         lastAmmoKey = ak;
@@ -1432,7 +1927,9 @@ function _snap_runtime_js()::String
       pendingDx = pendingDy = pendingWheel = 0;
       const c = dom.canvas, aspect = c?.clientHeight > 0 ? c.clientWidth / c.clientHeight : 16 / 9;
       const [m0] = memViews(), curM = mapCache[m0[M.UI + 17]] || mapCache[0];
-      wasmEx.snap_set_meshes((curM.props ? 1 : 0) | (curM.exterior ? 2 : 0) | (meshes.opTorso && meshes.opLeg ? 4 : 0) | (meshes.weap[m0[M.HDR + 1]] ? 8 : 0));
+      const hasSk = meshes.sk.every(Boolean);
+      const hasSkin = !!(meshes.opSkinned && meshes.opSkinned.ver === 2);
+      wasmEx.snap_set_meshes((curM.props ? 1 : 0) | (curM.exterior ? 2 : 0) | (meshes.opTorso && meshes.opLeg ? 4 : 0) | (meshes.weap[m0[M.HDR + 1]] ? 8 : 0) | (hasSk ? 16 : 0) | (hasSkin ? 32 : 0));
       const t0 = performance.now();
       wasmEx.snap_frame_tick(dt, aspect, mdx, mdy, plx, ply, prx, pry, pbtns, kmask, 0, wd);
       simMsAvg = simMsAvg * 0.9 + (performance.now() - t0) * 0.1;
@@ -1480,11 +1977,25 @@ function _snap_runtime_js()::String
       dom.radarCtx = dom.radar?.getContext('2d');
       dom.statBars = ['dmg', 'rng', 'acc', 'mob', 'rof'].map(k => [q(`[data-stat-${k}]`), q(`[data-stat-${k}-bonus]`)]);
       ex.snap_init_map(0, 0);
+      loadPrefs();
+      if (dom.callsignIn) {
+        dom.callsignIn.value = mpSelfName;
+        dom.callsignIn.addEventListener('change', () => {
+          const clean = (dom.callsignIn.value || '').toUpperCase().replace(/[^A-Z0-9_ -]/g, '').slice(0, 16) || 'OPERATOR';
+          mpSelfName = clean;
+          dom.callsignIn.value = clean;
+          try { localStorage.setItem('snap_callsign', clean); } catch {}
+          wsSend({ type: 'set_callsign', callsign: clean });
+          syncUI(...memViews());
+        });
+      }
       initGPU();
       initWS();
       const act = (id, arg = 0) => {
         ex.snap_ui_action(id, arg);
-        syncUI(...memViews());
+        const views = memViews();
+        if (id >= 5 && id <= 10 || id === 36) savePrefs(views[0]);
+        syncUI(...views);
       };
       const exitPL = () => document.pointerLockElement && document.exitPointerLock();
       const SIMPLE = COPY.simpleActs || {}, DS_ACT = COPY.dsActs || [];
@@ -1495,14 +2006,48 @@ function _snap_runtime_js()::String
         const a = t.dataset.act, ds = t.dataset, dMatch = DS_ACT.find(([k]) => ds[k] != null);
         if (a && SIMPLE[a]) {
           if (SIMPLE[a][2] === -1) exitPL();
-          act(SIMPLE[a][0], SIMPLE[a][1]);
+          let leaveToMain = false;
+          if (a === 'victory-main') {
+            wsLeaveHandled = true;
+            wsSend({ type: 'leave' });
+            clearRemotes();
+          } else if (a === 'pause-menu') {
+            const [ci] = memViews();
+            wsLeaveHandled = true;
+            if ((ci[M.UI + 19] === 1 && mpIsHost) || mpPlayers.length <= 1) wsSend({ type: 'return_lobby' });
+            else {
+              wsSend({ type: 'leave' });
+              clearRemotes();
+              leaveToMain = true;
+            }
+          }
+          if (leaveToMain) act(1, 1);
+          else act(SIMPLE[a][0], SIMPLE[a][1]);
+          wsLeaveHandled = false;
           if (SIMPLE[a][2] === 1) safeLock();
         } else if (dMatch) act(dMatch[1], Number(ds[dMatch[0]]));
-        else if (a === 'play-online' || a === 'private-match') { act(a === 'play-online' ? 23 : 24, 0); wsJoin(urlRoom || (a === 'play-online' ? 'PUBLIC' : 'NEW'), a === 'private-match'); }
-        else if (a === 'lobby-start' || a === 'lobby-vote' || a === 'lobby-leave') {
+        else if (a === 'play-online' || a === 'private-match') {
+          const priv = a === 'private-match';
+          wsJoin(priv ? (isPrivUrl ? urlRoom : 'NEW') : 'PUBLIC', priv);
+          act(priv ? 24 : 23, 0);
+        } else if (a === 'join-room-code') {
+          const raw = (dom.joinCodeIn?.value || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
+          if (!raw) return;
+          const priv = !raw.startsWith('PUBLIC');
+          wsJoin(raw, priv);
+          act(priv ? 24 : 23, 0);
+        } else if (a === 'lobby-start' || a === 'lobby-vote' || a === 'lobby-leave') {
           if (a === 'lobby-start' && mpPlayers.length > 1 && !mpIsHost) return;
-          wsSend({ type: a === 'lobby-start' ? 'start_match' : (a === 'lobby-vote' ? 'vote_skip' : 'leave') });
-          act(a === 'lobby-vote' ? 27 : 1, a === 'lobby-start' ? 5 : (a === 'lobby-leave' ? 1 : 0));
+          if (a === 'lobby-leave') {
+            wsLeaveHandled = true;
+            wsSend({ type: 'leave' });
+            clearRemotes();
+            act(1, 1);
+            wsLeaveHandled = false;
+          } else {
+            wsSend({ type: a === 'lobby-start' ? 'start_match' : 'vote_skip' });
+            act(a === 'lobby-vote' ? 27 : 1, a === 'lobby-start' ? 5 : 0);
+          }
         } else if (a === 'copy-room-link') {
           navigator.clipboard?.writeText(`${location.origin}${location.pathname}?room=${mpRoom}`).catch(() => {});
           tog(t, 'is-copied', true);
@@ -1511,9 +2056,15 @@ function _snap_runtime_js()::String
             tog(t, 'is-copied', false);
             t.textContent = 'COPY LINK';
           }, 1400);
-        } else if (ds.optStep || ds.opt) {
-          const idx = COPY.optKeys.indexOf(ds.optTarget || ds.opt);
-          if (idx >= 0) { act(11, idx); act(ds.optStep === 'prev' ? 10 : 9, idx); }
+        } else if (ds.optStep) {
+          const idx = COPY.optKeys.indexOf(ds.optTarget || '');
+          if (idx >= 0) {
+            act(11, idx);
+            act(ds.optStep === 'prev' ? 10 : 9, idx);
+          }
+        } else if (ds.opt) {
+          const idx = COPY.optKeys.indexOf(ds.opt);
+          if (idx >= 0) act(11, idx);
         } else if (ds.prStep) {
           if (mpPlayers.length > 1 && !mpIsHost) return;
           const pk = COPY.privKeys?.[ds.prKey] || 0;
@@ -1523,7 +2074,8 @@ function _snap_runtime_js()::String
             wsSend({ type: 'set_rules', mapId: ni[M.UI + 17], modeId: ni[M.UI + 18], scoreLimit: ni[M.UI + 20], bots: ni[M.UI + 21] });
           }
         } else if (ds.spawnClass) {
-          act(ds.spawnClass === 'sniper' ? 13 : 12, ds.spawnClass === 'custom' ? -(memViews()[0][M.UI + 67] + 1) : (ds.spawnClass === 'assault' ? 0 : 2));
+          const sc = ds.spawnClass;
+          act(12, sc === 'custom' ? -(memViews()[0][M.UI + 67] + 1) : (sc === 'assault' ? 0 : (sc === 'sniper' ? 1 : 2)));
           safeLock();
         }
       });
@@ -1540,6 +2092,7 @@ function _snap_runtime_js()::String
         }
       });
       const fwdKey = (ev, down) => {
+        if (ev.target && (ev.target.tagName === 'INPUT' || ev.target.tagName === 'TEXTAREA')) return;
         keys[ev.code] = !!down;
         const kid = KEY_IDS[ev.code];
         if (!kid) return;
@@ -1551,7 +2104,11 @@ function _snap_runtime_js()::String
         ['mousemove', ev => { if (pointerLocked) { pendingDx += ev.movementX || 0; pendingDy += ev.movementY || 0; } }],
         ['mousedown', ev => {
           if (lastScreen !== 6 || lastPaused !== 0) return;
-          if (!pointerLocked && ev.target === dom.canvas) { ensureAudio(); safeLock(); }
+          if (!pointerLocked && ev.target === dom.canvas) {
+            ensureAudio();
+            safeLock();
+            return;
+          }
           if (ev.button === 0 || (ev.buttons & 1)) mouseFire = true;
           if (ev.button === 2 || (ev.buttons & 2)) mouseAds = true;
         }],
@@ -1568,7 +2125,7 @@ function _snap_runtime_js()::String
         act(16, pointerLocked ? 1 : 0);
       });
       document.addEventListener('visibilitychange', () => { if (!document.hidden) lastTs = 0; });
-      if (urlRoom) act(24, 0);
+      if (urlRoom) act(isPrivUrl ? 24 : 23, 0);
       requestAnimationFrame(frame);
     }
     return { snap_host, bindExports };

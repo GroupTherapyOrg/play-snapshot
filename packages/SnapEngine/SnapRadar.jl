@@ -25,6 +25,7 @@ const RADAR_KIND_FLAG_ENEMY  = 7.0f0
     cy::Float32, sy::Float32,
     alpha::Float32, kind::Float32, elev_override::Float32, use_override::Bool,
     clamp_r::Float32 = SNAP_RADAR_CLAMP_R,
+    radar_range::Float32 = SNAP_RADAR_RANGE_M,
 )::Int32
     if blip_cnt >= SNAP_MAX_RADAR_BLIPS
         return blip_cnt
@@ -34,8 +35,8 @@ const RADAR_KIND_FLAG_ENEMY  = 7.0f0
     # Rotate into player-centric frame (forward = -Y UP, right = +X RIGHT)
     rel_right = dx * cy + dz * sy
     rel_fwd   = dx * sy - dz * cy
-    nx = rel_right / SNAP_RADAR_RANGE_M
-    ny = -rel_fwd / SNAP_RADAR_RANGE_M
+    nx = rel_right / radar_range
+    ny = -rel_fwd / radar_range
 
     rad = sqrt(nx * nx + ny * ny)
     clamped = 0.0f0
@@ -73,10 +74,17 @@ function snap_compute_radar!(rs::SnapRenderState, st::SnapSimState)::Nothing
     py = st.py
     pz = st.pz
 
-    # Metadata packed for JS blitter (zero hardcoded arena constants in JS!)
-    rs.radar_scale = SNAP_RADAR_SCALE
-    rs.arena_half  = SNAP_RADAR_ARENA_HALF
-    rs.uav_sonar_r = st.uav_timer > 0.0 ? Float32(st.uav_sweep_phase) * 28.0f0 : 0.0f0
+    # Per-map rectangular bounds & adaptive radar range (zero hardcoded arena constants!)
+    ahx = Float32(st.arena_hx > 1.0 ? st.arena_hx : 20.2)
+    ahz = Float32(st.arena_hz > 1.0 ? st.arena_hz : 20.2)
+    max_h = ahx > ahz ? ahx : ahz
+    radar_range = max_h <= 21.0f0 ? SNAP_RADAR_RANGE_M : (max_h <= 25.0f0 ? 22.0f0 : (max_h >= 40.0f0 ? 30.0f0 : 26.0f0))
+    rs.radar_scale = 1.0f0 / (2.0f0 * radar_range)
+    rs.arena_half  = max_h
+    rs.arena_hx    = ahx
+    rs.arena_hz    = ahz
+    uav_rng = Float32(st.uav_sonar_range > 1.0 ? st.uav_sonar_range : 28.0)
+    rs.uav_sonar_r = st.uav_timer > 0.0 ? Float32(st.uav_sweep_phase) * uav_rng : 0.0f0
 
     blip_cnt = Int32(0)
 
@@ -94,7 +102,7 @@ function snap_compute_radar!(rs::SnapRenderState, st::SnapSimState)::Nothing
                 end
                 blip_cnt = _push_radar_blip!(
                     rs, blip_cnt, bx, by, bz, px, py, pz, cy, sy,
-                    0.95f0, RADAR_KIND_ALLY, 0.0f0, false,
+                    0.95f0, RADAR_KIND_ALLY, 0.0f0, false, SNAP_RADAR_CLAMP_R, radar_range,
                 )
             else
                 @inbounds begin
@@ -108,7 +116,7 @@ function snap_compute_radar!(rs::SnapRenderState, st::SnapSimState)::Nothing
                     alpha = snap_clamp32(Float32(fire_ping / 1.8), 0.25f0, 1.0f0)
                     blip_cnt = _push_radar_blip!(
                         rs, blip_cnt, bx, by, bz, px, py, pz, cy, sy,
-                        alpha, RADAR_KIND_FIRE_PING, 0.0f0, false,
+                        alpha, RADAR_KIND_FIRE_PING, 0.0f0, false, SNAP_RADAR_CLAMP_R, radar_range,
                     )
                 elseif uav_age >= 0.0 && uav_age < IW4_UAV_SWEEP_PERIOD
                     @inbounds begin
@@ -117,7 +125,7 @@ function snap_compute_radar!(rs::SnapRenderState, st::SnapSimState)::Nothing
                     alpha = snap_clamp32(1.0f0 - Float32(uav_age / IW4_UAV_SWEEP_PERIOD), 0.15f0, 1.0f0)
                     blip_cnt = _push_radar_blip!(
                         rs, blip_cnt, bx, by, bz, px, py, pz, cy, sy,
-                        alpha, RADAR_KIND_UAV_SWEEP, 0.0f0, false,
+                        alpha, RADAR_KIND_UAV_SWEEP, 0.0f0, false, SNAP_RADAR_CLAMP_R, radar_range,
                     )
                 end
             end
@@ -141,18 +149,18 @@ function snap_compute_radar!(rs::SnapRenderState, st::SnapSimState)::Nothing
             if !hostile
                 blip_cnt = _push_radar_blip!(
                     rs, blip_cnt, rx_p, ry_p, rz_p, px, py, pz, cy, sy,
-                    0.95f0, RADAR_KIND_ALLY, 0.0f0, false,
+                    0.95f0, RADAR_KIND_ALLY, 0.0f0, false, SNAP_RADAR_CLAMP_R, radar_range,
                 )
             elseif rfire > 0.0
                 alpha = snap_clamp32(Float32(rfire / 1.5), 0.35f0, 1.0f0)
                 blip_cnt = _push_radar_blip!(
                     rs, blip_cnt, rx_p, ry_p, rz_p, px, py, pz, cy, sy,
-                    alpha, RADAR_KIND_REMOTE_EN, 0.0f0, false,
+                    alpha, RADAR_KIND_REMOTE_EN, 0.0f0, false, SNAP_RADAR_CLAMP_R, radar_range,
                 )
             elseif st.uav_timer > 0.0
                 blip_cnt = _push_radar_blip!(
                     rs, blip_cnt, rx_p, ry_p, rz_p, px, py, pz, cy, sy,
-                    0.85f0, RADAR_KIND_REMOTE_EN, 0.0f0, false,
+                    0.85f0, RADAR_KIND_REMOTE_EN, 0.0f0, false, SNAP_RADAR_CLAMP_R, radar_range,
                 )
             end
         end
@@ -173,7 +181,7 @@ function snap_compute_radar!(rs::SnapRenderState, st::SnapSimState)::Nothing
             fkind = ow == Int32(0) ? RADAR_KIND_FLAG_NEUT : (ow == st.player_team ? RADAR_KIND_FLAG_ALLY : RADAR_KIND_FLAG_ENEMY)
             blip_cnt = _push_radar_blip!(
                 rs, blip_cnt, fx, fy, fz, px, py, pz, cy, sy,
-                1.0f0, fkind, Float32(f), true, 0.80f0,
+                1.0f0, fkind, Float32(f), true, 0.80f0, radar_range,
             )
             f += Int32(1)
         end

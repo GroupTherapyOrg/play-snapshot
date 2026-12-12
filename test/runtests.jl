@@ -44,7 +44,7 @@ end
     # Sprint + 300ms sprintOutTime test
     snap_set_loadout!(st, WEAP_CARBINE, Int32(0), Int32(0), Int32(0))
     snap_start_match!(st, WEAP_CARBINE)
-    st.px = -9.5; st.py = 0.0; st.pz = 14.0; st.yaw = 0.0; st.pitch = 0.0
+    st.px = -10.5; st.py = 0.0; st.pz = 12.0; st.yaw = 0.0; st.pitch = 0.0
     z0 = st.pz
     for _ in 1:25
         snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
@@ -75,41 +75,183 @@ end
     @test st.ammo_mag[2] == Int32(4)
 end
 
+@testset "MW2 Realism Overhaul: Diagonal Speed, 2nd-Order Recoil, Reload-Cancel & Honest Bot AI" begin
+    st = create_empty_snap_state()
+    ensure_snap_buffers!(st)
+
+    # 1. Diagonal W+D preserves full forward move speed (zero 10% diagonal slowdown!)
+    snap_set_loadout!(st, WEAP_CARBINE, Int32(1), Int32(0), Int32(0))
+    snap_start_match!(st, WEAP_CARBINE)
+    st.px = -7.0; st.py = 0.0; st.pz = 6.2; st.yaw = 0.0; st.pitch = 0.0
+    for _ in 1:25
+        snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
+    end
+    spd_fwd = sqrt(st.vx * st.vx + st.vz * st.vz)
+    snap_start_match!(st, WEAP_CARBINE)
+    st.px = -7.0; st.py = 0.0; st.pz = 6.2; st.yaw = 0.0; st.pitch = 0.0
+    for _ in 1:25
+        snap_tick!(st, 0.016, 1.0, 1.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
+    end
+    spd_diag = sqrt(st.vx * st.vx + st.vz * st.vz)
+    @test abs(spd_diag - spd_fwd) < 0.08
+
+    # 2. Empty vs Tactical reload durations + genuine MW2 reload-cancel at add_time!
+    @test weap_reload_time(WEAP_CARBINE, Int32(1), true) > weap_reload_time(WEAP_CARBINE, Int32(1), false)
+    @test weap_reload_time(WEAP_DEAGLE, Int32(1), true) > weap_reload_time(WEAP_DEAGLE, Int32(1), false)
+    snap_start_match!(st, WEAP_CARBINE)
+    st.ammo_mag[1] = Int32(15)
+    st.ammo_res[1] = Int32(60)
+    # Trigger tactical reload (dur = 2.03s, add_frac = 0.66 -> ammo seats at ~1.34s)
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(1), Int32(-1), Int32(0))
+    @test st.reload_timer > 1.9
+    @test st.reload_empty == Int32(0)
+    @test st.reload_added == Int32(0)
+    # Advance to ~75% of reload: ammo is ALREADY seated even though reload_timer > 0!
+    for _ in 1:95
+        snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
+    end
+    @test st.reload_timer > 0.1
+    @test st.reload_added == Int32(1)
+    @test st.ammo_mag[1] == Int32(30)
+    # Sprint-cancel the tail animation: magazine stays FULL (30)!
+    snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
+    @test st.reload_timer == 0.0
+    @test st.ammo_mag[1] == Int32(30)
+
+    # 3. 2nd-order recoil velocity spring + crisp muzzle flash duration (< 35ms)
+    snap_start_match!(st, WEAP_CARBINE)
+    st.sprint_out = 0.0
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(1), Int32(0), Int32(0), Int32(-1), Int32(0))
+    @test st.recoil_vp > 0.0
+    @test st.muzzle_flash > 0.0 && st.muzzle_flash <= 0.032
+
+    # 4. Honest Bot AI: bot facing 180 deg away cannot fire out of its back, and archetypes exist
+    snap_start_match!(st, WEAP_CARBINE)
+    st.px = 9.5; st.py = 0.0; st.pz = 10.0; st.hp = 100.0
+    for bi in 1:SNAP_NUM_BOTS
+        st.bot_alive[bi] = Int32(0)
+    end
+    st.bot_alive[1] = Int32(1); st.bot_hp[1] = 100.0
+    st.bot_x[1] = 9.5; st.bot_y[1] = 0.0; st.bot_z[1] = 3.0
+    # Player is at z=10 (+Z from bot), yaw=0 faces -Z (directly away from player!)
+    st.bot_yaw[1] = 0.0
+    st.bot_fire_cd[1] = 0.0
+    st.bot_react[1] = 0.0
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
+    @test st.hp == 100.0
+    @test length(st.bot_role) == Int(SNAP_NUM_BOTS)
+
+    # 5. Wave 4: Player gunshot hearing alerts nearby bot on the exact fire tick!
+    snap_start_match!(st, WEAP_CARBINE)
+    st.px = 8.0; st.py = 0.0; st.pz = 10.0; st.yaw = 0.0; st.pitch = 0.0; st.sprint_out = 0.0
+    for bi in 1:SNAP_NUM_BOTS; st.bot_alive[bi] = Int32(0); end
+    st.bot_alive[1] = Int32(1); st.bot_hp[1] = 100.0
+    st.bot_x[1] = 8.0; st.bot_y[1] = 0.0; st.bot_z[1] = 2.0; st.bot_yaw[1] = 0.0
+    st.bot_lkp_t[1] = 0.0; st.bot_lkp_conf[1] = 0.0; st.bot_state[1] = Int32(0)
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(1), Int32(0), Int32(0), Int32(-1), Int32(0))
+    @test st.ev_shot > Int32(0)
+    @test st.bot_lkp_t[1] >= 3.5 && st.bot_lkp_conf[1] >= 0.45
+
+    # 6. Wave 4: Back-diagonal S+D stays capped at backpedal speed (0.72x) and never outruns pure backpedal!
+    snap_start_match!(st, WEAP_CARBINE)
+    st.px = -7.0; st.py = 0.0; st.pz = 6.2; st.yaw = 0.0; st.pitch = 0.0
+    for _ in 1:25
+        snap_tick!(st, 0.016, -1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
+    end
+    spd_back = sqrt(st.vx * st.vx + st.vz * st.vz)
+    snap_start_match!(st, WEAP_CARBINE)
+    st.px = -7.0; st.py = 0.0; st.pz = 6.2; st.yaw = 0.0; st.pitch = 0.0
+    for _ in 1:25
+        snap_tick!(st, 0.016, -1.0, 1.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
+    end
+    spd_bdiag = sqrt(st.vx * st.vx + st.vz * st.vz)
+    @test spd_bdiag <= spd_fwd * 0.82
+
+    # 7. Wave 4: Unconditionally stable 2nd-order recoil spring at low 20 FPS (dt = 0.05s, zero NaN/blowup!)
+    snap_start_match!(st, WEAP_DEAGLE)
+    st.sprint_out = 0.0
+    snap_tick!(st, 0.05, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(1), Int32(0), Int32(0), Int32(-1), Int32(0))
+    for _ in 1:30
+        snap_tick!(st, 0.05, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
+    end
+    @test isfinite(st.recoil_pitch) && abs(st.recoil_pitch) < 0.05
+
+    # 8. Wave 4: Sniper cap <= 1 per 6 bots & prone pitch clamp [-0.65, 0.85]
+    snap_start_match!(st, WEAP_CARBINE)
+    snipers = count(b -> st.bot_weap[b] == WEAP_SNIPER, 1:Int(SNAP_NUM_BOTS))
+    @test snipers <= 1
+    st.stance = STANCE_PRONE; st.pitch = 0.0
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, -2.0, Int32(0), STANCE_PRONE, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
+    @test st.pitch >= -0.66
+
+    # 9. Wave 6: Direct frag detonation (verifies _alert_bots_from_gunshot! arg order + blast damage),
+    #    no sprint-while-reloading, held-Shift does not cancel reload, and sniper tracer kind 4
+    snap_start_match!(st, WEAP_CARBINE)
+    st.frag_active = Int32(1); st.frag_fuse = 0.005
+    st.frag_x = -7.0; st.frag_y = 0.2; st.frag_z = 5.0
+    st.bot_alive[1] = Int32(1); st.bot_hp[1] = 100.0
+    st.bot_x[1] = -7.0; st.bot_y[1] = 0.0; st.bot_z[1] = 7.2
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
+    @test st.frag_active == Int32(0)
+    @test st.ev_frag_boom == Int32(1)
+    @test st.bot_hp[1] < 100.0
+
+    # Holding Shift+W while starting reload must drop out of sprint AND must not auto-cancel reload
+    snap_start_match!(st, WEAP_CARBINE)
+    st.ammo_mag[1] = Int32(10); st.ammo_res[1] = Int32(60); st.sprint_out = 0.0
+    snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
+    @test st.sprinting == Int32(1)
+    snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(0), Int32(0), Int32(1), Int32(-1), Int32(0))
+    @test st.reload_timer > 1.5
+    @test st.sprinting == Int32(0)
+    for _ in 1:20
+        snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
+    end
+    @test st.reload_timer > 1.0
+    @test st.sprinting == Int32(0)
+
+    # Sniper tracer uses dedicated kind 4 (0.22s constant max_ttl)
+    snap_start_match!(st, WEAP_SNIPER)
+    st.sprint_out = 0.0
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(1), Int32(0), Int32(0), Int32(-1), Int32(0))
+    @test any(i -> st.tr_kind[i] == Int32(4) && st.tr_ttl[i] > 0.15, 1:Int(SNAP_MAX_TRACERS))
+end
+
 @testset "12-Zone Desert Oil-Yard: Ladders, Crawlspace & Hollow Blue Container" begin
     st = create_empty_snap_state()
     ensure_snap_buffers!(st)
     @test st.brush_count > Int32(40)
     @test st.brush_count <= SNAP_MAX_BRUSHES
 
-    # 1. Climb Main Central Tower Ladder (x=0.0, z=3.35) up to the top sniper nest (y >= 5.35m)
+    # 1. Climb Central Cracking Rig Upper Ladder (x=3.52, z=1.2, y=2.65..5.65) up to Tier 3 Top Deck (y >= 5.5m)
     snap_start_match!(st, WEAP_CARBINE)
-    st.px = 0.0; st.py = 0.0; st.pz = 3.50; st.yaw = 0.0; st.pitch = 0.4
+    st.px = 3.88; st.py = 2.65; st.pz = 1.20; st.yaw = -0.5 * pi; st.pitch = 0.4
     st.vx = 0.0; st.vy = 0.0; st.vz = 0.0
     climbed_ladder = false
-    for _ in 1:130
+    for _ in 1:110
         snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
         if st.on_ladder == Int32(1)
             climbed_ladder = true
         end
     end
     @test climbed_ladder
-    @test st.py >= 5.2
+    @test st.py >= 5.5
 
-    # 2. Crouch clearance inside the 1.32m under-tower crawlspace (x=0, z=2.0 -> z=-1.5)
+    # 2. Crouch clearance under the Central Cracking Rig Tier 1 Deck (x=-0.9, z=3.4 -> z < -1.0)
     snap_start_match!(st, WEAP_CARBINE)
-    st.px = 0.0; st.py = 0.0; st.pz = 2.6; st.yaw = 0.0; st.pitch = 0.0
-    for _ in 1:85
+    st.px = -0.9; st.py = 0.0; st.pz = 3.4; st.yaw = 0.0; st.pitch = 0.0
+    for _ in 1:120
         snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_CROUCH, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
     end
     @test st.pz < 0.0
 
-    # 3. Walk cleanly through the hollow West Blue Container (x=-14.2, z=6.6 -> z=2.4)
+    # 3. Walk cleanly through the hollow North Blue Container (x=-4.8 -> x > 0.5 at z=-15.6)
     snap_start_match!(st, WEAP_CARBINE)
-    st.px = -14.2; st.py = 0.0; st.pz = 6.8; st.yaw = 0.0; st.pitch = 0.0
-    for _ in 1:65
+    st.px = 3.2; st.py = 0.0; st.pz = -15.6; st.yaw = -0.5 * pi; st.pitch = 0.0
+    for _ in 1:95
         snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
     end
-    @test st.pz < 3.0
+    @test st.px < -1.5
 end
 
 println("ALL Milestones 4 & 5 exact IW4 physics, combat & 12-zone Oil-Yard tests PASSED!")
@@ -813,9 +955,61 @@ end
         @test (semis / length(nbnc)) <= 0.85
         @test !occursin("innerHTML", js)
         @test !occursin('\u2014', js)
-        @test occursin("vc * 40", js)
+        @test occursin("ver === 2 ? 48 : 40", js)
         @test occursin("vbl(40,", js)
         @test occursin("0x4D504E53", js)
     end
+
+
+@testset "Wave 9: Private 0-Bot Default, Public Overflow, Return-to-Lobby Cycle & Callsign Update" begin
+    reset_multiplayer!()
+    prev_async = MP_ASYNC_BROADCAST[]
+    MP_ASYNC_BROADCAST[] = false
+    try
+        c1 = _mp_make_mock_conn("w9-1")
+        j1 = mp_handle_join!(c1, Dict("room" => "PRIV9", "callsign" => "DALE", "isPrivate" => true))
+        @test j1["bots"] == 0 # Private room defaults to 0 bots!
+        r_upd = mp_handle_set_rules!(c1, Dict("modeId" => 1))
+        @test r_upd["bots"] == 0 # Mode change in Private room preserves 0 bots!
+        cs_upd = mp_handle_set_callsign!(c1, Dict("callsign" => "GHOST_DALE"))
+        @test cs_upd["players"][1]["callsign"] == "GHOST_DALE"
+
+        # Public room lifecycle: lobby -> playing -> match_end rotates map & returns to lobby!
+        p1 = _mp_make_mock_conn("w9-pub1")
+        jp1 = mp_handle_join!(p1, Dict("room" => "PUBLIC", "callsign" => "PUB1", "isPrivate" => false))
+        @test jp1["room"] == "PUBLIC" && jp1["bots"] == 6
+        mp_handle_start_match!(p1)
+        @test MP_ROOMS["PUBLIC"].state == :playing
+        # Non-host cannot wipe active public match
+        p2 = _mp_make_mock_conn("w9-pub2")
+        mp_handle_join!(p2, Dict("room" => "PUBLIC", "callsign" => "PUB2", "isPrivate" => false))
+        @test mp_handle_start_match!(p2) === nothing
+        @test MP_ROOMS["PUBLIC"].state == :playing
+        # Individual return_lobby mid-match cannot wipe active multi-human public room!
+        @test mp_handle_return_lobby!(p2; rotate_map = false) === nothing
+        @test MP_ROOMS["PUBLIC"].state == :playing
+        # match_end cycles room cleanly back to lobby with next map!
+        m_before = MP_ROOMS["PUBLIC"].map_id
+        mp_handle_return_lobby!(p1; rotate_map = true)
+        @test MP_ROOMS["PUBLIC"].state == :lobby
+        @test MP_ROOMS["PUBLIC"].map_id == Int32((m_before + 1) % MP_MAP_COUNT)
+
+        # Public overflow when PUBLIC hits 8 players -> routes 9th player to PUBLIC-2!
+        for k in 3:8
+            ck = _mp_make_mock_conn("w9-pub$k")
+            mp_handle_join!(ck, Dict("room" => "PUBLIC", "callsign" => "PUB$k", "isPrivate" => false))
+        end
+        p9 = _mp_make_mock_conn("w9-pub9")
+        jp9 = mp_handle_join!(p9, Dict("room" => "PUBLIC", "callsign" => "PUB9", "isPrivate" => false))
+        @test jp9["room"] == "PUBLIC-2" && jp9["isPrivate"] == false
+        # Joining PUBLIC-2 directly via invite link preserves hyphen and joins the same overflow room!
+        p10 = _mp_make_mock_conn("w9-pub10")
+        jp10 = mp_handle_join!(p10, Dict("room" => "PUBLIC-2", "callsign" => "PUB10", "isPrivate" => false))
+        @test jp10["room"] == "PUBLIC-2" && length(MP_ROOMS["PUBLIC-2"].players) == 2
+    finally
+        MP_ASYNC_BROADCAST[] = prev_async
+        reset_multiplayer!()
+    end
+end
 
 println("ALL Multiplayer binary WebSocket room server tests PASSED!")

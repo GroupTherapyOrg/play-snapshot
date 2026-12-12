@@ -459,7 +459,7 @@ def add_flanged_pipe(b, p0, p1, radius=0.45, color=(0.50, 0.32, 0.21), mat_id=MA
             b.add_cyl(c - d * 0.06, c + d * 0.06, radius * 1.15, radius * 1.15, segs=22, color=c_flange, mat_id=MAT_STEEL, smooth_deg=45.0)
 
 
-def add_valve_wheel(b, center, pipe_anchor=None, axis='Z', radius=0.26, color=(0.62, 0.17, 0.13)):
+def add_valve_wheel(b, center, pipe_anchor=None, axis='Z', radius=0.25, color=(0.32, 0.14, 0.12)):
     """Industrial red cast-iron refinery handwheel valve with solid steel stem & bolted flanged bonnet seated into pipe wall."""
     cx, cy, cz = center
     c = Vector(W(cx, cy, cz))
@@ -496,10 +496,11 @@ def add_valve_wheel(b, center, pipe_anchor=None, axis='Z', radius=0.26, color=(0
         a1 = 2.0 * math.pi * (i + 1) / segs
         p0 = c + (u_ax * math.cos(a0) + v_ax * math.sin(a0)) * radius
         p1 = c + (u_ax * math.cos(a1) + v_ax * math.sin(a1)) * radius
-        b.add_cyl(p0, p1, 0.024, 0.024, segs=8, color=color, mat_id=MAT_DRUM)
-    for k in range(4):
-        ak = k * math.pi * 0.5
-        b.add_cyl(c, c + (u_ax * math.cos(ak) + v_ax * math.sin(ak)) * radius, 0.018, 0.016, segs=8, color=color, mat_id=MAT_DRUM)
+        b.add_cyl(p0, p1, 0.030, 0.030, segs=8, color=color, mat_id=MAT_DRUM)
+    # 5 angled chunky cast-iron spokes (industrial silhouette, zero crosshair ambiguity!)
+    for k in range(5):
+        ak = k * (2.0 * math.pi / 5.0) + 0.34
+        b.add_cyl(c, c + (u_ax * math.cos(ak) + v_ax * math.sin(ak)) * radius, 0.024, 0.020, segs=8, color=color, mat_id=MAT_DRUM)
 
 
 def add_corrugated_container(b, cx, cy, cz, hx, hy, hz, color, mat_id, hollow=False, open_doors_ns=False):
@@ -1101,8 +1102,8 @@ def build_oilyard_props():
     b.add_box(W(-0.5, 2.48, -12.8), (13.8, 0.07, 0.66), c_steel, MAT_STRUCT, bevel=0.015)
     add_flanged_pipe(b, (0.0, 2.22, -12.8), (0.0, 2.22, -3.1), radius=0.46, color=c_pipe, mat_id=MAT_DRUM)
     b.add_box(W(0.0, 2.48, -8.0), (0.62, 0.07, 4.9), c_steel, MAT_STRUCT, bevel=0.015)
-    add_valve_wheel(b, (-1.1, 2.22, -12.06), pipe_anchor=(-1.1, 2.22, -12.8), axis='Z', radius=0.26)
-    add_valve_wheel(b, ( 6.5, 2.22, -12.06), pipe_anchor=( 6.5, 2.22, -12.8), axis='Z', radius=0.26)
+    add_valve_wheel(b, (-1.1, 2.22, -12.16), pipe_anchor=(-1.1, 2.22, -12.8), axis='Z', radius=0.26)
+    add_valve_wheel(b, ( 6.5, 2.22, -12.16), pipe_anchor=( 6.5, 2.22, -12.8), axis='Z', radius=0.26)
     for px in (-10.0, -4.0, 2.0, 8.0, 12.6):
         b.add_cyl(W(px, -0.06, -13.35), W(px, 2.22, -12.8), 0.11, 0.09, segs=10, color=c_steel, mat_id=MAT_STRUCT)
         b.add_cyl(W(px, -0.06, -12.25), W(px, 2.22, -12.8), 0.11, 0.09, segs=10, color=c_steel, mat_id=MAT_STRUCT)

@@ -865,9 +865,9 @@ def _add_hero_boneyard_fuselage(b, spec, c_alum, c_olive, c_rust, c_dark, c_stee
         if ny * (wy - yc) + nz * wz < 0.0:
             ny, nz = -ny, -nz
         for xw in (-4.30, -3.50, -2.70, 2.70, 3.50, 4.30):
-            # Outer bright aluminum oval bezel frame
+            # Outer weathered oxidized aluminum oval bezel frame
             _add_oriented_box(b, (xw, wy, wz), (1.0, 0.0, 0.0), (0.0, ty, tz), (0.0, ny, nz),
-                              (0.20, 0.25, 0.030), (0.80, 0.82, 0.84), MAT_STEEL, bevel=0.06, segments=2)
+                              (0.20, 0.25, 0.030), (0.42, 0.44, 0.46), MAT_STEEL, bevel=0.06, segments=2)
             # Recessed dark tinted oval glass pane
             _add_oriented_box(b, (xw, wy + ny * 0.015, wz + nz * 0.015), (1.0, 0.0, 0.0), (0.0, ty, tz), (0.0, ny, nz),
                               (0.145, 0.195, 0.022), (0.07, 0.11, 0.15), MAT_GLASS, bevel=0.05, segments=2)

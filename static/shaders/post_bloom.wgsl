@@ -10,17 +10,19 @@
 //     @binding(0) srcTex   : texture_2d<f32> (4x MSAA resolved HDR texture)
 //     @binding(1) postSamp : sampler         (linear clamp-to-edge)
 //     @binding(2) bloomTex : texture_2d<f32> (4-level Dual-Kawase bloom mip 0)
-//     @binding(3) postUni  : uniform PostUniforms (16 bytes = 4 x f32, 16-byte aligned):
-//                            x = stunFlash (0.0..1.0 white concussion overlay)
-//                            y = damage    (0.0..1.0 crimson edge vignette pulse)
-//                            z = mapTheme  (0.0=Oil Yard, 1.0=Concourse, 2.0=Boneyard)
-//                            w = bloomAmt  (<= 0.0 defaults to 0.22)
+//     @binding(3) postUni  : uniform PostUniforms (32 bytes = 8 x f32, 16-byte aligned):
+//                            stunFlash, damage, mapTheme (0/1/2), bloomAmt,
+//                            sunU, sunV (projected screen-space sun coords), sunVis (0..1), timeSec
 
 struct PostUniforms {
   stunFlash : f32,
   damage    : f32,
   mapTheme  : f32,
   bloomAmt  : f32,
+  sunU      : f32,
+  sunV      : f32,
+  sunVis    : f32,
+  timeSec   : f32,
 };
 
 @group(0) @binding(0) var srcTex   : texture_2d<f32>;
@@ -61,6 +63,27 @@ fn lumaHDR(c : vec3<f32>) -> f32 {
 
 fn lumaSRGB(c : vec3<f32>) -> f32 {
   return dot(c, vec3<f32>(0.299, 0.587, 0.114));
+}
+
+fn postHash21(p : vec2<f32>) -> f32 {
+  var q = fract(p * vec2<f32>(123.34, 456.21));
+  q += dot(q, q + 45.32);
+  return fract(q.x * q.y);
+}
+
+fn postNoise(p : vec2<f32>) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let u2 = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(postHash21(i), postHash21(i + vec2<f32>(1.0, 0.0)), u2.x),
+    mix(postHash21(i + vec2<f32>(0.0, 1.0)), postHash21(i + vec2<f32>(1.0, 1.0)), u2.x),
+    u2.y
+  );
+}
+
+fn postIGN(p : vec2<f32>) -> f32 {
+  return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
 }
 
 fn bloomPrefilterTap(c : vec3<f32>) -> vec3<f32> {
@@ -170,47 +193,79 @@ fn fs_post_combine(inp : PostOut) -> @location(0) vec4<f32> {
   let px = 1.0 / max(dims, vec2<f32>(1.0));
   let uv = inp.uv;
 
-  // Step 1: Crisp edge-clamped 4-tap CAS on resolved MSAA HDR + 1 bilinear bloom fetch
+  // Step 1: Crisp edge-clamped 4-tap CAS on resolved MSAA HDR + bloom + lightweight 8-tap radial atmospheric sun veil
   let sharpHdr = applyCAS4(uv, px);
   let blm = max(textureSampleLevel(bloomTex, postSamp, uv, 0.0).rgb, vec3<f32>(0.0));
   let bloomAmt = select(postUni.bloomAmt, 0.22, postUni.bloomAmt <= 0.0);
+  var shaft = vec3<f32>(0.0);
+  let sunVis = clamp(postUni.sunVis, 0.0, 1.0);
+  if (sunVis > 0.01) {
+    let sunPivot = vec2<f32>(postUni.sunU, postUni.sunV);
+    let rayVec = sunPivot - uv;
+    let jit = postIGN(inp.pos.xy);
+    var wAcc = 0.0;
+    for (var i = 0; i < 8; i++) {
+      let fi = (f32(i) + jit) * 0.125;
+      let wt = (1.0 - fi * 0.78);
+      let suv = clamp(uv + rayVec * (fi * 0.48), vec2<f32>(0.01), vec2<f32>(0.99));
+      shaft += max(textureSampleLevel(bloomTex, postSamp, suv, 0.0).rgb, vec3<f32>(0.0)) * wt;
+      wAcc += wt;
+    }
+    shaft = (shaft / max(wAcc, 0.001)) * sunVis;
+  }
 
   // Step 2: Single ACES Filmic tonemap + Linear->sRGB
-  var col = tonemapACES(sharpHdr + blm * bloomAmt);
+  var col = tonemapACES(sharpHdr + blm * bloomAmt + shaft * 0.16);
 
-  // Step 3: Subtle theme-aware filmic color grade (warm desert / crisp terminal / amber boneyard)
+  // Step 3: Authentic MW2 filmic grade (slightly desaturated gritty khaki/slate contrast, ZERO toy yellow!)
   let theme = i32(floor(clamp(postUni.mapTheme, 0.0, 2.0) + 0.5));
   let lum0 = lumaSRGB(col);
-  var gradeTint = vec3<f32>(1.022, 1.000, 0.962);
+  var shadowTint = vec3<f32>(0.95, 0.97, 1.03);
+  var hiTint     = vec3<f32>(1.015, 0.995, 0.955);
+  var satMul     = 0.90;
   if (theme == 1) {
-    gradeTint = vec3<f32>(0.988, 1.002, 1.020);
+    shadowTint = vec3<f32>(0.96, 0.99, 1.04);
+    hiTint     = vec3<f32>(0.99, 1.00, 1.02);
+    satMul     = 0.95;
   } else if (theme == 2) {
-    gradeTint = vec3<f32>(1.038, 0.992, 0.935);
+    shadowTint = vec3<f32>(0.94, 0.95, 1.03);
+    hiTint     = vec3<f32>(1.04, 0.97, 0.90);
+    satMul     = 0.92;
   }
-  col = mix(col, col * gradeTint, smoothstep(0.06, 0.72, lum0));
-  // Gentle filmic saturation & midtone crispness
+  col *= mix(shadowTint, hiTint, smoothstep(0.08, 0.72, lum0));
+  // Subtle filmic S-curve micro-contrast & gritty desaturation
   let lum1 = lumaSRGB(col);
-  col = clamp(mix(vec3<f32>(lum1), col, 1.05), vec3<f32>(0.0), vec3<f32>(1.0));
+  col = clamp(mix(vec3<f32>(lum1), col, satMul), vec3<f32>(0.0), vec3<f32>(1.0));
+  col = clamp(col * (0.97 + 0.07 * smoothstep(0.12, 0.85, lum1)), vec3<f32>(0.0), vec3<f32>(1.0));
 
-  // Step 4: Subtle atmospheric optical vignette
+  // Step 4: Subtle atmospheric optical vignette + tiny anti-banding film grain
   let vc = uv * 2.0 - 1.0;
   let r2 = dot(vc, vc);
-  let vig = clamp(1.0 - r2 * 0.085, 0.84, 1.0);
+  let vig = clamp(1.0 - r2 * 0.11, 0.80, 1.0);
   col *= vig;
+  let grain = (fract(sin(dot(inp.pos.xy, vec2<f32>(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.011;
+  col = clamp(col + vec3<f32>(grain), vec3<f32>(0.0), vec3<f32>(1.0));
 
-  // Step 5: Damage dark-crimson outer bezel pulse (strictly outer bezel, zero pink daylight sky wash)
+  // Step 5: Authentic MW2 perimeter-anchored arterial crimson jelly spatter (ZERO mid-sky floating blobs!)
   if (postUni.damage >= 0.01) {
     let dmg = clamp(postUni.damage, 0.0, 1.0);
-    let radialDist = length(vc);
-    let ang = atan2(vc.y, vc.x);
-    let radNoise = 0.5 + 0.5 * (sin(ang * 7.0 + radialDist * 4.5) * 0.55 + cos(ang * 13.0 - radialDist * 6.0) * 0.45);
-    let noisyDist = radialDist + (radNoise - 0.5) * 0.14;
-    let edgeMask = smoothstep(0.68, 1.18, noisyDist);
-    let maskAmt = edgeMask * dmg;
+    let aspV = vec2<f32>(vc.x * (dims.x / max(dims.y, 1.0)), vc.y);
+    let edgeDist = max(abs(vc.x), abs(vc.y));
+    let radDist = length(vc * vec2<f32>(0.92, 1.04));
+    let nCoarse = postNoise(aspV * 3.4 + vec2<f32>(2.7, 5.1));
+    let nMed    = postNoise(aspV * 8.6 + vec2<f32>(11.3, 3.8));
+    let nFine   = postNoise(aspV * 19.5 + vec2<f32>(4.9, 17.2));
+    let spNoise = nCoarse * 0.52 + nMed * 0.33 + nFine * 0.15;
+    // Strictly anchored to outer screen border (radDist > 0.72, center 100% clear for gunplay!)
+    let borderMask = smoothstep(0.72, 1.24, radDist + (spNoise - 0.48) * 0.32);
+    let fineSplat  = smoothstep(0.66, 0.84, nMed * 0.65 + nFine * 0.35) * smoothstep(0.74, 1.02, max(radDist, edgeDist));
+    let rawBlood   = clamp((borderMask * 0.88 + fineSplat * 0.55) * dmg, 0.0, 1.0);
+    let meniscus   = smoothstep(0.14, 0.34, rawBlood) * (1.0 - smoothstep(0.36, 0.62, rawBlood));
+    // Venous peripheral desaturation + rich dark arterial crimson jelly filter + wet meniscus rim
     let dLum = lumaSRGB(col);
-    let desat = mix(col, vec3<f32>(dLum * 0.62), maskAmt * 0.58);
-    let darkCrimson = vec3<f32>(0.24, 0.012, 0.010);
-    col = mix(desat, darkCrimson, maskAmt * 0.46);
+    let desat = mix(col, vec3<f32>(dLum * 0.72), rawBlood * 0.68);
+    let bloodFilter = mix(vec3<f32>(1.0), vec3<f32>(0.56, 0.016, 0.014), rawBlood * 0.90);
+    col = desat * bloodFilter * (1.0 - meniscus * 0.28);
   }
 
   // Step 6: Stun / flashbang white concussion overlay

@@ -54,9 +54,15 @@ end
     @test st.breath_timer < b0 - 0.5
     @test sway_held < sway_idle * 0.25
 
-    # Drain breath completely -> triggers breath_cooldown gasp penalty
+    # Steady Aim Pro (perk3=0) grants 9.5s hold breath (4.5s base + 5.0s perk_extraBreath), so 3.2s does NOT exhaust it
+    @test isapprox(weap_breath_max(Int32(0)), 9.5; atol=1e-6)
+    @test isapprox(weap_breath_max(Int32(1)), 4.5; atol=1e-6)
     _step!(st, 200; ads=Int32(1), sprint=Int32(1))
-    @test st.breath_cooldown > 0.5
+    @test st.breath_timer > 4.5
+    @test st.breath_cooldown == 0.0
+    # Drain remaining Steady Aim Pro breath completely -> triggers authentic 1.0s IW4 breath_cooldown gasp
+    _step!(st, 355; ads=Int32(1), sprint=Int32(1))
+    @test st.breath_cooldown > 0.5 && st.breath_cooldown <= 1.0
     # Release breath -> breath_timer regenerates
     _step!(st, 100; ads=Int32(1), sprint=Int32(0))
     @test st.breath_timer > 0.5
@@ -64,18 +70,16 @@ end
     # Unified 1.0x recoil + 1.0x sway hitscan parity & exact quickscope (spread=0 at ads >= 0.82)
     snap_start_match!(st, WEAP_SNIPER)
     for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
-    st.px = -17.5; st.py = 0.0; st.pz = 17.5; st.yaw = Float64(pi)/2; st.pitch = 0.0; st.ads = 0.84
-    # Apply explicit authoritative yaw offset via recoil_yaw + sway_yaw (total +0.08 rad -> right of -Z)
-    # Place bot strictly along the shifted ray at distance 12.0m!
-    # Keep recoil_yaw large enough after 1 tick of decay (exp(-5*0.016)=0.9231)
+    st.px = -5.5; st.py = 0.0; st.pz = -7.8; st.yaw = Float64(pi)/2; st.pitch = 0.0; st.ads = 0.84
+    # Apply explicit authoritative yaw offset via recoil_yaw + sway_yaw (total +0.08 rad)
+    # Place bot strictly along the shifted ray at distance 10.0m in open North Rig lane!
     st.recoil_yaw = 0.08 / exp(-5.0 * 0.016)
     st.recoil_pitch = 0.0
     st.sway_yaw = 0.0; st.sway_pitch = 0.0
-    st.sim_time = 0.0 # sway near 0
-    # Wait: after 1 tick at dt=0.016, eff_yaw ~ 0.08 + tiny sway (~0.00001)
+    st.sim_time = 0.0
     eff_y = Float64(pi)/2 + 0.08
-    tx = -17.5 + sin(eff_y) * 10.0
-    tz = 17.5 - cos(eff_y) * 10.0
+    tx = -5.5 + sin(eff_y) * 10.0
+    tz = -7.8 - cos(eff_y) * 10.0
     st.bot_x[1] = tx; st.bot_y[1] = 0.0; st.bot_z[1] = tz; st.bot_alive[1] = Int32(1); st.bot_hp[1] = 100.0
     # Hold breath so sway is damped near zero
     snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(1), Int32(1), Int32(0), Int32(-1), Int32(0))
@@ -89,58 +93,58 @@ end
     snap_start_match!(st, WEAP_CARBINE)
     for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
 
-    # 2A. Discrete Timed Mantle onto North Blue Container Climb Crate (cx=-12.05, top=1.32m, east face x=-11.35)
-    st.px = -10.85; st.py = 0.0; st.pz = -3.60; st.yaw = -pi / 2; st.pitch = 0.0
+    # 2A. Discrete Timed Mantle onto North Blue Container Climb Crate (x=-6.0..-4.7, top=1.32m, west face x=-6.0)
+    st.px = -6.50; st.py = 0.0; st.pz = -15.60; st.yaw = pi / 2; st.pitch = 0.0
     st.vx = 0.0; st.vy = 0.0; st.vz = 0.0; st.grounded = Int32(1)
     snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(1), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
     @test st.mantle_t > 0.0
-    @test isapprox(st.mantle_dur, 0.24; atol=1e-6)
+    @test isapprox(st.mantle_dur, 0.44; atol=0.03)
     @test isapprox(st.mantle_y1, 1.32; atol=0.02)
-    _step!(st, 20; mf=0.0) # Complete 0.24s mantle
+    _step!(st, 32; mf=0.0) # Complete height-scaled mantle
     @test st.mantle_t == 0.0
     @test isapprox(st.py, 1.32; atol=0.02)
     @test st.grounded == Int32(1)
 
-    # Second mantle from climb crate (y=1.32m) onto North Blue Container roof (y=2.64m)!
-    st.px = -12.25; st.py = 1.32; st.pz = -3.60; st.yaw = -pi / 2; st.grounded = Int32(1)
+    # Second mantle from climb crate (y=1.32m) onto North Blue Container roof (y=2.65m)!
+    st.px = -5.15; st.py = 1.32; st.pz = -15.60; st.yaw = pi / 2; st.grounded = Int32(1)
     snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(1), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
     @test st.mantle_t > 0.0
-    @test isapprox(st.mantle_y1, 2.64; atol=0.02)
-    _step!(st, 20)
-    @test isapprox(st.py, 2.64; atol=0.02)
+    @test isapprox(st.mantle_y1, 2.65; atol=0.02)
+    _step!(st, 34)
+    @test isapprox(st.py, 2.65; atol=0.02)
 
-    # 2B. Ladder Top Dismount Validation (East side ladder) & Top-Entry Climb-Down (Main South ladder)
+    # 2B. Ladder Top Dismount Validation (West Rig Ladder x=-4.92, z=0.0) & Top-Entry Climb-Down (Tier 3 -> Tier 1 Ladder x=3.52, z=1.2)
     snap_start_match!(st, WEAP_CARBINE)
     for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
-    st.px = 3.60; st.py = 0.0; st.pz = 1.60; st.yaw = -pi / 2; st.pitch = 0.3
-    _step!(st, 55; mf=1.0)
-    @test st.py >= 2.45
+    st.px = -5.30; st.py = 0.0; st.pz = 3.85; st.yaw = pi / 2; st.pitch = 0.3
+    _step!(st, 60; mf=1.0)
+    @test st.py >= 2.60
     @test !_collides_world(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
 
-    # Top-Entry Climb-Down on Main South Tower Ladder: stand on top deck (0.0, 5.35, 2.75), face South (yaw=pi), press forward
-    st.px = 0.0; st.py = 5.35; st.pz = 2.75; st.yaw = Float64(pi); st.pitch = 0.0
-    st.vx = 0.0; st.vy = 0.0; st.vz = 0.0; st.grounded = Int32(1); st.hp = 100.0; st.air_peak_y = 5.35
+    # Top-Entry Climb-Down on Tier 3 SE Ladder: stand on Tier 3 deck (2.95, 5.65, 1.20), face East (yaw=pi/2), press forward
+    st.px = 2.95; st.py = 5.65; st.pz = 1.20; st.yaw = pi / 2; st.pitch = 0.0
+    st.vx = 0.0; st.vy = 0.0; st.vz = 0.0; st.grounded = Int32(1); st.hp = 100.0; st.air_peak_y = 5.65
     latched_down = false
-    for _ in 1:115
+    for _ in 1:95
         snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
         if st.on_ladder == Int32(1); latched_down = true; end
     end
     @test latched_down
-    @test st.py < 0.25
+    @test st.py <= 2.75
     @test st.hp == 100.0 # Climbed down safely with zero fall damage!
 
-    # 2C. Downhill 0.4572m (18u) step-down tolerance on West Exhaust Pipe (x=-3.6 -> -8.8, z=0.0)
+    # 2C. Downhill 0.4572m (18u) step-down tolerance on South Main Rig Staircase (z=4.6 -> 10.2, x=0.0, y=2.65 -> 0.0)
     snap_start_match!(st, WEAP_CARBINE)
     for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
-    st.px = -3.6; st.py = 2.48; st.pz = 0.0; st.yaw = -pi / 2; st.pitch = 0.0; st.grounded = Int32(1)
+    st.px = 0.0; st.py = 2.65; st.pz = 4.6; st.yaw = Float64(pi); st.pitch = 0.0; st.grounded = Int32(1)
     airborne_frames = 0
-    for _ in 1:55
+    for _ in 1:65
         snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
-        if st.px > -8.6 && st.py > 0.3 && st.grounded == Int32(0)
+        if st.pz < 9.8 && st.py > 0.3 && st.grounded == Int32(0)
             airborne_frames += 1
         end
     end
-    @test st.px < -8.0
+    @test st.pz > 9.5
     @test airborne_frames == 0
 
     # 2D. IW4 Fall Damage (3.25m..7.62m) & Lightweight perk mitigation
@@ -196,55 +200,46 @@ end
         if st.grounded == Int32(1); break; end
     end
     @test peak2 < peak1 * 0.85
-    _step!(st, 60) # > 0.8s grounded recovery
+    _step!(st, 140) # Full grounded jump_fatigue recovery
     @test st.jump_fatigue == 0.0
 end
 
-@testset "3. Oil-Yard 1:1 Collider Parity (Smokestacks, Sandbags, Drums, Spools, Hollow Rooms)" begin
+@testset "3. Oil-Yard 1:1 Collider Parity (4-Tier Rig, Sandbags, Drums, Crates, Hollow Rooms)" begin
     st = create_empty_snap_state()
     ensure_snap_buffers!(st)
-    @test st.brush_count > Int32(90)
+    @test st.brush_count == Int32(172)
     @test st.brush_count <= SNAP_MAX_BRUSHES
 
-    # Both smokestacks solid
-    @test _collides_world(st, -1.05, 0.0, -1.05, PLR_RADIUS, PLR_STAND_H)
-    @test _collides_world(st, -1.05, 5.35, -1.05, PLR_RADIUS, PLR_STAND_H)
-    @test _collides_world(st, 1.25, 3.0, -1.25, PLR_RADIUS, PLR_STAND_H) # Secondary stack solid on mid-deck
-    @test _collides_world(st, 1.25, 5.35, -1.25, PLR_RADIUS, PLR_STAND_H)
-
-    # All 4 sandbag barricades solid
-    for (x, z) in ((15.2, -14.3), (-9.6, 1.2), (6.8, -7.3), (-2.2, 4.1))
-        @test _collides_world(st, x, 0.0, z, 0.15, 0.50)
+    # 4 Central Cracking Rig H-columns solid + Tier 1/2/3 decks walkable
+    for (cx, cz) in ((-4.7, -4.7), (-4.7, 4.7), (4.7, -4.7), (4.7, 4.7))
+        @test _collides_world(st, cx, 0.0, cz, 0.15, 5.0)
     end
+    @test isapprox(_floor_height_under(st,  0.0, 2.75,  2.5, 0.2, 0.1), 2.65; atol=0.02)
+    @test isapprox(_floor_height_under(st, -3.2, 4.25, -2.0, 0.2, 0.1), 4.15; atol=0.02)
+    @test isapprox(_floor_height_under(st,  0.4, 5.75,  0.2, 0.2, 0.1), 5.65; atol=0.02)
 
-    # All 7 oil drums solid
-    for (x, z) in ((-8.6, 5.4), (-7.8, 5.9), (7.6, -4.4), (8.4, -4.8), (9.5, 8.6), (10.3, 8.2), (-11.2, -10.2))
+    # Symmetric sandbag barricades & oil drum clusters solid
+    for (x, z) in ((-10.2, 8.8), (10.2, -8.8), (-20.4, 15.6), (20.4, -15.6))
         @test _collides_world(st, x, 0.0, z, 0.15, 0.80)
     end
 
-    # All 3 cable spools solid
-    for (x, z) in ((-11.2, 8.2), (10.6, -2.5), (-3.8, -15.4))
-        @test _collides_world(st, x, 0.0, z, 0.15, 0.80)
-    end
+    # North Blue Container climb crate (y=1.32) + container roof (y=2.65)
+    @test isapprox(_floor_height_under(st, -5.3, 1.35, -15.6, 0.2, 0.1), 1.32; atol=0.02)
+    @test isapprox(_floor_height_under(st, -1.0, 2.75, -15.6, 0.2, 0.1), 2.65; atol=0.02)
 
-    # North Blue Container climb crate
-    @test isapprox(_floor_height_under(st, -12.05, 1.35, -3.60, 0.2, 0.1), 1.32; atol=0.02)
+    # Hollow NW Control House: walkable S doorway, walkable E doorway, walkable interior, solid N wall, walkable roof (y=3.0)
+    @test !_collides_world(st, -15.0, 0.0, -11.6, PLR_RADIUS, PLR_STAND_H) # S doorway open
+    @test !_collides_world(st, -15.0, 0.0, -14.5, PLR_RADIUS, PLR_STAND_H) # Interior open
+    @test !_collides_world(st, -11.6, 0.0, -14.6, PLR_RADIUS, PLR_STAND_H) # E doorway open
+    @test  _collides_world(st, -15.0, 0.0, -17.4, PLR_RADIUS, PLR_STAND_H) # N wall solid
+    @test isapprox(_floor_height_under(st, -15.0, 3.1, -14.5, 0.2, 0.1), 3.00; atol=0.02)
 
-    # Hollow Control Room: walkable N doorway, walkable interior, walkable E doorway, open W firing window, solid S wall
-    @test !_collides_world(st, -0.20, 0.0,  9.87, PLR_RADIUS, PLR_STAND_H) # N doorway open
-    @test !_collides_world(st,  0.20, 0.0, 11.40, PLR_RADIUS, PLR_STAND_H) # Interior open
-    @test !_collides_world(st,  2.18, 0.0, 11.40, PLR_RADIUS, PLR_STAND_H) # E doorway open
-    @test  _collides_world(st,  0.20, 0.0, 12.93, PLR_RADIUS, PLR_STAND_H) # S wall solid
-    # Firing ray through West window (y=1.50, z=11.40) passes cleanly!
-    @test world_raycast(st, 0.20, 1.50, 11.40, -1.0, 0.0, 0.0, 4.0) > 3.5
-
-    # Hollow Comms Shack: walkable W doorway, walkable interior, walkable N doorway, open S firing window, solid E wall
-    @test !_collides_world(st, 10.92, 0.0, -7.70, PLR_RADIUS, PLR_STAND_H) # W doorway open
-    @test !_collides_world(st, 13.00, 0.0, -7.80, PLR_RADIUS, PLR_STAND_H) # Interior open
-    @test !_collides_world(st, 13.00, 0.0, -9.33, PLR_RADIUS, PLR_STAND_H) # N doorway open
-    @test  _collides_world(st, 15.08, 0.0, -7.80, PLR_RADIUS, PLR_STAND_H) # E wall solid
-    # Firing ray through South window (y=1.50, x=13.00) passes cleanly!
-    @test world_raycast(st, 13.00, 1.50, -7.80, 0.0, 0.0, 1.0, 4.0) > 3.5
+    # Hollow SE Comms Shack: walkable N doorway, walkable W doorway, walkable interior, solid S wall, walkable roof (y=3.0)
+    @test !_collides_world(st, 15.0, 0.0, 11.6, PLR_RADIUS, PLR_STAND_H) # N doorway open
+    @test !_collides_world(st, 15.0, 0.0, 14.5, PLR_RADIUS, PLR_STAND_H) # Interior open
+    @test !_collides_world(st, 11.6, 0.0, 14.6, PLR_RADIUS, PLR_STAND_H) # W doorway open
+    @test  _collides_world(st, 15.0, 0.0, 17.4, PLR_RADIUS, PLR_STAND_H) # S wall solid
+    @test isapprox(_floor_height_under(st, 15.0, 3.1, 14.5, 0.2, 0.1), 3.00; atol=0.02)
 end
 
 @testset "4. Authentic MW2 Radar Sweep & Delayed Sky-Occluded Precision Airstrike" begin
@@ -293,12 +288,12 @@ end
     @test st.bot_alive[1] == Int32(1)
     @test st.bot_alive[2] == Int32(1)
     # Override strike center right between them so both are within 7.8m blast radius
-    st.strike_x = 0.20; st.strike_z = 9.0
+    st.strike_x = -15.0; st.strike_z = -11.5
     impacts = 0
     for _ in 1:230 # ~3.68s -> passes 2.6s warning + 3 staggered blasts
-        # Pin both bots in place during strike test
-        if st.bot_alive[1] == Int32(1); st.bot_x[1] = 0.20; st.bot_y[1] = 0.0; st.bot_z[1] = 7.20; end
-        if st.bot_alive[2] == Int32(1); st.bot_x[2] = 0.20; st.bot_y[2] = 0.0; st.bot_z[2] = 11.40; end
+        # Pin both bots in place during strike test (Bot 1 sky-exposed outside, Bot 2 sheltered under NW Control House roof!)
+        if st.bot_alive[1] == Int32(1); st.bot_x[1] = -15.0; st.bot_y[1] = 0.0; st.bot_z[1] = -9.0; end
+        if st.bot_alive[2] == Int32(1); st.bot_x[2] = -15.0; st.bot_y[2] = 0.0; st.bot_z[2] = -14.5; end
         snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
         if st.ev_strike_impact > Int32(0); impacts += 1; end
     end
@@ -314,7 +309,7 @@ end
     # Every single one of the 30 navgraph waypoints must be collision-free and connected!
     has_elevated = false
     has_top_nest = false
-    for w in 1:Int(SNAP_NUM_WPS)
+    for w in 1:Int(st.wp_count)
         @test !_collides_world(st, st.wp_x[w], st.wp_y[w], st.wp_z[w], PLR_RADIUS, PLR_STAND_H)
         @test st.wp_deg[w] >= Int32(1)
         if st.wp_y[w] >= 2.4; has_elevated = true; end
@@ -323,18 +318,18 @@ end
     @test has_elevated
     @test has_top_nest
 
-    # Bot climbing the central tower ladder up to Top Sniper Nest (WP 23, y=5.35)
+    # Bot climbing Tier 1 -> Tier 3 SE Rig Ladder (x=3.52, z=1.2) up to Top Deck (WP 40, y=5.65)
     snap_start_match!(st, WEAP_CARBINE)
     st.mode = Int32(0) # Showcase orbit so bots don't shoot player
     for b in 2:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
-    st.bot_alive[1] = Int32(1); st.bot_x[1] = 0.0; st.bot_y[1] = 0.0; st.bot_z[1] = 4.2
-    st.bot_wp[1] = Int32(23); st.bot_on_ladder[1] = Int32(0)
+    st.bot_alive[1] = Int32(1); st.bot_x[1] = 3.95; st.bot_y[1] = 2.65; st.bot_z[1] = 1.20
+    st.bot_wp[1] = Int32(40); st.bot_on_ladder[1] = Int32(0)
     max_by = 0.0
     for _ in 1:120
         snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0))
         if st.bot_y[1] > max_by; max_by = st.bot_y[1]; end
     end
-    @test max_by >= 5.2
+    @test max_by >= 5.4
 
     # Bot-to-bot separation steering prevents clumping
     snap_start_match!(st, WEAP_CARBINE)
@@ -409,34 +404,25 @@ end
     _check_wasm_typed(_ladder_exit_normal, (SnapSimState, Int32), Tuple{Float64, Float64})
 end
 
-@testset "7. Oil Yard Round 2 Colliders, 2-Box Tanker, Unobstructed Spawn LOS & Bot Pushout" begin
+@testset "7. Oil Yard Wave 10 Colliders, 2-Box Tanker, Unobstructed Spawn LOS & Bot Pushout" begin
     st = create_empty_snap_state()
     reset_sim!(st)
     @test st.map_id == MAP_OILYARD
-    @test st.brush_count > Int32(105)
+    @test st.brush_count == Int32(172)
     @test st.brush_count <= SNAP_MAX_BRUSHES
 
-    # 5 North Pipeline steel A-frame support piers solid
-    for px in (-10.0, -4.0, 2.0, 8.0, 12.6)
-        @test _collides_world(st, px, 0.0, -12.8, 0.15, 1.50)
-    end
-    # 2 NW pipe support piers & 4 Derrick steel legs solid
-    @test _collides_world(st, -15.0, 0.0, -8.6, 0.15, 0.40)
-    @test _collides_world(st, -15.0, 0.0, -10.6, 0.15, 0.90)
-    for (dx, dz) in ((-16.8, -16.6), (-13.2, -16.6), (-16.8, -13.4), (-13.2, -13.4))
-        @test _collides_world(st, dx, 2.50, dz, 0.12, 1.60)
-    end
-    # 2 Wooden pallet stacks, Generator exhaust stacks & Control Room console desk solid
-    @test _collides_world(st, -17.5, 0.0, 13.0, 0.20, 0.30)
-    @test _collides_world(st,   4.8, 0.0, 14.2, 0.20, 0.30)
-    @test _collides_world(st,  -6.8, 1.85, 10.6, 0.10, 0.50)
-    @test _collides_world(st,  -6.4, 1.85, 10.6, 0.10, 0.50)
-    @test _collides_world(st,   0.15, 0.0, 12.52, 0.20, 0.80)
+    # 1:1 Blender prop colliders: SW/NE Spawn Compound Baffles, Overhead Canopies, Control/Comms Desks & Twin Silos
+    @test _collides_world(st, -18.0, 0.0, 14.0, 0.15, 3.0)
+    @test _collides_world(st,  18.0, 0.0, -14.0, 0.15, 3.0)
+    @test _collides_world(st, -18.0, 3.7, 18.0, 0.15, 0.2)
+    @test _collides_world(st,  18.0, 3.7, -18.0, 0.15, 0.2)
+    @test _collides_world(st,  20.6, 0.0, 20.0, 0.20, 4.0)
+    @test _collides_world(st,  16.7, 0.0, 16.3, 0.20, 0.9)
 
-    # 2-Box Fuel Tanker Truck hull: solid hood up to 1.27m, clear air above hood at y=1.45m, solid cab/tank at y=1.45m!
-    @test _collides_world(st, 7.95, 0.0, 14.0, 0.20, 1.20)
-    @test world_raycast(st, 7.95, 1.45, 11.5, 0.0, 0.0, 1.0, 5.0) > 4.8 # Cleanly shoots over hood!
-    @test world_raycast(st, 10.65, 1.45, 11.5, 0.0, 0.0, 1.0, 5.0) < 2.0 # Blocked by cab/tank!
+    # 2-Box East Fuel Tanker Truck hull: solid hood up to 1.35m, clear air above hood at y=1.55m, solid cab/tank at y=1.55m!
+    @test _collides_world(st, 17.8, 0.0, -3.4, 0.20, 1.20)
+    @test world_raycast(st, 15.0, 1.55, -3.4, 1.0, 0.0, 0.0, 6.0) > 5.5 # Cleanly shoots over hood!
+    @test world_raycast(st, 15.0, 1.55,  0.5, 1.0, 0.0, 0.0, 6.0) < 2.0 # Blocked by cab/tank!
 
     # Initial Oil Yard spawn must be collision-free AND have clear LOS >= 14m straight toward central tower!
     @test !_collides_world(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
@@ -458,70 +444,85 @@ end
     @test dist_pb >= 0.60
 end
 
-@testset "8. Concourse & Boneyard Maps: Geometry, Navgraphs (60 WPs) & Floyd-Warshall Paths" begin
-    # 8A. Concourse (map_id == 1, 1:1 Blender map_specs.json parity)
+@testset "8. Wave 10 Full-Scale Concourse (84x64) & Boneyard (72x56): Geometry, Navgraphs (104 WPs) & Floyd-Warshall Paths" begin
+    # 8A. Concourse (map_id == 1, 84m x 64m, 319 colliders, 52 WPs)
     st = create_empty_snap_state()
     snap_init_map!(st, MAP_CONCOURSE, MODE_DOM)
     snap_start_match!(st, WEAP_CARBINE)
     @test st.map_id == MAP_CONCOURSE
-    @test st.brush_count == Int32(88) && st.brush_count <= SNAP_MAX_BRUSHES
+    @test st.brush_count == Int32(348) && st.brush_count <= SNAP_MAX_BRUSHES
+    @test st.wp_count == Int32(56)
     @test !_collides_world(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
-    # Initial spawn sightline unobstructed >= 20m down main terminal concourse
-    @test world_raycast(st, st.px, st.py + PLR_STAND_EYE, st.pz, sin(st.yaw), 0.0, -cos(st.yaw), 30.0) >= 20.0
-    # Mezzanine (y=3.2), Jetbridge (y=1.6), Hollow Airliner Fuselage (y=1.6) walkable & sheltered
-    @test isapprox(_floor_height_under(st, -9.0, 3.3, -13.5, PLR_RADIUS, 0.2), 3.20; atol=0.05)
-    @test isapprox(_floor_height_under(st,  6.2, 1.7,   0.0, PLR_RADIUS, 0.2), 1.60; atol=0.05)
-    @test isapprox(_floor_height_under(st, 13.6, 1.7,   0.0, PLR_RADIUS, 0.2), 1.60; atol=0.05)
-    @test !_collides_world(st,  6.2, 1.60, 0.0, PLR_RADIUS, PLR_STAND_H)
-    @test !_collides_world(st, 13.6, 1.60, 0.0, PLR_RADIUS, PLR_STAND_H)
-    @test world_raycast(st, 13.6, 2.5, 0.0, 0.0, 1.0, 0.0, 26.0) < 5.0 # Fuselage roof shelter!
-    @test isapprox(st.flag_x[1], -13.5; atol=0.01) && isapprox(st.flag_x[2], -3.5; atol=0.01) && isapprox(st.flag_x[3], 13.6; atol=0.01)
-    # All 30 Concourse waypoints collision-free, connected & Floyd-Warshall reachable from WP 1
-    for w in 1:Int(SNAP_NUM_WPS)
+    # Team mode (DOM) Slot 1 spawns safely inside SW compound (>=10m from Flag A), while FFA start_spawn has >=15.5m vista
+    @test hypot(st.px - st.flag_x[1], st.pz - st.flag_z[1]) >= 10.0
+    st_ffa = create_empty_snap_state(); snap_init_map!(st_ffa, MAP_CONCOURSE, MODE_FFA); snap_start_match!(st_ffa, WEAP_CARBINE)
+    @test world_raycast(st_ffa, st_ffa.px, st_ffa.py + PLR_STAND_EYE, st_ffa.pz, sin(st_ffa.yaw), 0.0, -cos(st_ffa.yaw), 30.0) >= 15.5
+    # Mezzanine (y=4.25), Airside Books Roof (y=3.05), Jetbridge (y=2.60), Widebody Airliner Cabin (y=2.60) walkable & sheltered
+    @test isapprox(_floor_height_under(st, -22.0, 4.35, -21.5, PLR_RADIUS, 0.2), 4.25; atol=0.05)
+    @test isapprox(_floor_height_under(st, -10.0, 3.15,  24.5, PLR_RADIUS, 0.2), 3.05; atol=0.05)
+    @test isapprox(_floor_height_under(st,   9.0, 2.70,   2.5, PLR_RADIUS, 0.2), 2.60; atol=0.05)
+    @test isapprox(_floor_height_under(st,  19.0, 2.70,   2.5, PLR_RADIUS, 0.2), 2.60; atol=0.05)
+    @test !_collides_world(st,  9.0, 2.60, 2.5, PLR_RADIUS, PLR_STAND_H)
+    @test !_collides_world(st, 19.0, 2.60, 2.5, PLR_RADIUS, PLR_STAND_H)
+    @test !_collides_world(st,  6.0, 0.00, 2.5, PLR_RADIUS, PLR_STAND_H) # 2.40m walkable clearance UNDER Jetbridge!
+    @test  _collides_world(st, 19.0, 0.50, 2.5, PLR_RADIUS, 1.0)         # Solid widebody cargo keel blocks crouch-cap underneath!
+    @test world_raycast(st, 19.0, 3.5, 2.5, 0.0, 1.0, 0.0, 26.0) < 3.0   # Widebody fuselage roof shelter!
+    @test isapprox(st.flag_x[1], -17.8; atol=0.01) && isapprox(st.flag_x[2], -3.8; atol=0.01) && isapprox(st.flag_x[3], 20.5; atol=0.01)
+    # All 52 Concourse waypoints collision-free, connected & Floyd-Warshall reachable from WP 1
+    for w in 1:Int(st.wp_count)
         @test !_collides_world(st, st.wp_x[w], st.wp_y[w], st.wp_z[w], PLR_RADIUS, PLR_STAND_H)
-        @test st.wp_deg[w] >= Int32(1)
-        @test st.nav_next[w] >= Int32(1) # Reachable from WP 1!
+        @test st.wp_deg[w] >= Int32(2)
+        @test st.nav_next[w] >= Int32(1)
     end
-    # Verify multi-hop Floyd-Warshall path from SW Terminal (WP 25) to Fuselage Cockpit (WP 17)
-    cur = Int32(25); hops = 0
-    while cur != Int32(17) && hops < 20
-        cur = nav_next_hop(st, cur, Int32(17))
+    # Verify multi-hop Floyd-Warshall path from SW Security (WP 1) to Widebody Cabin (WP 48)
+    cur = Int32(1); hops = 0
+    while cur != Int32(48) && hops < 25
+        cur = nav_next_hop(st, cur, Int32(48))
         hops += 1
     end
-    @test cur == Int32(17)
-    @test hops >= 5 && hops <= 12
+    @test cur == Int32(48)
+    @test hops >= 5 && hops <= 16
 
-    # 8B. Boneyard (map_id == 2, 1:1 Blender map_specs.json parity)
+    # 8B. Boneyard (map_id == 2, 72m x 56m, 232 colliders, 52 WPs)
     snap_init_map!(st, MAP_BONEYARD, MODE_DOM)
     snap_start_match!(st, WEAP_CARBINE)
     @test st.map_id == MAP_BONEYARD
-    @test st.brush_count == Int32(77) && st.brush_count <= SNAP_MAX_BRUSHES
+    @test st.brush_count == Int32(262) && st.brush_count <= SNAP_MAX_BRUSHES
+    @test st.wp_count == Int32(54)
     @test !_collides_world(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
-    # Initial spawn sightline unobstructed >= 18m across desert scrapyard
-    @test world_raycast(st, st.px, st.py + PLR_STAND_EYE, st.pz, sin(st.yaw), 0.0, -cos(st.yaw), 30.0) >= 18.0
-    # West Hangar, East Hangar, Catwalks (y=3.2), Central Hollow Walk-Through Fuselage
-    @test !_collides_world(st, -14.8, 0.0, 0.0, PLR_RADIUS, PLR_STAND_H)
-    @test !_collides_world(st,  14.8, 0.0, 0.0, PLR_RADIUS, PLR_STAND_H)
-    @test !_collides_world(st,   0.0, 0.0, 0.0, PLR_RADIUS, PLR_STAND_H)
-    @test isapprox(_floor_height_under(st, -14.2, 3.3, -6.0, PLR_RADIUS, 0.2), 3.20; atol=0.05)
-    @test isapprox(_floor_height_under(st,  14.2, 3.3,  6.0, PLR_RADIUS, 0.2), 3.20; atol=0.05)
-    @test world_raycast(st, -14.8, 1.5, 0.0, 0.0, 1.0, 0.0, 26.0) < 6.0 # West Hangar roof shelter!
-    @test world_raycast(st,   0.0, 1.5, 0.0, 0.0, 1.0, 0.0, 26.0) < 3.0 # Central Fuselage roof shelter!
-    @test isapprox(st.flag_x[1], -14.8; atol=0.01) && isapprox(st.flag_x[2], 0.0; atol=0.01) && isapprox(st.flag_x[3], 14.8; atol=0.01)
-    # All 30 Boneyard waypoints collision-free, connected & Floyd-Warshall reachable
-    for w in 1:Int(SNAP_NUM_WPS)
+    # Team mode (DOM) Slot 1 spawns safely inside SW compound (>=20m from Flag A), while FFA start_spawn has >=18m vista
+    @test hypot(st.px - st.flag_x[1], st.pz - st.flag_z[1]) >= 20.0
+    snap_init_map!(st_ffa, MAP_BONEYARD, MODE_FFA); snap_start_match!(st_ffa, WEAP_CARBINE)
+    @test world_raycast(st_ffa, st_ffa.px, st_ffa.py + PLR_STAND_EYE, st_ffa.pz, sin(st_ffa.yaw), 0.0, -cos(st_ffa.yaw), 30.0) >= 18.0
+    # West Hangar 01, East Hangar 02, Full 7.6m outer Back-Alleys, 2nd-floor Lofts (y=3.20), Central Curved Fuselage (y=0 & y=3.05)
+    @test !_collides_world(st, -21.5, 0.0, -3.0, PLR_RADIUS, PLR_STAND_H)
+    @test !_collides_world(st,  21.5, 0.0,  3.0, PLR_RADIUS, PLR_STAND_H)
+    @test !_collides_world(st, -33.8, 0.0, -1.0, PLR_RADIUS, PLR_STAND_H) # Full West Back-Alley clear!
+    @test !_collides_world(st,  33.8, 0.0,  1.0, PLR_RADIUS, PLR_STAND_H) # Full East Back-Alley clear!
+    @test !_collides_world(st,   0.0, 0.0,  0.0, PLR_RADIUS, PLR_STAND_H) # Inside Central Curved Fuselage!
+    @test isapprox(_floor_height_under(st, -19.0, 3.3, -5.5, PLR_RADIUS, 0.2), 3.20; atol=0.05)
+    @test isapprox(_floor_height_under(st,  19.0, 3.3,  5.5, PLR_RADIUS, 0.2), 3.20; atol=0.05)
+    @test isapprox(_floor_height_under(st,   0.0, 3.15, 0.0, PLR_RADIUS, 0.2), 3.05; atol=0.05) # Fuselage roof!
+    # Unbricked 32m loft-vs-loft cross-yard sightline (Hangar 01 -> Hangar 02 at y=4.7m!)
+    d_loft = hypot(18.0 - (-18.0), 5.5 - (-5.5))
+    @test world_raycast(st, -18.0, 4.7, -5.5, (18.0 - (-18.0)) / d_loft, 0.0, (5.5 - (-5.5)) / d_loft, d_loft) >= d_loft - 0.5
+    @test world_raycast(st, -21.5, 1.5, -3.0, 0.0, 1.0, 0.0, 26.0) < 6.0 # West Hangar roof shelter!
+    @test world_raycast(st,   0.0, 1.5,  0.0, 0.0, 1.0, 0.0, 26.0) < 3.0 # Central Fuselage roof shelter!
+    @test isapprox(st.flag_x[1], -21.5; atol=0.01) && isapprox(st.flag_x[2], 0.0; atol=0.01) && isapprox(st.flag_x[3], 21.5; atol=0.01)
+    # All 52 Boneyard waypoints collision-free, connected & Floyd-Warshall reachable
+    for w in 1:Int(st.wp_count)
         @test !_collides_world(st, st.wp_x[w], st.wp_y[w], st.wp_z[w], PLR_RADIUS, PLR_STAND_H)
-        @test st.wp_deg[w] >= Int32(1)
+        @test st.wp_deg[w] >= Int32(2)
         @test st.nav_next[w] >= Int32(1)
     end
-    # Verify multi-hop Floyd-Warshall path from West Catwalk (WP 5) to East Catwalk (WP 13)
-    cur = Int32(5); hops = 0
-    while cur != Int32(13) && hops < 20
-        cur = nav_next_hop(st, cur, Int32(13))
+    # Verify multi-hop Floyd-Warshall path from Hangar 01 Loft (WP 13) to Hangar 02 Loft (WP 40)
+    cur = Int32(13); hops = 0
+    while cur != Int32(40) && hops < 25
+        cur = nav_next_hop(st, cur, Int32(40))
         hops += 1
     end
-    @test cur == Int32(13)
-    @test hops >= 5 && hops <= 12
+    @test cur == Int32(40)
+    @test hops >= 5 && hops <= 16
 end
 
 @testset "9. Multi-Mode (FFA/TDM/Dom/1v1), Domination Flags & Remote Multiplayer Slots" begin
@@ -587,14 +588,16 @@ end
     snap_start_match!(st, WEAP_SMG)
     for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
 
-    # Exact Desert Eagle .50 AE stats
+    # Exact Marvel4 Desert Eagle .50 AE stats (deserteagle_mp)
     @test weap_mag_cap(WEAP_DEAGLE) == Int32(7)
     @test weap_reserve_cap(WEAP_DEAGLE) == Int32(35)
     @test isapprox(weap_damage_zone(WEAP_DEAGLE, 5.0, Int32(2), Int32(1)), 50.0; atol=1e-6)
-    @test isapprox(weap_damage_zone(WEAP_DEAGLE, 30.0, Int32(2), Int32(1)), 35.0; atol=1e-6)
-    @test isapprox(weap_fire_interval(WEAP_DEAGLE), 60.0 / 320.0; atol=1e-6)
-    @test isapprox(weap_ads_time(WEAP_DEAGLE, Int32(1)), 0.14; atol=1e-6)
-    @test isapprox(weap_reload_time(WEAP_DEAGLE, Int32(1)), 1.55; atol=1e-6)
+    @test isapprox(weap_damage_zone(WEAP_DEAGLE, 35.0, Int32(2), Int32(1)), 30.0; atol=1e-6)
+    @test isapprox(weap_fire_interval(WEAP_DEAGLE), 0.079; atol=1e-6)
+    @test isapprox(weap_ads_time(WEAP_DEAGLE, Int32(1)), 0.15; atol=1e-6)
+    @test isapprox(weap_ads_time(WEAP_DEAGLE, Int32(0)), 0.10; atol=1e-6)
+    @test isapprox(weap_reload_time(WEAP_DEAGLE, Int32(1)), 1.96; atol=1e-6)
+    @test isapprox(weap_reload_time(WEAP_DEAGLE, Int32(1), true), 2.099; atol=1e-6)
     @test isapprox(weap_mobility(WEAP_DEAGLE), 1.0; atol=1e-6)
     @test !weap_is_auto(WEAP_DEAGLE)
 
@@ -618,6 +621,8 @@ end
     st.weap_swap_timer = 0.0f0; st.switch_timer = 0.0; st.ammo_mag[1] = Int32(10)
     snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(1), Int32(-1), Int32(0), Int32(0))
     @test st.reload_timer > 1.0
+    # Advance past 120ms anti-accidental-cancel window, then press forward + sprint -> reload cancelled!
+    _step!(st, 10)
     # Press forward + sprint -> reload cancelled immediately!
     snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
     @test st.sprinting == Int32(1)
@@ -654,7 +659,7 @@ end
     # 11B. Frag Grenade: bounce off wall + 2.6s fuse + wall-occluded blast (exposed bot dies, sheltered bot behind concrete lives!)
     snap_start_match!(st, WEAP_CARBINE)
     for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
-    st.px = -17.0; st.py = 0.0; st.pz = 17.5; st.yaw = -pi / 2; st.pitch = 0.0 # Face West wall (-20m) to test bounce!
+    st.px = -21.2; st.py = 0.0; st.pz = 19.2; st.yaw = -pi / 2; st.pitch = 0.0 # Face West perimeter (-24m) to test bounce!
     snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), BTN_EXTRA_FRAG)
     @test st.frag_active == Int32(1)
     @test st.frag_ammo == Int32(0)
@@ -664,12 +669,12 @@ end
         snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
         if st.frag_vx > 0.5; bounced = true; break; end
     end
-    @test bounced # Rebounded off West concrete wall with 0.42 restitution!
+    @test bounced # Rebounded off West perimeter with 0.42 restitution!
 
-    # Position grenade near Control Room south wall: Bot 1 exposed at (0.2, 0, 14.5), Bot 2 behind solid S wall inside at (0.2, 0, 11.4)
-    st.frag_x = 0.2; st.frag_y = 0.2; st.frag_z = 14.2; st.frag_vx = 0.0; st.frag_vy = 0.0; st.frag_vz = 0.0; st.frag_fuse = 0.05
-    st.bot_alive[1] = Int32(1); st.bot_x[1] = 0.2; st.bot_y[1] = 0.0; st.bot_z[1] = 15.2; st.bot_hp[1] = 100.0; st.bot_fire_cd[1] = 99.0
-    st.bot_alive[2] = Int32(1); st.bot_x[2] = 0.2; st.bot_y[2] = 0.0; st.bot_z[2] = 11.4; st.bot_hp[2] = 100.0; st.bot_fire_cd[2] = 99.0
+    # Position grenade near SW Loading Compound concrete baffle (z=13.8..14.25): Bot 1 exposed at (-18.0, 0, 12.2), Bot 2 behind concrete baffle at (-18.0, 0, 15.6)
+    st.frag_x = -18.0; st.frag_y = 0.2; st.frag_z = 12.8; st.frag_vx = 0.0; st.frag_vy = 0.0; st.frag_vz = 0.0; st.frag_fuse = 0.05
+    st.bot_alive[1] = Int32(1); st.bot_x[1] = -18.0; st.bot_y[1] = 0.0; st.bot_z[1] = 11.8; st.bot_hp[1] = 100.0; st.bot_fire_cd[1] = 99.0
+    st.bot_alive[2] = Int32(1); st.bot_x[2] = -18.0; st.bot_y[2] = 0.0; st.bot_z[2] = 15.6; st.bot_hp[2] = 100.0; st.bot_fire_cd[2] = 99.0
     saw_boom = false
     for _ in 1:10
         snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
@@ -698,37 +703,42 @@ end
     @test st.player_stun_t > 0.5f0
 end
 
-@testset "12. Material Wallbang Penetration (0.58x) & Incoming Hit Flinch" begin
+@testset "12. Material Wallbang Penetration (High 0.78x / Med 0.58x) & Incoming Hit Flinch" begin
     st = create_empty_snap_state()
-    snap_set_loadout!(st, WEAP_SNIPER, Int32(0), Int32(1), Int32(0)) # No SP: chest = 105, wallbang = 105 * 0.58 = 60.9
+    snap_set_loadout!(st, WEAP_SNIPER, Int32(0), Int32(1), Int32(0)) # No SP: chest = 105, High pen wallbang = 105 * 0.78 = 81.9
     snap_start_match!(st, WEAP_SNIPER)
     for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
 
-    # Shoot through South Hollow Blue Container East wall (x=-12.85, hx=0.16 -> 0.32m thick MAT_BLUE_CORR <= 0.45m)
-    # Player outside at (-11.0, 0.0, 4.4) looking West (-pi/2) at Bot 1 inside at (-14.2, 0.0, 4.4)
-    st.px = -11.0; st.py = 0.0; st.pz = 4.4; st.yaw = -pi / 2; st.pitch = -0.05; st.ads = 1.0
-    st.bot_alive[1] = Int32(1); st.bot_x[1] = -14.2; st.bot_y[1] = 0.0; st.bot_z[1] = 4.4; st.bot_hp[1] = 100.0; st.bot_fire_cd[1] = 99.0
-    t1, t2, pen = world_raycast_pen(st, st.px, st.py + st.eye_h, st.pz, -1.0, 0.0, 0.0, 20.0)
+    # Shoot through North Hollow Blue Container South wall (z=-14.46..-14.20, 0.26m thick MAT_BLUE_CORR <= 0.45m)
+    # Player outside at (-1.0, 0.0, -12.6) looking North (yaw=0.0) at Bot 1 inside at (-1.0, 0.0, -15.6)
+    st.px = -1.0; st.py = 0.0; st.pz = -12.6; st.yaw = 0.0; st.pitch = -0.05; st.ads = 1.0
+    st.bot_alive[1] = Int32(1); st.bot_x[1] = -1.0; st.bot_y[1] = 0.0; st.bot_z[1] = -15.6; st.bot_hp[1] = 100.0; st.bot_fire_cd[1] = 99.0
+    t1, t2, pen = world_raycast_pen(st, st.px, st.py + st.eye_h, st.pz, 0.0, 0.0, -1.0, 20.0)
     @test pen == Int32(1)
-    @test t1 < 2.0 && t2 > 4.0
+    @test t1 < 2.2 && t2 > 4.0
     snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(1), Int32(1), Int32(0), Int32(-1), Int32(0), Int32(0))
     @test st.ev_wallbang == Int32(1)
-    @test st.bot_alive[1] == Int32(1) # 60.9 dmg -> survives 1 wallbang shot!
-    @test isapprox(st.bot_hp[1], 100.0 - 105.0 * 0.58; atol=1.5)
+    @test st.bot_alive[1] == Int32(1) # 81.9 dmg w/o SP -> survives 1 wallbang shot!
+    @test isapprox(st.bot_hp[1], 100.0 - 105.0 * 0.78; atol=1.5)
+    @test isapprox(weap_penetration_scale(WEAP_SNIPER), 0.78; atol=1e-6)
+    @test isapprox(weap_penetration_scale(WEAP_SMG), 0.78; atol=1e-6)
+    @test isapprox(weap_penetration_scale(WEAP_CARBINE), 0.58; atol=1e-6)
+    @test isapprox(weap_penetration_scale(WEAP_DEAGLE), 0.58; atol=1e-6)
 
-    # Thick concrete (Control Room South wall MAT_CONC) must NOT penetrate
-    tc1, tc2, cpen = world_raycast_pen(st, 0.2, 1.2, 15.0, 0.0, 0.0, -1.0, 20.0)
+    # Thick concrete (SW Compound Concrete Baffle MAT_CONC at z=13.8..14.25) must NOT penetrate
+    tc1, tc2, cpen = world_raycast_pen(st, -18.0, 1.2, 16.0, 0.0, 0.0, -1.0, 20.0)
     @test cpen == Int32(0) && tc1 == tc2
 
-    # Incoming Hit Flinch: hip = 0.032 rad, Sniper ADS = 0.052 rad, decays rapidly
-    st.weapon = WEAP_CARBINE; st.ads = 0.0; st.flinch_pitch = 0.0; st.flinch_yaw = 0.0; st.hp = 100.0
+    # Incoming Hit Flinch: 2nd-order velocity spring (Sniper ADS > hipfire), decays smoothly
+    st.weapon = WEAP_CARBINE; st.ads = 0.0; st.flinch_pitch = 0.0; st.flinch_vp = 0.0; st.flinch_yaw = 0.0; st.hp = 100.0
     _damage_player!(st, 15.0, 0.0, 0.0, Int32(1), WEAP_CARBINE, true)
-    @test isapprox(st.flinch_pitch, 0.032; atol=1e-6)
-    st.weapon = WEAP_SNIPER; st.ads = 1.0; st.flinch_pitch = 0.0
+    vp_hip = st.flinch_vp
+    @test vp_hip > 0.5
+    st.weapon = WEAP_SNIPER; st.ads = 1.0; st.flinch_pitch = 0.0; st.flinch_vp = 0.0
     _damage_player!(st, 15.0, 0.0, 0.0, Int32(1), WEAP_CARBINE, true)
-    @test isapprox(st.flinch_pitch, 0.052; atol=1e-6)
-    _step!(st, 20)
-    @test st.flinch_pitch < 0.005
+    @test st.flinch_vp > vp_hip * 1.4
+    _step!(st, 25)
+    @test abs(st.flinch_pitch) < 0.01
 end
 
 @testset "13. 7-Kill Harrier Streak, Rotation-Invariant Sonar UAV & Final Killcam Buffer" begin
@@ -764,13 +774,14 @@ end
     for test_yaw in (0.0, 2.1)
         snap_start_match!(st, WEAP_CARBINE)
         for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
-        st.px = 0.0; st.py = 0.0; st.pz = 15.0; st.yaw = test_yaw
-        st.bot_alive[1] = Int32(1); st.bot_x[1] = 14.0; st.bot_y[1] = 0.0; st.bot_z[1] = 15.0 # exactly 14.0m away -> r_norm = 0.5
+        half_sonar = st.uav_sonar_range * 0.5
+        st.px = -10.0; st.py = 0.0; st.pz = 15.0; st.yaw = test_yaw
+        st.bot_alive[1] = Int32(1); st.bot_x[1] = -10.0 + half_sonar; st.bot_y[1] = 0.0; st.bot_z[1] = 15.0 # exactly r_norm = 0.5
         st.uav_ready = Int32(1)
         snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(1), Int32(0))
         t_el = 0.0
         for _ in 1:150
-            st.bot_x[1] = 14.0; st.bot_z[1] = 15.0
+            st.bot_x[1] = -10.0 + half_sonar; st.bot_z[1] = 15.0
             snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
             t_el += 0.016
             if st.bot_uav_age[1] < 0.05; break; end
@@ -834,7 +845,7 @@ end
     # 14C. Airstrike Shelter Seeking: exposed bot re-paths to nearest sheltered indoor waypoint via Floyd-Warshall!
     snap_start_match!(st, WEAP_CARBINE)
     for b in 2:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
-    st.bot_alive[1] = Int32(1); st.bot_x[1] = 0.0; st.bot_y[1] = 0.0; st.bot_z[1] = 4.3; st.bot_wp[1] = Int32(17); st.bot_goal_wp[1] = Int32(17)
+    st.bot_alive[1] = Int32(1); st.bot_x[1] = 0.0; st.bot_y[1] = 0.0; st.bot_z[1] = 11.2; st.bot_wp[1] = Int32(26); st.bot_goal_wp[1] = Int32(26)
     st.strike_timer = 2.5
     snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
     @test st.wp_sheltered[st.bot_goal_wp[1]] == Int32(1) # Chose sheltered indoor waypoint (e.g. Control Room)!
@@ -960,7 +971,7 @@ end
     @test isapprox(st.hp, 58.0; atol=1e-4)
     @test isapprox(st.hurt_flash, 0.72; atol=1e-6)
     @test isapprox(st.hurt_dir, pi * 0.5; atol=0.05) # shooter directly to +X (right)
-    @test st.flinch_pitch > 0.02
+    @test st.flinch_vp > 0.5
     snap_mp_apply_dmg!(st, 60.0f0, Int32(1), Int32(8), WEAP_SMG)
     @test st.hp == 0.0 && st.deaths == Int32(1) && st.ev_player_died == Int32(1)
     @test st.ev_kf_killer[st.ev_kf_count] == Int32(108) && st.ev_kf_victim[st.ev_kf_count] == Int32(0) && st.ev_kf_weap[st.ev_kf_count] == WEAP_SMG
@@ -1025,10 +1036,10 @@ println("ALL Round 1 + Round 2 + Round 3 SnapSim Physics, 3 Maps, 4 Modes, Smoot
 @testset "16. Round 4: Concourse Roof Shelter, Empty-Mag Auto-Reload, Stance Hitboxes & Slot Spawns" begin
     st = create_empty_snap_state()
     snap_init_map!(st, MAP_CONCOURSE, MODE_TDM)
-    # Indoor terminal floor under vaulted roof must be sky-occluded against airstrikes
-    @test world_raycast(st, -8.0, 1.5, 4.0, 0.0, 1.0, 0.0, 26.0) < 6.0
-    # Tarmac outside x > 2.4 remains open sky
-    @test world_raycast(st, 10.0, 1.5, 4.0, 0.0, 1.0, 0.0, 26.0) >= 25.5
+    # Indoor terminal floor under 8.1m skylight waffle roof must be sky-occluded against airstrikes
+    @test world_raycast(st, -8.0, 1.5, 4.0, 0.0, 1.0, 0.0, 26.0) < 7.0
+    # Open tarmac apron away from jetbridge remains open sky
+    @test world_raycast(st, 28.5, 1.5, -10.2, 0.0, 1.0, 0.0, 26.0) >= 25.5
 
     # Differentiated spawns for Slot 1 vs Slot 2
     st.player_slot = Int32(1); st.player_team = Int32(1)
@@ -1136,7 +1147,7 @@ end
             @test !_collides_world(st_f, st_f.flag_x[f], st_f.flag_y[f], st_f.flag_z[f], 0.50, 2.0)
         end
         if map_id == MAP_OILYARD
-            @test isapprox(st_f.flag_x[1], -9.4; atol=0.01) && isapprox(st_f.flag_z[1], 11.2; atol=0.01)
+            @test isapprox(st_f.flag_x[1], -13.5; atol=0.01) && isapprox(st_f.flag_z[1], 4.5; atol=0.01)
             @test !_collides_world(st_f, st_f.flag_x[1], 0.0, st_f.flag_z[1], 0.65, 2.2)
         end
     end
@@ -1154,7 +1165,7 @@ end
             px0, py0, pz0, yaw0 = st_m.px, st_m.py, st_m.pz, st_m.yaw
             push!(ffa_pts, (px0, pz0))
             if map_id == MAP_OILYARD && slot == Int32(1)
-                @test isapprox(px0, -13.8; atol=0.01) && isapprox(pz0, 12.2; atol=0.01)
+                @test isapprox(px0, -12.0; atol=0.01) && isapprox(pz0, 6.5; atol=0.01)
             end
             @test !_collides_world(st_m, px0, py0, pz0, PLR_RADIUS, PLR_STAND_H)
             @test !_collides_world(st_m, px0, py0, pz0, 0.80, PLR_STAND_H)
@@ -1240,4 +1251,174 @@ end
     @test length(ct_sp) == 1 && ct_sp[1][2] === Nothing
     @test (@allocated _set_initial_map_spawn!(st_melee)) == 0
     @test (@allocated _do_player_melee!(st_melee)) == 0
+end
+
+@testset "Wave 8: Exact 1-to-1 IW4 Marvel4 Mechanics (ADS In/Out, SoH Pro, Reloads, Swap, Breath, Throw)" begin
+    # 1. Exact Marvel4 ADS In (base & Sleight of Hand Pro 1.5x speed) and ADS Out (0.60s Intervention!)
+    @test isapprox(weap_ads_time(WEAP_SNIPER, Int32(1)), 0.40; atol=1e-6)
+    @test isapprox(weap_ads_time(WEAP_SNIPER, Int32(0)), 0.40 / 1.5; atol=1e-6)
+    @test isapprox(weap_ads_out_time(WEAP_SNIPER), 0.60; atol=1e-6)
+    @test isapprox(weap_ads_time(WEAP_CARBINE, Int32(1)), 0.25; atol=1e-6)
+    @test isapprox(weap_ads_time(WEAP_CARBINE, Int32(0)), 0.25 / 1.5; atol=1e-6)
+    @test isapprox(weap_ads_out_time(WEAP_CARBINE), 0.25; atol=1e-6)
+    @test isapprox(weap_ads_time(WEAP_SMG, Int32(1)), 0.20; atol=1e-6)
+    @test isapprox(weap_ads_time(WEAP_SMG, Int32(0)), 0.20 / 1.5; atol=1e-6)
+    @test isapprox(weap_ads_out_time(WEAP_DEAGLE), 0.15; atol=1e-6)
+
+    # 2. Exact Marvel4 fire cycles, tactical/empty reloads, reload-add & centerspeed
+    @test isapprox(weap_fire_interval(WEAP_SNIPER), 0.915; atol=1e-6)
+    @test isapprox(weap_fire_interval(WEAP_CARBINE), 0.070; atol=1e-6)
+    @test isapprox(weap_fire_interval(WEAP_SMG), 0.090; atol=1e-6)
+    @test isapprox(weap_fire_interval(WEAP_DEAGLE), 0.079; atol=1e-6)
+
+    @test isapprox(weap_reload_time(WEAP_CARBINE, Int32(1), false), 2.029; atol=1e-6)
+    @test isapprox(weap_reload_time(WEAP_CARBINE, Int32(1), true),  2.359; atol=1e-6)
+    @test isapprox(weap_reload_time(WEAP_SNIPER,  Int32(1), false), 2.267; atol=1e-6)
+    @test isapprox(weap_reload_time(WEAP_SNIPER,  Int32(1), true),  3.867; atol=1e-6)
+    @test isapprox(weap_reload_time(WEAP_SMG,     Int32(1), false), 2.500; atol=1e-6)
+    @test isapprox(weap_reload_time(WEAP_SMG,     Int32(1), true),  3.029; atol=1e-6)
+    @test isapprox(weap_reload_time(WEAP_SNIPER,  Int32(0), false), 2.267 * 0.5; atol=1e-6)
+    @test isapprox(weap_reload_add_frac(WEAP_CARBINE, false) * 2.029, 1.100; atol=1e-4)
+    @test isapprox(weap_reload_add_frac(WEAP_SNIPER,  false) * 2.267, 1.799; atol=1e-4)
+    @test isapprox(weap_reload_add_frac(WEAP_SMG,     false) * 2.500, 1.799; atol=1e-4)
+    @test isapprox(weap_reload_add_frac(WEAP_DEAGLE,  false) * 1.960, 1.429; atol=1e-4)
+    @test isapprox(weap_centerspeed(WEAP_DEAGLE), 6.0; atol=1e-6)
+
+    # 3. Exact sprint-out (0.30s base / 0.18s Lightweight Pro) & handgun quick-swap (0.50s)
+    @test isapprox(weap_sprint_out_time(WEAP_SNIPER, Int32(0)), 0.30; atol=1e-6)
+    @test isapprox(weap_sprint_out_time(WEAP_DEAGLE, Int32(1)), 0.18; atol=1e-6)
+    @test isapprox(weap_swap_time(WEAP_SNIPER, WEAP_DEAGLE), 0.50; atol=1e-6)
+    @test isapprox(weap_swap_time(WEAP_CARBINE, WEAP_DEAGLE), 0.50; atol=1e-6)
+    @test isapprox(weap_swap_time(WEAP_DEAGLE, WEAP_SNIPER), 1.500; atol=1e-6)
+
+    # 4. Asymmetric Intervention ADS In (0.40s base vs 0.267s SoH Pro) & ADS Out (0.60s)
+    st_base = create_empty_snap_state()
+    snap_set_loadout!(st_base, WEAP_SNIPER, Int32(1), Int32(0), Int32(1)) # Marathon + Ninja (no SoH Pro)
+    snap_start_match!(st_base, WEAP_SNIPER)
+    for b in 1:Int(SNAP_NUM_BOTS); st_base.bot_alive[b] = Int32(0); st_base.bot_respawn[b] = 99.0; end
+    st_soh = create_empty_snap_state()
+    snap_set_loadout!(st_soh, WEAP_SNIPER, Int32(0), Int32(0), Int32(1))  # Sleight of Hand Pro
+    snap_start_match!(st_soh, WEAP_SNIPER)
+    for b in 1:Int(SNAP_NUM_BOTS); st_soh.bot_alive[b] = Int32(0); st_soh.bot_respawn[b] = 99.0; end
+
+    # After 0.27s of ADS: SoH Pro is at full 1.0 ADS, Base is at ~0.675!
+    for _ in 1:17
+        snap_tick!(st_base, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(1), Int32(0), Int32(-1), Int32(0), Int32(0))
+        snap_tick!(st_soh,  0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(1), Int32(0), Int32(-1), Int32(0), Int32(0))
+    end
+    @test st_soh.ads >= 0.99
+    @test st_base.ads > 0.62 && st_base.ads < 0.74
+
+    # Release ADS from 1.0 -> Intervention zooms out at 0.60s rate (after 0.30s -> ~0.50 ADS!)
+    st_base.ads = 1.0
+    for _ in 1:19
+        snap_tick!(st_base, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    end
+    @test st_base.ads > 0.44 && st_base.ads < 0.56
+
+    # 5. Exact perk_fastSnipeScale = 2.0 doubles Intervention viewkick recovery with SoH Pro
+    st_base.recoil_pitch = 0.12; st_base.recoil_vp = 0.0
+    st_soh.recoil_pitch  = 0.12; st_soh.recoil_vp  = 0.0
+    for _ in 1:8
+        snap_tick!(st_base, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+        snap_tick!(st_soh,  0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    end
+    @test abs(st_soh.recoil_pitch) < abs(st_base.recoil_pitch) * 0.65
+
+    # 6. First-person grenade throw pose timer & kind lifecycle
+    snap_tick!(st_soh, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), BTN_EXTRA_FRAG)
+    @test st_soh.throw_timer > 0.45f0 && st_soh.throw_kind == Int32(1)
+    for _ in 1:35
+        snap_tick!(st_soh, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    end
+    @test st_soh.throw_timer == 0.0f0 && st_soh.throw_kind == Int32(0)
+end
+
+@testset "22. Wave 8 IW4 Pro Perks: SoH Sprint-Out Purity, Marathon Pro Ladder/Mantle & Ninja Silent Ladder" begin
+    st = create_empty_snap_state()
+    # SoH Pro (perk1=0, perk2=0) must NOT cap sprint_out below 0.30s when entering ADS out of sprint
+    snap_set_loadout!(st, WEAP_CARBINE, Int32(0), Int32(0), Int32(0))
+    snap_start_match!(st, WEAP_CARBINE)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+    st.px = 0.0; st.py = 0.0; st.pz = 14.0; st.yaw = 0.0; st.pitch = 0.0; st.grounded = Int32(1)
+    _step!(st, 10; mf=1.0, sprint=Int32(1))
+    @test st.sprinting == Int32(1)
+    snap_tick!(st, 0.016, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(1), Int32(0), Int32(1), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test isapprox(st.sprint_out, 0.30 - 0.016; atol=0.025)
+
+    # Marathon Pro (perk1=1) grants 1.45x ladder climb speed (vs 3.85 m/s base)
+    snap_set_loadout!(st, WEAP_CARBINE, Int32(1), Int32(0), Int32(1)) # Marathon Pro + Ninja Pro
+    snap_start_match!(st, WEAP_CARBINE)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+    # Oil Yard West Rig Ladder at (-5.28, 0.0, 0.0) facing East (+pi/2)
+    st.px = -5.28; st.py = 0.0; st.pz = 3.85; st.yaw = pi / 2; st.pitch = 0.3; st.grounded = Int32(1)
+    heard_lad_step = false
+    max_vy = 0.0
+    for _ in 1:30
+        snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+        if st.on_ladder == Int32(1) && st.vy > max_vy
+            max_vy = st.vy
+        end
+        if st.ev_footstep == Int32(2)
+            heard_lad_step = true
+        end
+    end
+    @test max_vy > 5.2 # 3.85 * 1.45 = 5.5825 m/s
+    @test !heard_lad_step # Ninja Pro silences ladder climb footsteps!
+
+    # Marathon Pro (perk1=1) grants 0.60x faster mantle duration (0.44 * 0.60 = 0.264s)
+    st.px = -6.50; st.py = 0.0; st.pz = -15.60; st.yaw = pi / 2; st.pitch = 0.0
+    st.vx = 0.0; st.vy = 0.0; st.vz = 0.0; st.grounded = Int32(1); st.on_ladder = Int32(0); st.mantle_t = 0.0
+    snap_tick!(st, 0.016, 1.0, 0.0, 0.0, 0.0, Int32(1), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.mantle_t > 0.0
+    @test isapprox(st.mantle_dur, 0.44 * 0.60; atol=0.02)
+end
+
+@testset "23. Wave 9: Kill Screen Telemetry, Skip-to-Respawn, Pending Class Swap & Domination +150" begin
+    st = create_empty_snap_state()
+    snap_init_map!(st, MAP_OILYARD, MODE_FFA)
+    snap_start_match!(st, WEAP_CARBINE)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+    st.bot_alive[1] = Int32(1); st.bot_hp[1] = 64.0
+    st.bot_x[1] = st.px; st.bot_y[1] = st.py; st.bot_z[1] = st.pz - 14.0
+    st.bot_weap[1] = WEAP_SNIPER
+
+    # Queue mid-match class swap without touching score/kills
+    st.kills = Int32(7); st.score = Int32(400); st.streak = Int32(3)
+    st.pending_class = Int32(1); st.pending_weapon = WEAP_SMG
+    st.pending_perk1 = Int32(1); st.pending_perk2 = Int32(1); st.pending_perk3 = Int32(1)
+
+    # Fatal headshot from bot 1 records full Kill Screen metadata & 2.4s respawn timer
+    _damage_player!(st, 150.0, st.bot_x[1], st.bot_z[1], Int32(1), WEAP_SNIPER, true, true)
+    @test st.respawn_timer == 2.4
+    @test st.last_killer_id == Int32(1)
+    @test st.last_killer_weap == WEAP_SNIPER
+    @test st.last_killer_head == Int32(1)
+    @test st.last_killer_hp == Int32(64)
+    @test isapprox(st.last_killer_dist, 14.0f0; atol = 0.5f0)
+
+    # Cannot skip before 0.65s
+    snap_tick!(st, 0.2, 0.0, 0.0, 0.0, 0.0, Int32(1), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.respawn_timer > 1.5 && st.weapon == WEAP_CARBINE
+
+    # Advance past 0.65s with jump released, then tap jump to skip-to-respawn & apply pending class!
+    for _ in 1:15
+        snap_tick!(st, 0.05, 0.0, 0.0, 0.0, 0.0, Int32(0), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    end
+    snap_tick!(st, 0.05, 0.0, 0.0, 0.0, 0.0, Int32(1), STANCE_STAND, Int32(0), Int32(0), Int32(0), Int32(0), Int32(-1), Int32(0), Int32(0))
+    @test st.respawn_timer <= 0.0
+    @test st.pending_class == Int32(0)
+    @test st.weapon == WEAP_SMG && st.class_primary == WEAP_SMG
+    @test st.perk1 == Int32(1) && st.perk2 == Int32(1) && st.perk3 == Int32(1)
+    @test st.kills == Int32(7) && st.score == Int32(400) # Score & kills preserved!
+
+    # Domination personal capture awards +150 score & sets plr_dom_state
+    snap_init_map!(st, MAP_OILYARD, MODE_DOM)
+    snap_start_match!(st, WEAP_CARBINE)
+    for b in 1:Int(SNAP_NUM_BOTS); st.bot_alive[b] = Int32(0); st.bot_respawn[b] = 99.0; end
+    st.px = st.flag_x[1]; st.py = st.flag_y[1]; st.pz = st.flag_z[1]
+    st.flag_owner[1] = Int32(0); st.flag_prog[1] = 0.96f0
+    _tick_domination!(st, 0.25)
+    @test st.flag_owner[1] == st.player_team
+    @test st.score == Int32(150) && st.ev_score_delta == Int32(150) && (st.ev_accolade_mask & Int32(32)) != Int32(0)
 end

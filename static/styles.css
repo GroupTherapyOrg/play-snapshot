@@ -1084,7 +1084,7 @@ body.is-paused .snap-hud,
 /* Authentic MW2 Tapered Mil-Dot Sniper Scope Overlay */
 .hud-scope,
 .mw2-scope-overlay {
-  position: fixed; inset: 0; z-index: 22; opacity: 0; pointer-events: none;
+  position: fixed; inset: 0; z-index: 15; opacity: 0; pointer-events: none;
   background: radial-gradient(
     circle closest-side at center,
     transparent 50%,
@@ -1308,7 +1308,7 @@ body.is-paused .snap-hud,
 
 /* TOP-RIGHT SUBTLE ADS-LOCK PILL + [H] CONTROLS HINT + TOGGLEABLE CONTROLS POPUP */
 .hud-top-right {
-  position: fixed; top: 18px; right: 20px; z-index: 26;
+  position: fixed; top: 18px; right: 20px; z-index: 38;
   display: inline-flex; align-items: center; gap: 8px;
   pointer-events: none;
   transition: top 0.14s ease, opacity 0.14s ease;
@@ -1348,7 +1348,7 @@ body.is-paused .snap-hud,
 }
 
 .hud-controls-pop {
-  position: fixed; top: 52px; right: 20px; z-index: 27;
+  position: fixed; top: 52px; right: 20px; z-index: 38;
   width: 288px;
   padding: 12px 14px 13px;
   background: rgba(24, 20, 16, 0.84);
@@ -1488,7 +1488,7 @@ body.is-paused .snap-hud,
 
 /* FINAL KILLCAM CINEMATIC LETTERBOX */
 .mw2-killcam-bar {
-  position: fixed; inset: 0; z-index: 24;
+  position: fixed; inset: 0; z-index: 32;
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.18s ease;
@@ -2061,3 +2061,380 @@ body.has-gamepad .mw2-dpad-ring {
   .cac-loadout-meta { flex-direction: column; align-items: flex-start; }
   .mw2-map-card { max-width: none; }
 }
+
+/* =====================================================================
+ * WAVE 9: AUTHENTIC MW2 KILL SCREEN, SPLASHES, CALLSIGN SLIDE-DOWN,
+ *         4-STATE HITMARKERS, CLEAN KILLCAM, TEAM SCOREBOARD & IDENTITY
+ * ===================================================================== */
+
+/* Safe 720p left-column height guard */
+.mw2-left-col {
+  max-height: calc(100vh - 28px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.mw2-left-col::-webkit-scrollbar { display: none; }
+
+/* Roster class parity (.rr-tag / .rr-name / .rr-rank + [BOT] badge) */
+.rr-tag { color: rgba(242, 236, 225, 0.56); font-family: var(--font-mono); font-size: 11px; margin-right: 6px; letter-spacing: 0.06em; }
+.rr-name { flex: 1; color: #f2ece1; font-weight: 600; letter-spacing: 0.04em; }
+.rr-rank { color: rgba(242, 236, 225, 0.68); font-family: var(--font-mono); font-size: 11px; }
+.roster-row.is-self .rr-tag { color: var(--snap-gold); }
+.roster-row.is-bot .rr-tag { color: rgba(164, 158, 148, 0.72); }
+.roster-row.is-bot .rr-name { color: rgba(242, 236, 225, 0.80); }
+
+/* Main Menu Operator Callsign & Join-by-Code Identity Card */
+.mw2-main-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 18px;
+}
+.mw2-identity-card {
+  width: 280px;
+  padding: 14px 16px;
+  background: linear-gradient(180deg, rgba(20, 17, 14, 0.86), rgba(14, 12, 10, 0.92));
+  border: 1px solid rgba(207, 159, 86, 0.34);
+  border-left: 3px solid var(--snap-gold);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+  pointer-events: auto;
+}
+.id-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: rgba(207, 159, 86, 0.88);
+  margin-bottom: 6px;
+}
+.id-eyebrow-gap { margin-top: 12px; }
+.id-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  background: rgba(10, 9, 8, 0.78);
+  border: 1px solid rgba(242, 236, 225, 0.24);
+  color: #fbf8f1;
+  font-family: var(--font-wide);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+  outline: none;
+}
+.id-input:focus { border-color: var(--snap-gold); box-shadow: 0 0 0 1px rgba(207, 159, 86, 0.45); }
+.id-join-row { display: flex; gap: 6px; }
+.id-code-input { flex: 1; font-family: var(--font-mono); font-size: 12px; }
+.id-join-btn {
+  padding: 7px 14px;
+  background: rgba(207, 159, 86, 0.18);
+  border: 1px solid rgba(207, 159, 86, 0.64);
+  color: #f6e0a8;
+  font-family: var(--font-wide);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+}
+.id-join-btn:hover { background: rgba(207, 159, 86, 0.34); color: #fff; }
+
+/* Strict HUD Z-Index Layering & Bright-Map Contrast Scrim */
+.hud-hitmarker { z-index: 25; }
+.hud-hitmarker.is-kill.is-head span {
+  background: linear-gradient(90deg, #ff3b3b, #f3c969);
+  width: 14px;
+  height: 2.8px;
+  box-shadow: 0 0 6px rgba(255, 76, 59, 0.85);
+}
+.hud-popup {
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transform: translate(-50%, -50%) scale(0.92);
+  transition: opacity 0.12s, transform 0.14s ease-out;
+}
+.hud-popup.is-active { opacity: 1; transform: translate(-50%, -54%) scale(1.0); }
+.popup-val { line-height: 1; }
+.popup-acc {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #f6e0a8;
+  text-shadow: 0 1px 4px #000;
+}
+
+/* Two-Line Metallic MW2 Splash Banner */
+.hud-medal {
+  z-index: 28;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 280px;
+  padding: 8px 32px;
+  transform: translate(-50%, -50%) scale(0.95);
+  transition: none;
+}
+.hud-medal.is-active { opacity: 1; transform: translate(-50%, -50%) scale(1.0); transition: opacity 0.14s ease-out, transform 0.18s ease-out; }
+.hud-medal.is-streak {
+  border-top-color: rgba(243, 201, 105, 0.92);
+  border-bottom-color: rgba(243, 201, 105, 0.92);
+  background: linear-gradient(90deg, transparent, rgba(28, 22, 12, 0.92) 18%, rgba(28, 22, 12, 0.92) 82%, transparent);
+}
+.hud-medal.is-phase {
+  border-top-color: rgba(242, 236, 225, 0.45);
+  border-bottom-color: rgba(242, 236, 225, 0.45);
+}
+.medal-title {
+  font-family: var(--font-wide);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #f6e0a8;
+}
+.medal-sub {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(242, 236, 225, 0.82);
+}
+
+/* Mid-Match Class Change Queued Toast */
+.hud-class-notice {
+  position: fixed;
+  left: 50%;
+  top: 78px;
+  z-index: 26;
+  transform: translateX(-50%);
+  padding: 6px 18px;
+  background: rgba(14, 12, 10, 0.88);
+  border: 1px solid rgba(207, 159, 86, 0.56);
+  border-left: 3px solid var(--snap-gold);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #f6e0a8;
+  text-shadow: 0 1px 3px #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s;
+}
+.hud-class-notice.is-active { opacity: 1; }
+
+/* Authentic MW2 Callsign Slide-Down Notification (Top-Right) */
+.hud-cs-slide {
+  position: fixed;
+  top: 62px;
+  right: 20px;
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 240px;
+  padding: 8px 14px;
+  background: linear-gradient(90deg, rgba(16, 14, 12, 0.94), rgba(28, 23, 16, 0.88));
+  border: 1px solid rgba(207, 159, 86, 0.52);
+  border-left: 3px solid #66ad7b;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.52);
+  opacity: 0;
+  transform: translateY(-16px);
+  pointer-events: none;
+  transition: opacity 0.22s, transform 0.22s ease-out;
+}
+.hud-cs-slide.is-active { opacity: 1; transform: translateY(0); }
+.hud-cs-slide.is-hostile { border-left-color: #e05252; }
+.cs-emblem { width: 30px; height: 30px; flex: 0 0 30px; opacity: 0.92; }
+.cs-emblem svg { width: 100%; height: 100%; }
+.cs-title {
+  font-family: var(--font-wide);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #f6e0a8;
+}
+.hud-cs-slide.is-hostile .cs-title { color: #f29494; }
+.cs-sub {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: rgba(242, 236, 225, 0.78);
+}
+
+/* Center-Bottom MW2 Reload / Low Ammo / No Ammo Prompt */
+.hud-reload-hint {
+  position: fixed;
+  left: 50%;
+  top: 61%;
+  z-index: 25;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  background: rgba(16, 14, 12, 0.82);
+  border: 1px solid rgba(243, 201, 105, 0.65);
+  color: #f6e0a8;
+}
+.hud-reload-hint.is-empty {
+  background: rgba(126, 26, 26, 0.86);
+  border-color: rgba(224, 82, 82, 0.85);
+  color: #fff;
+}
+.hud-keycap.is-hidden { display: none; }
+
+/* Authentic MW2 KILLED BY Callsign Card + Skip-to-Respawn */
+.hud-respawn {
+  top: auto;
+  bottom: 92px;
+  z-index: 28;
+  transform: translateX(-50%);
+  min-width: 340px;
+  padding: 12px 16px 10px;
+  background: linear-gradient(180deg, rgba(16, 13, 12, 0.94), rgba(10, 8, 8, 0.96));
+  border: 1px solid rgba(213, 127, 127, 0.48);
+  border-left: 4px solid #d94b4b;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.68);
+  pointer-events: none;
+  transition: opacity 0.18s;
+}
+.kc-card-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #e87a7a;
+  margin-bottom: 6px;
+}
+.kc-card-row { display: flex; align-items: center; gap: 12px; }
+.kc-card-emblem { width: 40px; height: 40px; flex: 0 0 40px; }
+.kc-card-emblem svg { width: 100%; height: 100%; }
+.kc-card-info { flex: 1; min-width: 0; }
+.kc-card-name {
+  font-family: var(--font-wide);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
+  color: #fbf8f1;
+}
+.kc-card-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: rgba(242, 236, 225, 0.78);
+  margin-top: 2px;
+}
+.kc-hp-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.kc-hp-txt {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: rgba(242, 236, 225, 0.72);
+  white-space: nowrap;
+}
+.kc-hp-track {
+  flex: 1;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.kc-hp-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #c93b3b, #e86f6f);
+}
+.kc-respawn-prompt {
+  margin-top: 9px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(242, 236, 225, 0.14);
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(242, 236, 225, 0.72);
+}
+.hud-respawn.is-skip-ready .kc-respawn-prompt {
+  color: #f6e0a8;
+  text-shadow: 0 0 10px rgba(207, 159, 86, 0.45);
+}
+
+/* Clean HUD-Free Game Winning Killcam + Slow-Mo Badge + Killer Card */
+.snap-hud.is-killcam .mw2-radar-wrap,
+.snap-hud.is-killcam .mw2-bl-hud,
+.snap-hud.is-killcam .mw2-br-hud,
+.snap-hud.is-killcam .hud-crosshair,
+.snap-hud.is-killcam .mw2-dom-flags,
+.snap-hud.is-killcam .dom-cap-bar,
+.snap-hud.is-killcam .hud-reload-hint,
+.snap-hud.is-killcam .hud-respawn,
+.snap-hud.is-killcam .hud-class-notice,
+.snap-hud.is-killcam .hud-cs-slide,
+.snap-hud.is-killcam .hud-top-right,
+.snap-hud.is-killcam .hud-controls-pop,
+.snap-hud.is-killcam .hud-hitmarker,
+.snap-hud.is-killcam .hud-medal,
+.snap-hud.is-killcam .hud-popup,
+.snap-hud.is-killcam .hud-hurt-arc,
+.snap-hud.is-killcam .mw2-scope-overlay {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+.kc-badge.is-slowmo {
+  background: rgba(207, 159, 86, 0.24);
+  border-color: rgba(243, 201, 105, 0.90);
+  color: #f6e0a8;
+}
+.kc-win-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  background: rgba(20, 17, 14, 0.85);
+  border: 1px solid rgba(207, 159, 86, 0.45);
+  border-left: 3px solid var(--snap-gold);
+}
+.kc-win-emblem { width: 26px; height: 26px; }
+.kc-win-emblem svg { width: 100%; height: 100%; }
+.kc-win-name {
+  font-family: var(--font-wide);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
+  color: #fbf8f1;
+}
+.kc-win-weap {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.10em;
+  color: #f6e0a8;
+}
+
+/* Domination Contested Bar Accent */
+.dom-cap-bar.is-contested .dom-cap-label { color: #f29494; }
+.dom-cap-bar.is-contested .dom-cap-fill { background: linear-gradient(90deg, #cf9f56, #e05252); }
+
+/* Bottom-Left Bright-Map Contrast Scrim */
+.mw2-bl-hud::before {
+  content: "";
+  position: absolute;
+  left: -18px;
+  bottom: -14px;
+  width: 340px;
+  height: 195px;
+  background: radial-gradient(ellipse at 20% 80%, rgba(10, 9, 8, 0.56), transparent 72%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Team-Split Scoreboard Accents, Alive/Dead Status & Dynamic Victory/Defeat/Draw AAR */
+.hud-scoreboard { z-index: 36; }
+.sb-table tr.sb-ally td:first-child,
+.vb-table tr.sb-ally td:first-child { border-left: 3px solid #66ad7b; padding-left: 10px; }
+.sb-table tr.sb-enemy td:first-child,
+.vb-table tr.sb-enemy td:first-child { border-left: 3px solid #d95757; padding-left: 10px; }
+.sb-table tr.is-dead { opacity: 0.58; }
+.mw2-col-header.is-victory { color: #f6e0a8; text-shadow: 0 2px 14px rgba(207, 159, 86, 0.42); }
+.mw2-col-header.is-defeat { color: #f29494; text-shadow: 0 2px 14px rgba(224, 82, 82, 0.42); }
+.mw2-col-header.is-draw { color: #d6cfc2; }

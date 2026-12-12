@@ -1,5 +1,5 @@
 """
-bake_pbr_textures.py - Clean-room 512x512 tileable photorealistic PBR texture generator
+bake_pbr_textures.py - Clean-room 1024x1024 tileable photorealistic PBR texture generator
 for SNAPSHOT (play.snapshot.show). Outputs 11 material layers into static/assets/textures/:
   0: Desert Sand & Dry Gravel (wind ripples, gravel pebbles, warm ochre-tan variation, dry cracks)
   1: Weathered Cast Concrete (formwork seams, tie-rod recesses, fine aggregate pitting, warm dust)
@@ -27,7 +27,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..", "static", "assets", "textures"))
 os.makedirs(OUT_DIR, exist_ok=True)
 
-SIZE = 512
+SIZE = 1024
 
 
 def _paeth_predictor(a, b, c):
@@ -185,14 +185,11 @@ def height_to_normal(h, strength=3.0):
 
 def save_layer(idx, name, r, g, b, ao, height, strength, rough, metal):
     nx, ny = height_to_normal(height, strength)
-    # Gentle 2-level LSB rounding on 8-bit channels (max error <= 1/255 = 0.39%, imperceptible in sRGB/PBR,
-    # dramatically boosts PNG Paeth/DEFLATE compression ratio while keeping all 4 RGBA channels intact)
-    def q8(arr):
-        v = np.clip(np.round(arr * 255.0), 0, 255).astype(np.uint8)
-        return (v & 0xFE)
+    def u8(arr):
+        return np.clip(np.round(arr * 255.0), 0, 255).astype(np.uint8)
 
-    alb = np.stack([q8(r), q8(g), q8(b), q8(ao)], axis=-1)
-    nrm = np.stack([q8(nx), q8(ny), q8(rough), q8(metal)], axis=-1)
+    alb = np.stack([u8(r), u8(g), u8(b), u8(ao)], axis=-1)
+    nrm = np.stack([u8(nx), u8(ny), u8(rough), u8(metal)], axis=-1)
     sz_a = write_png_rgba(os.path.join(OUT_DIR, f"layer_{idx}_alb.png"), alb)
     sz_n = write_png_rgba(os.path.join(OUT_DIR, f"layer_{idx}_nrm.png"), nrm)
     print(f"[PBR Bake] Layer {idx:2d} ({name}): alb={sz_a/1024:.1f} KB, nrm={sz_n/1024:.1f} KB")
@@ -220,16 +217,19 @@ def main():
     pebbles = np.clip(1.0 - peb_d1 * 4.4, 0.0, 1.0) ** 1.7 * (0.35 + 0.65 * trough_mask) * (n_mid > 0.38)
     gravel  = np.clip(1.0 - grav_d1 * 3.8, 0.0, 1.0) ** 1.6 * (n_fine > 0.42)
 
-    h0 = ripple * 0.40 + n_macro * 0.24 + n_fine * 0.14 + n_grit * 0.05 + pebbles * 0.34 + gravel * 0.16
+    clay_e, _ = tile_voronoi_edge(10, 149)
+    cracks = np.clip((0.055 - clay_e) / 0.055, 0.0, 1.0) * np.clip((n_macro - 0.35) * 2.2, 0.0, 1.0)
+    h0 = ripple * 0.34 + n_macro * 0.22 + n_fine * 0.16 + n_grit * 0.08 + pebbles * 0.44 + gravel * 0.24 - cracks * 0.32
     ochre_t = np.clip(n_macro * 0.65 + n_mid * 0.35, 0.0, 1.0)
-    sand_base = 0.875 + ripple * 0.11 + (n_fine - 0.5) * 0.10 + (n_grit - 0.5) * 0.04
-    r0 = np.clip(sand_base * (0.97 + 0.06 * ochre_t) * (1.0 - pebbles * 0.14 - gravel * 0.07), 0.0, 0.995)
-    g0 = np.clip(sand_base * (0.915 + 0.04 * ochre_t) * (1.0 - pebbles * 0.13 - gravel * 0.07), 0.0, 0.995)
-    b0 = np.clip(sand_base * (0.82 - 0.02 * ochre_t) * (1.0 - pebbles * 0.10 - gravel * 0.06), 0.0, 0.995)
-    ao0 = np.clip(0.88 + ripple * 0.10 - pebbles * 0.14, 0.45, 1.0)
-    rough0 = np.clip(0.88 - pebbles * 0.14 + (1.0 - n_grit) * 0.06, 0.74, 0.98)
+    sand_base = 0.78 + ripple * 0.11 + (n_fine - 0.5) * 0.13 + (n_grit - 0.5) * 0.07 - cracks * 0.18
+    # Gritty desaturated MW2 khaki-ochre hardpan (NEVER lemon-yellow!)
+    r0 = np.clip(sand_base * (0.94 + 0.05 * ochre_t) * (1.0 - pebbles * 0.18 - gravel * 0.10), 0.0, 0.98)
+    g0 = np.clip(sand_base * (0.86 + 0.03 * ochre_t) * (1.0 - pebbles * 0.17 - gravel * 0.09), 0.0, 0.98)
+    b0 = np.clip(sand_base * (0.74 - 0.02 * ochre_t) * (1.0 - pebbles * 0.14 - gravel * 0.08), 0.0, 0.98)
+    ao0 = np.clip(0.86 + ripple * 0.10 - pebbles * 0.20 - cracks * 0.34, 0.36, 1.0)
+    rough0 = np.clip(0.90 - pebbles * 0.16 + (1.0 - n_grit) * 0.06, 0.72, 0.98)
     metal0 = np.zeros_like(h0, dtype=np.float32)
-    total_bytes += save_layer(0, "Desert Sand & Dry Gravel", r0, g0, b0, ao0, h0, 4.8, rough0, metal0)
+    total_bytes += save_layer(0, "Desert Hardpan, Sand & Gravel", r0, g0, b0, ao0, h0, 6.4, rough0, metal0)
 
     # -------------------------------------------------------------------------
     # LAYER 1: Weathered Cast Concrete (clean formwork seams, fine aggregate pitting,
@@ -280,13 +280,13 @@ def main():
     base1 = panel_tone * (0.84 + (c_macro - 0.5) * 0.16 + (c_agg - 0.5) * 0.14 + (form_grain - 0.5) * 0.06) * (
         1.0 - seam * 0.34 - spall * 0.18 - tie_hole * 0.32 - pits * 0.20 - damp_stain * 0.16
     )
-    r1 = base1 * (1.0 - streaks * 0.10) * (1.0 - warm_dust) + 0.84 * warm_dust
-    g1 = base1 * (1.0 - streaks * 0.14) * (1.0 - warm_dust) + 0.76 * warm_dust
-    b1 = base1 * (1.0 - streaks * 0.18) * (1.0 - warm_dust) + 0.64 * warm_dust
-    ao1 = np.clip(0.90 - seam * 0.42 - spall * 0.22 - tie_hole * 0.38 - pits * 0.24 - streaks * 0.10, 0.30, 1.0)
-    rough1 = np.clip(0.84 + pits * 0.08 + seam * 0.06 - damp_stain * 0.10 + warm_dust * 0.08, 0.68, 0.96)
+    r1 = base1 * (1.0 - streaks * 0.22) * (1.0 - warm_dust) + 0.76 * warm_dust
+    g1 = base1 * (1.0 - streaks * 0.25) * (1.0 - warm_dust) + 0.68 * warm_dust
+    b1 = base1 * (1.0 - streaks * 0.28) * (1.0 - warm_dust) + 0.56 * warm_dust
+    ao1 = np.clip(0.88 - seam * 0.46 - spall * 0.28 - tie_hole * 0.42 - pits * 0.28 - streaks * 0.18, 0.26, 1.0)
+    rough1 = np.clip(0.85 + pits * 0.09 + seam * 0.06 - damp_stain * 0.12 + warm_dust * 0.08, 0.66, 0.96)
     metal1 = np.full_like(h1, 0.01)
-    total_bytes += save_layer(1, "Weathered Cast Concrete", r1, g1, b1, ao1, h1, 4.2, rough1, metal1)
+    total_bytes += save_layer(1, "Weathered Cast Concrete", r1, g1, b1, ao1, h1, 5.8, rough1, metal1)
 
     # -------------------------------------------------------------------------
     # LAYER 2: Corrugated Rusted Steel Shipping Container (for shipping containers only)
@@ -296,17 +296,19 @@ def main():
     rust_n = tile_fbm(6, 5, 307)
     rust_fine = tile_fbm(32, 4, 313)
     edge_wear = np.abs(np.roll(rib, 2, axis=1) - np.roll(rib, -2, axis=1))
-    rust_mask = np.clip((rust_n * 0.70 + rust_fine * 0.30 + edge_wear * 0.36 - 0.54) * 5.2, 0.0, 1.0)
+    rust_drip_n = tile_fbm(24, 3, 319, base_freq_y=4)
+    rust_streak = np.clip((rust_drip_n - 0.46) * 2.8, 0.0, 1.0) * np.clip(0.45 + 0.55 * np.mean(rust_n, axis=0, keepdims=True), 0.0, 1.0)
+    rust_mask = np.clip((rust_n * 0.65 + rust_fine * 0.35 + edge_wear * 0.42 + rust_streak * 0.32 - 0.52) * 5.6, 0.0, 1.0)
     weld_h = np.clip((np.abs(((V * 2.0) % 1.0) - 0.5) - 0.488) / 0.012, 0.0, 1.0)
-    h2 = rib * 0.68 + rust_fine * 0.22 * rust_mask + (1.0 - rust_mask) * 0.08 - weld_h * 0.28
-    paint_mod = 0.86 + rib * 0.18 + (rust_n - 0.5) * 0.14 - weld_h * 0.25
-    r2 = paint_mod * (1.0 - rust_mask * 0.36) + rust_mask * 0.42
-    g2 = paint_mod * (1.0 - rust_mask * 0.68) + rust_mask * 0.15
-    b2 = paint_mod * (1.0 - rust_mask * 0.82) + rust_mask * 0.06
-    ao2 = np.clip(0.75 + rib * 0.22 - weld_h * 0.32 - rust_mask * 0.18, 0.28, 1.0)
-    rough2 = np.clip(0.44 + rust_mask * 0.46 + (rust_fine - 0.5) * 0.10, 0.30, 0.96)
-    metal2 = np.clip(0.58 * (1.0 - rust_mask * 0.80), 0.06, 0.72)
-    total_bytes += save_layer(2, "Corrugated Rusted Steel", r2, g2, b2, ao2, h2, 6.8, rough2, metal2)
+    h2 = rib * 0.68 + rust_fine * 0.28 * rust_mask + (1.0 - rust_mask) * 0.08 - weld_h * 0.30
+    paint_mod = 0.82 + rib * 0.18 + (rust_n - 0.5) * 0.16 - weld_h * 0.28 - rust_streak * 0.16
+    r2 = paint_mod * (1.0 - rust_mask * 0.38) + rust_mask * 0.40
+    g2 = paint_mod * (1.0 - rust_mask * 0.72) + rust_mask * 0.14
+    b2 = paint_mod * (1.0 - rust_mask * 0.86) + rust_mask * 0.05
+    ao2 = np.clip(0.74 + rib * 0.22 - weld_h * 0.34 - rust_mask * 0.22, 0.24, 1.0)
+    rough2 = np.clip(0.38 + rust_mask * 0.54 + (rust_fine - 0.5) * 0.12, 0.24, 0.96)
+    metal2 = np.clip(0.64 * (1.0 - rust_mask * 0.84), 0.05, 0.78)
+    total_bytes += save_layer(2, "Corrugated Rusted Steel", r2, g2, b2, ao2, h2, 7.8, rough2, metal2)
 
     # -------------------------------------------------------------------------
     # LAYER 3: Chipped Industrial Hazard Enamel (authentic weathered yellow/black caution stripes)
@@ -319,9 +321,9 @@ def main():
     grime = tile_fbm(6, 4, 419)
     grime_v = np.mean(grime, axis=0, keepdims=True) * 0.45 + grime * 0.55
     h3 = (1.0 - scratch_mask) * 0.26 + scratches * 0.28 + fine_chip * 0.10
-    r3 = np.where(is_black > 0.5, 0.10, 0.86) * (0.76 + grime_v * 0.28)
-    g3 = np.where(is_black > 0.5, 0.10, 0.63) * (0.76 + grime_v * 0.28)
-    b3 = np.where(is_black > 0.5, 0.11, 0.10) * (0.76 + grime_v * 0.28)
+    r3 = np.where(is_black > 0.5, 0.09, 0.72) * (0.72 + grime_v * 0.28)
+    g3 = np.where(is_black > 0.5, 0.09, 0.52) * (0.72 + grime_v * 0.28)
+    b3 = np.where(is_black > 0.5, 0.10, 0.13) * (0.72 + grime_v * 0.28)
     r3 = r3 * (1.0 - scratch_mask * 0.68) + 0.46 * scratch_mask * 0.68
     g3 = g3 * (1.0 - scratch_mask * 0.68) + 0.45 * scratch_mask * 0.68
     b3 = b3 * (1.0 - scratch_mask * 0.68) + 0.44 * scratch_mask * 0.68
@@ -377,29 +379,36 @@ def main():
     # -------------------------------------------------------------------------
     # LAYER 5: Parkerized Brushed Gunmetal & Machined Weapon Aluminum
     # -------------------------------------------------------------------------
-    brush = tile_fbm(8, 4, 601, base_freq_y=96) * 0.72 + tile_value_noise(128, 607) * 0.28
+    brush = tile_fbm(8, 4, 601, base_freq_y=128) * 0.68 + tile_value_noise(256, 607) * 0.32
     patina = tile_fbm(6, 4, 613)
-    h5 = brush * 0.52 + patina * 0.48
-    g5 = 0.86 + (brush - 0.5) * 0.16 + (patina - 0.5) * 0.16
-    ao5 = np.clip(0.90 + (patina - 0.5) * 0.16, 0.65, 1.0)
-    rough5 = np.clip(0.24 + (1.0 - patina) * 0.20 + (brush - 0.5) * 0.08, 0.16, 0.54)
-    metal5 = np.full_like(h5, 0.87)
-    total_bytes += save_layer(5, "Parkerized Brushed Gunmetal", g5, g5 * 1.01, g5 * 1.03, ao5, h5, 2.0, rough5, metal5)
+    oil_sheen = tile_fbm(4, 3, 619)
+    h5 = brush * 0.56 + patina * 0.44
+    g5 = 0.84 + (brush - 0.5) * 0.20 + (patina - 0.5) * 0.18
+    ao5 = np.clip(0.90 + (patina - 0.5) * 0.18, 0.62, 1.0)
+    rough5 = np.clip(0.22 + (1.0 - patina) * 0.24 + (oil_sheen - 0.5) * 0.14 + (brush - 0.5) * 0.08, 0.14, 0.58)
+    metal5 = np.full_like(h5, 0.89)
+    total_bytes += save_layer(5, "Parkerized Brushed Gunmetal", g5, g5 * 1.01, g5 * 1.03, ao5, h5, 2.8, rough5, metal5)
 
     # -------------------------------------------------------------------------
-    # LAYER 6: Tactical Ripstop Desert Camo Fabric (for uniforms, sleeves, gloves, sandbags)
+    # LAYER 6: Tactical Ripstop Nomex & Arid Digital Camo Fabric
     # -------------------------------------------------------------------------
-    weave = 0.5 + 0.20 * np.sin(U * 96.0 * 2.0 * np.pi) + 0.20 * np.sin(V * 96.0 * 2.0 * np.pi)
-    rip_grid = ((np.abs(((U * 20.0) % 1.0) - 0.5) > 0.46) | (np.abs(((V * 20.0) % 1.0) - 0.5) > 0.46)).astype(np.float32)
-    camo_a = tile_fbm(4, 4, 701)
-    camo_b = tile_fbm(8, 3, 709)
-    blotch = np.where(camo_a > 0.62, 0.82, np.where(camo_b < 0.36, 1.10, 0.98))
-    h6 = weave * 0.40 + rip_grid * 0.25 + camo_b * 0.22
-    f6 = blotch * (0.94 + weave * 0.06 - rip_grid * 0.04)
-    ao6 = np.clip(0.88 + weave * 0.08 - rip_grid * 0.06, 0.68, 1.0)
-    rough6 = np.clip(0.84 + (1.0 - weave) * 0.10, 0.74, 0.96)
+    weave = 0.5 + 0.24 * np.sin(U * 160.0 * 2.0 * np.pi) + 0.24 * np.sin(V * 160.0 * 2.0 * np.pi)
+    rip_grid = ((np.abs(((U * 28.0) % 1.0) - 0.5) > 0.465) | (np.abs(((V * 28.0) % 1.0) - 0.5) > 0.465)).astype(np.float32)
+    # Crisp arid digital micro-camo cells + organic cloth crease
+    u_pix = np.floor(U * 32.0) / 32.0
+    v_pix = np.floor(V * 32.0) / 32.0
+    camo_a = tile_fbm(5, 4, 701)
+    camo_b = tile_fbm(10, 3, 709)
+    pix_hash = np.sin(u_pix * 127.1 + v_pix * 311.7) * 43758.5453
+    pix_n = pix_hash - np.floor(pix_hash)
+    camo_mix = camo_a * 0.68 + pix_n * 0.32
+    blotch = np.where(camo_mix > 0.64, 0.74, np.where(camo_mix < 0.34, 1.12, 0.96))
+    h6 = weave * 0.46 + rip_grid * 0.30 + camo_b * 0.20
+    f6 = blotch * (0.93 + weave * 0.09 - rip_grid * 0.06)
+    ao6 = np.clip(0.86 + weave * 0.10 - rip_grid * 0.09, 0.60, 1.0)
+    rough6 = np.clip(0.86 + (1.0 - weave) * 0.10, 0.74, 0.97)
     metal6 = np.full_like(h6, 0.02)
-    total_bytes += save_layer(6, "Tactical Ripstop Camo", f6 * 1.01, f6 * 0.99, f6 * 0.94, ao6, h6, 2.2, rough6, metal6)
+    total_bytes += save_layer(6, "Tactical Ripstop Arid Camo", f6 * 1.02, f6 * 0.98, f6 * 0.91, ao6, h6, 3.2, rough6, metal6)
 
     # -------------------------------------------------------------------------
     # LAYER 7: Brushed Brass & Optic Hardware
@@ -506,9 +515,9 @@ def main():
     ao10 = np.clip(0.92 + (stip_mid - 0.5) * 0.08, 0.78, 1.0)
     rough10 = np.clip(0.58 + (1.0 - sheen_lo) * 0.14 - micro_scuff * 0.12 + (stip_hi - 0.5) * 0.06, 0.42, 0.78)
     metal10 = np.clip(0.08 + micro_scuff * 0.12, 0.05, 0.24)
-    total_bytes += save_layer(10, "Matte Tactical Polymer & Anodized Aluminum", r10, g10, b10, ao10, h10, 1.35, rough10, metal10)
+    total_bytes += save_layer(10, "Matte Tactical Polymer & Anodized Aluminum", r10, g10, b10, ao10, h10, 2.2, rough10, metal10)
 
-    print(f"[PBR Bake] All 11 512x512 photoreal PBR texture layers saved to {OUT_DIR} (total {total_bytes/1024/1024:.2f} MB)")
+    print(f"[PBR Bake] All 11 1024x1024 photoreal PBR texture layers saved to {OUT_DIR} (total {total_bytes/1024/1024:.2f} MB)")
 
 
 if __name__ == "__main__":

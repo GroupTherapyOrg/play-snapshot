@@ -6,10 +6,10 @@
 
 const IW4_U = 0.0254
 
-const SNAP_MAX_BRUSHES = Int32(256)
+const SNAP_MAX_BRUSHES = Int32(512)
 const SNAP_NUM_BOTS    = Int32(6)
-const SNAP_NUM_WPS     = Int32(30)
-const SNAP_WP_MAX_DEG  = Int32(6)
+const SNAP_NUM_WPS     = Int32(56)
+const SNAP_WP_MAX_DEG  = Int32(8)
 const SNAP_MAX_TRACERS = Int32(20)
 const SNAP_NUM_WEAPS   = Int32(4)
 const SNAP_NUM_FLAGS   = Int32(3)
@@ -45,7 +45,7 @@ const MAT_PROP      = Int32(9)
 const WEAP_CARBINE = Int32(0)  # M4-09 (M4A1 spec: 857 RPM, 30-20 dmg, 0.25s ADS, 95% mob)
 const WEAP_SNIPER  = Int32(1)  # INT-338 (Intervention spec: 65 RPM, 70-70 dmg 1.5x chest/head, 0.40s ADS, 100% mob)
 const WEAP_SMG     = Int32(2)  # UMP-45 (UMP45 spec: 666 RPM, 40-35 dmg, 0.20s ADS, 100% mob)
-const WEAP_DEAGLE  = Int32(3)  # Desert Eagle .50 AE (320 RPM semi-auto, 50-35 dmg, 0.14s ADS, 100% mob)
+const WEAP_DEAGLE  = Int32(3)  # Desert Eagle .50 AE (759 RPM semi-auto, 50-30 dmg @ 350-1200u, 0.15s ADS, 100% mob)
 
 # Killfeed special weapon IDs
 const WEAP_MELEE   = Int32(4)
@@ -89,7 +89,11 @@ const IW4_STEP_SIZE             = 18.0 * IW4_U           # jump_stepSize = 18 u 
 const IW4_PITCH_MAX             = 1.4835298641951802     # player_view_pitch_up/down = 85 deg
 const IW4_FALL_MIN_H            = 3.25                   # bg_fallDamageMinHeight (~128 u)
 const IW4_FALL_MAX_H            = 7.62                   # bg_fallDamageMaxHeight (300 u)
-const IW4_BREATH_MAX            = 3.5                    # hold breath max duration (s)
+const IW4_BREATH_MAX            = 4.5                    # player_breath_hold_time = 4.5s
+const IW4_EXTRA_BREATH          = 5.0                    # perk_extraBreath = 5.0s (Steady Aim Pro -> 9.5s total)
+const IW4_QUICKDRAW_SCALE       = 1.5                    # perk_quickDrawSpeedScale = 1.5 (+50% Hip-to-ADS speed)
+const IW4_FAST_SNIPE_SCALE      = 2.0                    # perk_fastSnipeScale = 2.0 (2x sniper viewkick recovery w/ SoH Pro)
+const IW4_SPRINT_RECOVERY_SCALE = 0.6                    # perk_sprintRecoveryMultiplierActual = 0.6 (Lightweight Pro)
 const IW4_UAV_SWEEP_PERIOD      = 3.5                    # UAV radar sweep interval (s)
 const IW4_UAV_SONAR_RANGE       = 28.0                   # Radial expanding sonar ring max range (m)
 const ARENA_LIMIT               = 19.2
@@ -100,9 +104,9 @@ const STANCE_CROUCH = Int32(1)
 const STANCE_PRONE  = Int32(2)
 
 # Perks (functional IW4 defaults)
-# perk1: 0 = Sleight of Hand Pro (0.667x ADS + 0.5x reload), 1 = Marathon (unlimited sprint + fall mitigation)
-# perk2: 0 = Stopping Power (1.4x bullet dmg), 1 = Lightweight (1.07x move speed + fall mitigation)
-# perk3: 0 = Steady Aim (0.65x hip spread), 1 = Ninja (silent footsteps)
+# perk1: 0 = Sleight of Hand Pro (1.5x ADS speed, 0.5x reload, 2.0x sniper recovery), 1 = Marathon (unlimited sprint + fall mitigation)
+# perk2: 0 = Stopping Power (1.4x bullet dmg), 1 = Lightweight Pro (1.07x move speed, 0.6x sprint-out, fall mitigation)
+# perk3: 0 = Steady Aim Pro (0.65x hip spread + 5.0s hold breath), 1 = Ninja (silent footsteps)
 
 mutable struct SnapSimState
     initialized::Int32
@@ -458,6 +462,111 @@ mutable struct SnapSimState
     rem_hit_q_head::Vector{Int32}
     rem_hit_q_weap::Vector{Int32}
     rem_hit_q_cnt::Int32
+
+    # Wave 1+4: IW4 2nd-order recoil/flinch springs, landing event, staged tac/empty reloads & human-like Bot AI
+    recoil_vp::Float64
+    recoil_vy::Float64
+    recoil_roll::Float64
+    recoil_vr::Float64
+    flinch_vp::Float64
+    flinch_vy::Float64
+    flinch_roll::Float64
+    flinch_vr::Float64
+    ev_land_vy::Float64
+    reload_empty::Int32
+    reload_added::Int32
+    reload_stage::Int32
+    ev_reload_sfx::Int32
+    prone_queued::Int32
+    sniper_bolt_stage::Int32
+    sniper_bolt_elapsed::Float64
+
+    # Static nav-node tactical cover/overlook precompute (length SNAP_NUM_WPS)
+    wp_cover_mask::Vector{Int32}
+    wp_full_cover_mask::Vector{Int32}
+    wp_overlook::Vector{Float64}
+
+    # Human-like Bot AI SoA (length SNAP_NUM_BOTS)
+    bot_role::Vector{Int32}
+    bot_state::Vector{Int32}
+    bot_state_t::Vector{Float64}
+    bot_lkp_x::Vector{Float64}
+    bot_lkp_y::Vector{Float64}
+    bot_lkp_z::Vector{Float64}
+    bot_lkp_t::Vector{Float64}
+    bot_lkp_conf::Vector{Float64}
+    bot_los_grace::Vector{Float64}
+    bot_cue_delay::Vector{Float64}
+    bot_aim_yaw::Vector{Float64}
+    bot_aim_pitch::Vector{Float64}
+    bot_aim_vyaw::Vector{Float64}
+    bot_aim_vpitch::Vector{Float64}
+    bot_recoil_p::Vector{Float64}
+    bot_burst_left::Vector{Int32}
+    bot_burst_cd::Vector{Float64}
+    bot_stance::Vector{Int32}
+    bot_sprint::Vector{Int32}
+    bot_ads::Vector{Float64}
+    bot_muzzle_t::Vector{Float64}
+    bot_dmg_t::Vector{Float64}
+    bot_flinch_t::Vector{Float64}
+    bot_vx::Vector{Float64}
+    bot_vz::Vector{Float64}
+    kc_bpitch::Vector{Float64}
+    # Wave 4: semi-auto buffer, spawn grace, breath/swap audio cues, bot death collapse, open-yaw scan & full bot killcam
+    fire_buf_t::Float64
+    player_spawn_grace::Float64
+    ev_breath::Int32
+    prev_breath::Int32
+    prev_sprint::Int32
+    ev_swap::Int32
+    wp_open_yaw::Vector{Float64}
+    bot_death_t::Vector{Float64}
+    bot_death_yaw::Vector{Float64}
+    kc_bads::Vector{Float64}
+    kc_bstance::Vector{Int32}
+    kc_bfire::Vector{Int32}
+    # Wave 8: First-person grenade throw pose timer & exact weapon-swap duration normalization
+    throw_timer::Float32
+    throw_kind::Int32
+    swap_dur::Float32
+    # Wave 9: Authentic MW2 Kill Screen, Pending Class Swap, Accolades & Domination Telemetry
+    pending_class::Int32
+    pending_weapon::Int32
+    pending_perk1::Int32
+    pending_perk2::Int32
+    pending_perk3::Int32
+    last_killer_id::Int32
+    last_killer_weap::Int32
+    last_killer_head::Int32
+    last_killer_dist::Float32
+    last_killer_hp::Int32
+    last_killer_x::Float64
+    last_killer_y::Float64
+    last_killer_z::Float64
+    death_elapsed::Float64
+    death_roll_sign::Float32
+    bot_streak::Vector{Int32}
+    bot_score::Vector{Int32}
+    ev_score_delta::Int32
+    ev_accolade_mask::Int32
+    mp_ev_score_delta::Int32
+    mp_ev_accolade_mask::Int32
+    flag_contested::Int32
+    plr_dom_flag::Int32
+    plr_dom_state::Int32
+    plr_dom_prog::Float32
+    ev_dom_event::Int32
+    last_match_killer::Int32
+    last_match_victim::Int32
+    last_match_weap::Int32
+    mp_human_count::Int32
+    # Wave 10: Per-map rectangular bounds, active WP count, dynamic UAV range & safe spawn mask
+    arena_hx::Float64
+    arena_hz::Float64
+    wp_count::Int32
+    uav_sonar_range::Float64
+    wp_spawn_ok::Vector{Int32}
 end
 
 function create_empty_snap_state()::SnapSimState
@@ -516,6 +625,35 @@ function create_empty_snap_state()::SnapSimState
         Int32(1), Int32(-1), Int32(0), Int32(0), Int32[],
         # Round 5 fields
         Int32[], Float64[], Int32[], Int32[], Int32(0),
+        # Wave 1 springs, reload state & human-like Bot AI
+        0.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 0.0,
+        0.0,
+        Int32(0), Int32(0), Int32(0), Int32(0), Int32(0), Int32(0), 9.0,
+        Int32[], Int32[], Float64[],
+        Int32[], Int32[], Float64[],
+        Float64[], Float64[], Float64[], Float64[], Float64[],
+        Float64[], Float64[],
+        Float64[], Float64[], Float64[], Float64[], Float64[],
+        Int32[], Float64[],
+        Int32[], Int32[], Float64[], Float64[], Float64[], Float64[],
+        Float64[], Float64[],
+        Float64[],
+        # Wave 4 fields
+        0.0, 1.5, Int32(0), Int32(0), Int32(0), Int32(0),
+        Float64[], Float64[], Float64[],
+        Float64[], Int32[], Int32[],
+        # Wave 8 fields
+        0.0f0, Int32(0), 0.22f0,
+        # Wave 9 fields
+        Int32(0), WEAP_CARBINE, Int32(0), Int32(0), Int32(0),
+        Int32(-1), Int32(0), Int32(0), 0.0f0, Int32(0),
+        0.0, 0.0, 0.0, 0.0, 1.0f0,
+        Int32[], Int32[],
+        Int32(0), Int32(0), Int32(0), Int32(0),
+        Int32(0), Int32(0), Int32(0), 0.0f0, Int32(0),
+        Int32(0), Int32(1), WEAP_CARBINE, Int32(1),
+        20.2, 20.2, Int32(30), 28.0, Int32[],
     )
 end
 
@@ -544,24 +682,70 @@ end
 
 @inline function weap_fire_interval(w::Int32)::Float64
     if w == WEAP_SNIPER
-        return 0.92       # Intervention: ~65 RPM bolt cycle
+        return 0.915      # Intervention (cheytac_mp): exact Marvel4 0.915s cycle (65.6 RPM)
     elseif w == WEAP_SMG
-        return 0.090      # UMP45: 666 RPM
+        return 0.090      # UMP45 (ump45_mp): exact Marvel4 0.090s (666 RPM)
     elseif w == WEAP_DEAGLE
-        return 0.1875     # Desert Eagle: 320 RPM semi-auto
+        return 0.079      # Desert Eagle (deserteagle_mp): exact Marvel4 0.079s (759 RPM semi-auto cap)
     end
-    return 0.070          # M4A1: 857 RPM
+    return 0.070          # M4A1 (m4_mp): exact Marvel4 0.070s (857 RPM)
 end
 
 @inline function weap_ads_time(w::Int32, perk1::Int32)::Float64
-    base = w == WEAP_SNIPER ? 0.40 : (w == WEAP_SMG ? 0.20 : (w == WEAP_DEAGLE ? 0.14 : 0.25))
-    # Exact Marvel4 Sleight of Hand Pro: +50% ADS speed (time / 1.5)
-    return perk1 == Int32(0) ? (base / 1.5) : base
+    # Exact Marvel4 adsTransInTime: M4A1 0.25s, UMP45 0.20s, Deagle 0.15s, Intervention 0.40s
+    base = w == WEAP_SNIPER ? 0.40 : (w == WEAP_SMG ? 0.20 : (w == WEAP_DEAGLE ? 0.15 : 0.25))
+    # Exact IW4 Sleight of Hand Pro: perk_quickDrawSpeedScale = 1.5 (+50% ADS speed -> time / 1.5)
+    return perk1 == Int32(0) ? (base / IW4_QUICKDRAW_SCALE) : base
+end
+
+@inline function weap_ads_out_time(w::Int32)::Float64
+    # Exact IW4 adsTransOutTime: Intervention 0.60s (Den Kirson / IW4 sniper zoom-out), M4 0.25s, UMP 0.20s, Deagle 0.15s
+    if w == WEAP_SNIPER
+        return 0.60
+    elseif w == WEAP_SMG
+        return 0.20
+    elseif w == WEAP_DEAGLE
+        return 0.15
+    end
+    return 0.25
 end
 
 @inline function weap_reload_time(w::Int32, perk1::Int32)::Float64
-    base = w == WEAP_SNIPER ? 3.00 : (w == WEAP_SMG ? 2.50 : (w == WEAP_DEAGLE ? 1.55 : 2.03))
+    # Exact Marvel4 tactical reloadTime: M4 2.029s, UMP 2.500s, Deagle 1.960s, Intervention 2.267s
+    base = w == WEAP_SNIPER ? 2.267 : (w == WEAP_SMG ? 2.500 : (w == WEAP_DEAGLE ? 1.960 : 2.029))
     return perk1 == Int32(0) ? (base * 0.5) : base
+end
+
+@inline function weap_reload_time(w::Int32, perk1::Int32, is_empty::Bool)::Float64
+    # Exact Marvel4 reloadEmptyTime vs reloadTime + perk_weapReloadMultiplier = 0.5
+    base = if is_empty
+        w == WEAP_SNIPER ? 3.867 : (w == WEAP_SMG ? 3.029 : (w == WEAP_DEAGLE ? 2.099 : 2.359))
+    else
+        w == WEAP_SNIPER ? 2.267 : (w == WEAP_SMG ? 2.500 : (w == WEAP_DEAGLE ? 1.960 : 2.029))
+    end
+    return perk1 == Int32(0) ? (base * 0.5) : base
+end
+
+@inline function weap_reload_add_frac(w::Int32, is_empty::Bool)::Float64
+    # Exact Marvel4 reloadAddTime / reloadTime (M4 1.10/2.029, UMP 1.799/2.50, Deagle 1.429/1.96, Int 1.799/2.267)
+    if is_empty
+        if w == WEAP_SNIPER
+            return 2.600 / 3.867
+        elseif w == WEAP_SMG
+            return 2.150 / 3.029
+        elseif w == WEAP_DEAGLE
+            return 1.429 / 2.099
+        end
+        return 1.450 / 2.359
+    end
+    if w == WEAP_SNIPER
+        return 1.799 / 2.267
+    elseif w == WEAP_SMG
+        return 1.799 / 2.500
+    elseif w == WEAP_DEAGLE
+        return 1.429 / 1.960
+    end
+    return 1.100 / 2.029
 end
 
 @inline function weap_mobility(w::Int32)::Float64
@@ -580,20 +764,49 @@ end
 end
 
 @inline function weap_centerspeed(w::Int32)::Float64
-    # Exact Marvel4 centerspeed: M4A1 1500, Intervention 500, UMP45 1600, Deagle 1400
+    # Exact Marvel4 centerspeed: M4A1 1500, Intervention 500, UMP45 1600, Deagle 600
     if w == WEAP_SNIPER
         return 5.0
     elseif w == WEAP_SMG
         return 16.0
     elseif w == WEAP_DEAGLE
-        return 14.0
+        return 6.0
     end
     return 15.0
 end
 
 @inline function weap_sprint_out_time(perk2::Int32)::Float64
-    # Exact IW4 sprintOutTime = 300ms (shortened by Lightweight Pro to 180ms)
-    return perk2 == Int32(1) ? 0.18 : 0.30
+    # Exact IW4 sprintOutTime = 0.30s across all 4 weapons (Lightweight Pro: 0.6x = 0.18s)
+    return perk2 == Int32(1) ? (0.30 * IW4_SPRINT_RECOVERY_SCALE) : 0.30
+end
+
+@inline function weap_sprint_out_time(w::Int32, perk2::Int32)::Float64
+    # Exact Marvel4 sprintOutTime = 0.30s for M4A1, UMP45, Desert Eagle & Intervention
+    return perk2 == Int32(1) ? (0.30 * IW4_SPRINT_RECOVERY_SCALE) : 0.30
+end
+
+@inline function weap_breath_max(perk3::Int32)::Float64
+    # Exact IW4 player_breath_hold_time (4.5s) + Steady Aim Pro perk_extraBreath (+5.0s = 9.5s)
+    return perk3 == Int32(0) ? (IW4_BREATH_MAX + IW4_EXTRA_BREATH) : IW4_BREATH_MAX
+end
+
+@inline function weap_penetration_scale(w::Int32)::Float64
+    # Authentic IW4 material penetration classes: High (.408 Intervention & .45 ACP UMP-45 = 0.78x) vs Medium (M4A1 & Deagle = 0.58x)
+    if w == WEAP_SNIPER || w == WEAP_SMG
+        return 0.78
+    end
+    return 0.58
+end
+
+@inline function weap_swap_time(from_w::Int32, to_w::Int32)::Float64
+    # Exact Marvel4 MW2 drop + raise times:
+    # Switching TO handgun uses quickDrop (0.25s) + handgun quickRaise (0.25s) = 0.50s!
+    if to_w == WEAP_DEAGLE
+        return 0.50
+    end
+    drop_t = from_w == WEAP_SNIPER ? 1.20 : (from_w == WEAP_SMG ? 0.80 : (from_w == WEAP_DEAGLE ? 0.50 : 0.449))
+    raise_t = to_w == WEAP_SNIPER ? 1.00 : (to_w == WEAP_SMG ? 0.759 : 0.75)
+    return drop_t + raise_t
 end
 
 # Exact IW4 distance-interpolated damage + 3-zone hitboxes + Stopping Power (1.4x)
@@ -617,14 +830,14 @@ end
         end
         if hit_zone == Int32(3); base *= 1.4; end
     elseif w == WEAP_DEAGLE
-        # Desert Eagle .50 AE: 50 up to 500u, drops linearly to 35 at 1000u; 1.4x head
-        if dist_u <= 500.0
+        # Exact Marvel4 Desert Eagle .50 AE: 50 up to 350u, drops linearly to 30 at 1200u; 1.4x head
+        if dist_u <= 350.0
             base = 50.0
-        elseif dist_u >= 1000.0
-            base = 35.0
+        elseif dist_u >= 1200.0
+            base = 30.0
         else
-            t = (dist_u - 500.0) / 500.0
-            base = 50.0 - 15.0 * t
+            t = (dist_u - 350.0) / 850.0
+            base = 50.0 - 20.0 * t
         end
         if hit_zone == Int32(3); base *= 1.4; end
     else
@@ -721,193 +934,183 @@ end
 # =============================================================================
 function _build_yard09_map!(st::SnapSimState)::Nothing
     st.brush_count = Int32(0)
-
-    # 0. Desert Sand Floor & Perimeter Concrete Compound Walls (+/-20m -> ~38.4m longshot sightlines!)
-    _add_brush!(st, 0.0, -0.35, 0.0, 22.0, 0.35, 22.0, MAT_SAND)
-    _add_brush!(st,  0.0, 2.5, -20.2, 20.8, 2.5, 0.5, MAT_CONC) # North wall
-    _add_brush!(st,  0.0, 2.5,  20.2, 20.8, 2.5, 0.5, MAT_CONC) # South wall
-    _add_brush!(st, -20.2, 2.5,  0.0, 0.5, 2.5, 20.8, MAT_CONC) # West wall
-    _add_brush!(st,  20.2, 2.5,  0.0, 0.5, 2.5, 20.8, MAT_CONC) # East wall
-    _add_brush!(st,  0.0, 5.15, -20.2, 20.8, 0.16, 0.55, MAT_HAZARD)
-    _add_brush!(st,  0.0, 5.15,  20.2, 20.8, 0.16, 0.55, MAT_HAZARD)
-    _add_brush!(st, -20.2, 5.15,  0.0, 0.55, 0.16, 20.8, MAT_HAZARD)
-    _add_brush!(st,  20.2, 5.15,  0.0, 0.55, 0.16, 20.8, MAT_HAZARD)
-
-    # =========================================================================
-    # ZONE 1: CENTRAL 3-TIER REFINERY TOWER (x in [-3.2, 3.2], z in [-3.2, 3.2])
-    # =========================================================================
-    _add_brush!(st, -3.0, 2.85, -3.0, 0.32, 2.85, 0.32, MAT_STEEL)
-    _add_brush!(st,  3.0, 2.85, -3.0, 0.32, 2.85, 0.32, MAT_STEEL)
-    _add_brush!(st, -3.0, 2.85,  3.0, 0.32, 2.85, 0.32, MAT_STEEL)
-    _add_brush!(st,  3.0, 2.85,  3.0, 0.32, 2.85, 0.32, MAT_STEEL)
-    # Under-tower concrete foundation & dark low-clearance crouch/prone crawlspace (ceiling bottom at y=1.32m!)
-    _add_brush!(st, -1.8, 0.66,  0.0, 0.72, 0.66, 2.2, MAT_CONC)
-    _add_brush!(st,  1.8, 0.66,  0.0, 0.72, 0.66, 2.2, MAT_CONC)
-    _add_brush!(st,  0.0, 1.56,  0.0, 2.45, 0.24, 2.2, MAT_STEEL)
-    # Mid wrap-around grated platform (y = 2.55m top)
-    _add_brush!(st,  0.0, 2.43,  0.0, 3.35, 0.12, 3.35, MAT_STEEL)
-    # Mid-deck chest-high 48u (1.22m) guardrails
-    _add_brush!(st, -2.1, 3.08, -3.25, 0.95, 0.52, 0.14, MAT_STEEL)
-    _add_brush!(st,  2.1, 3.08, -3.25, 0.95, 0.52, 0.14, MAT_STEEL)
-    _add_brush!(st, -2.1, 3.08,  3.25, 0.95, 0.52, 0.14, MAT_STEEL)
-    _add_brush!(st,  2.1, 3.08,  3.25, 0.95, 0.52, 0.14, MAT_STEEL)
-    _add_brush!(st,  3.25, 3.08, -1.4, 0.14, 0.52, 1.55, MAT_STEEL)
-    # Exposed Top Sniper Nest Deck (y = 5.35m top) + corner cover plates
-    _add_brush!(st,  0.0, 5.23,  0.0, 3.15, 0.12, 3.15, MAT_HAZARD)
-    _add_brush!(st, -1.7, 5.85, -3.05, 1.15, 0.50, 0.12, MAT_STEEL)
-    _add_brush!(st,  1.7, 5.85, -3.05, 1.15, 0.50, 0.12, MAT_STEEL)
-    _add_brush!(st, -3.05, 5.85,  0.0, 0.12, 0.50, 1.85, MAT_STEEL)
-    _add_brush!(st,  3.05, 5.85,  0.0, 0.12, 0.50, 1.85, MAT_STEEL)
-    # Both central refinery smokestacks
-    _add_brush!(st, -1.05, 9.80, -1.05, 0.60, 9.80, 0.60, MAT_PROP)
-    _add_brush!(st,  1.25, 7.35, -1.25, 0.32, 4.85, 0.32, MAT_PROP)
-    # West Stepped Exhaust Pipe Ramp + 3 concrete support piers beneath pipe
-    _add_brush!(st, -8.3, 0.21, 0.0, 0.65, 0.21, 0.85, MAT_PROP)
-    _add_brush!(st, -7.3, 0.42, 0.0, 0.65, 0.42, 0.85, MAT_PROP)
-    _add_brush!(st, -6.3, 0.63, 0.0, 0.65, 0.63, 0.85, MAT_PROP)
-    _add_brush!(st, -5.3, 0.84, 0.0, 0.65, 0.84, 0.85, MAT_PROP)
-    _add_brush!(st, -4.3, 1.05, 0.0, 0.65, 1.05, 0.85, MAT_PROP)
-    _add_brush!(st, -3.6, 1.24, 0.0, 0.48, 1.24, 0.85, MAT_PROP)
-    _add_brush!(st, -7.6, 0.19, 0.0, 0.34, 0.19, 0.72, MAT_CONC)
-    _add_brush!(st, -5.8, 0.46, 0.0, 0.34, 0.46, 0.72, MAT_CONC)
-    _add_brush!(st, -4.0, 0.75, 0.0, 0.34, 0.75, 0.72, MAT_CONC)
-    # Climbable Steel Ladders (mat = 7 -> non-solid climb triggers)
-    _add_brush!(st,  0.0, 2.75,  3.56, 0.44, 2.75, 0.22, MAT_LADDER)
-    _add_brush!(st,  3.56, 1.35, 1.60, 0.22, 1.35, 0.44, MAT_LADDER)
-
-    # =========================================================================
-    # ZONE 2 & 3: NORTH ELEVATED PIPELINE + A-FRAME PIERS + NW OIL DERRICK
-    # =========================================================================
-    _add_brush!(st, -0.5, 2.38, -12.8, 13.8, 0.17, 0.65, MAT_CORR)
-    _add_brush!(st,  0.0, 2.38,  -8.0, 0.62, 0.17, 4.9,  MAT_CORR)
-    # 5 North Pipeline steel A-frame support piers (exact build_world_and_bots.py parity!)
-    _add_brush!(st, -10.0, 1.11, -12.8, 0.26, 1.11, 0.60, MAT_STEEL)
-    _add_brush!(st,  -4.0, 1.11, -12.8, 0.26, 1.11, 0.60, MAT_STEEL)
-    _add_brush!(st,   2.0, 1.11, -12.8, 0.26, 1.11, 0.60, MAT_STEEL)
-    _add_brush!(st,   8.0, 1.11, -12.8, 0.26, 1.11, 0.60, MAT_STEEL)
-    _add_brush!(st,  12.6, 1.11, -12.8, 0.26, 1.11, 0.60, MAT_STEEL)
-    # NW Oil Derrick elevated corner deck (y = 2.45m) + sheltered tunnel + 4 Derrick steel legs
-    _add_brush!(st, -14.8, 2.30, -14.8, 3.0, 0.15, 2.6, MAT_STEEL)
-    _add_brush!(st, -17.5, 1.15, -14.8, 0.35, 1.15, 2.5, MAT_STEEL)
-    _add_brush!(st, -14.8, 1.15, -17.1, 2.9, 1.15, 0.35, MAT_CONC)
-    # 4 Derrick steel corner legs (exact build_world_and_bots.py corners on elevated deck)
-    _add_brush!(st, -16.8, 4.95, -16.6, 0.14, 2.50, 0.14, MAT_STEEL)
-    _add_brush!(st, -13.2, 4.95, -16.6, 0.14, 2.50, 0.14, MAT_STEEL)
-    _add_brush!(st, -16.8, 4.95, -13.4, 0.14, 2.50, 0.14, MAT_STEEL)
-    _add_brush!(st, -13.2, 4.95, -13.4, 0.14, 2.50, 0.14, MAT_STEEL)
-    # Sloped NW corner pipe steps + 2 concrete NW pipe support piers
-    _add_brush!(st, -15.0, 0.21,  -8.0, 0.72, 0.21, 0.65, MAT_PROP)
-    _add_brush!(st, -15.0, 0.42,  -9.0, 0.72, 0.42, 0.65, MAT_PROP)
-    _add_brush!(st, -15.0, 0.63, -10.0, 0.72, 0.63, 0.65, MAT_PROP)
-    _add_brush!(st, -15.0, 0.84, -11.0, 0.72, 0.84, 0.65, MAT_PROP)
-    _add_brush!(st, -15.0, 1.05, -12.0, 0.72, 1.05, 0.65, MAT_PROP)
-    _add_brush!(st, -15.0, 0.24,  -8.6, 0.68, 0.24, 0.34, MAT_CONC)
-    _add_brush!(st, -15.0, 0.525,-10.6, 0.68, 0.525,0.34, MAT_CONC)
-
-    # =========================================================================
-    # ZONE 4 & 5: WEST BLUE CONTAINERS (ONE HOLLOW WALK-THROUGH!) + SW LOADING DOCK
-    # =========================================================================
-    _add_brush!(st, -14.2, 1.32, -3.6, 1.45, 1.32, 3.1, MAT_BLUE_CORR)
-    _add_brush!(st, -12.05, 0.66, -3.60, 0.70, 0.66, 1.15, MAT_WOOD)
-    # South HOLLOW Walk-Through Blue Shipping Container (0.32m penetrable walls!)
-    _add_brush!(st, -15.55, 1.32, 4.4, 0.16, 1.32, 3.2, MAT_BLUE_CORR)
-    _add_brush!(st, -12.85, 1.32, 4.4, 0.16, 1.32, 3.2, MAT_BLUE_CORR)
-    _add_brush!(st, -14.20, 2.52, 4.4, 1.50, 0.14, 3.2, MAT_BLUE_CORR)
-    # SW Loading Dock protected spawn container + barrier crates
-    _add_brush!(st, -13.6, 1.32, 14.8, 3.6, 1.32, 1.35, MAT_WOOD)
-    _add_brush!(st, -16.8, 0.61, 10.6, 1.2, 0.61, 0.85, MAT_CONC)
-    _add_brush!(st, -10.5, 0.61,  1.2, 0.65, 0.61, 1.85, MAT_CONC)
-
-    # =========================================================================
-    # ZONE 6, 7 & 8: SOUTH GENERATORS + EXHAUST STACKS, HOLLOW CONTROL ROOM & MAINTENANCE
-    # =========================================================================
-    _add_brush!(st, -5.4, 0.92, 10.2, 2.1, 0.92, 1.35, MAT_STEEL)
-    _add_brush!(st, -5.4, 0.44,  8.3, 1.2, 0.44, 0.65, MAT_WOOD)
-    # Generator twin vertical exhaust stacks (exact build_world_and_bots.py parity)
-    _add_brush!(st, -6.8, 2.265, 10.6, 0.11, 0.485, 0.11, MAT_STEEL)
-    _add_brush!(st, -6.4, 2.165, 10.6, 0.10, 0.385, 0.10, MAT_STEEL)
-    # Hollow Control Room (exact 1:1 Blender parity + interior control console desk!)
-    _add_brush!(st,  0.20,  1.22, 12.93, 2.10,  1.22,  0.12, MAT_CONC) # South wall
-    _add_brush!(st, -1.375, 1.22,  9.87, 0.525, 1.22,  0.12, MAT_CONC) # North wall west pier
-    _add_brush!(st,  1.375, 1.22,  9.87, 0.925, 1.22,  0.12, MAT_CONC) # North wall east pier
-    _add_brush!(st, -0.20,  2.30,  9.87, 0.65,  0.14,  0.12, MAT_CONC) # North door lintel
-    _add_brush!(st,  2.18,  1.22, 10.37, 0.12,  1.22,  0.38, MAT_CONC) # East wall north pier
-    _add_brush!(st,  2.18,  1.22, 12.43, 0.12,  1.22,  0.38, MAT_CONC) # East wall south pier
-    _add_brush!(st,  2.18,  2.30, 11.40, 0.12,  0.14,  0.65, MAT_CONC) # East door lintel
-    _add_brush!(st, -1.78,  1.22, 10.32, 0.12,  1.22,  0.33, MAT_CONC) # West wall north pier
-    _add_brush!(st, -1.78,  1.22, 12.48, 0.12,  1.22,  0.33, MAT_CONC) # West wall south pier
-    _add_brush!(st, -1.78,  0.525,11.40, 0.12,  0.525, 0.75, MAT_CONC) # West window sill
-    _add_brush!(st, -1.78,  2.20, 11.40, 0.12,  0.24,  0.75, MAT_CONC) # West window lintel
-    _add_brush!(st,  0.20,  2.51, 11.40, 2.22,  0.11,  1.77, MAT_STEEL) # Roof slab
-    # Control Room interior refinery console desk tucked against South wall
-    _add_brush!(st,  0.15,  0.48, 12.52, 0.95,  0.48,  0.28, MAT_STEEL)
-    # Maintenance crates & headglitch cover south-east of tower
-    _add_brush!(st,  5.6, 0.61,  9.8, 1.5, 0.61, 0.95, MAT_WOOD)
-    _add_brush!(st,  6.2, 0.61,  5.2, 0.95, 0.61, 1.1, MAT_CORR)
-
-    # =========================================================================
-    # ZONE 9: SE FUEL DEPOT (CYLINDRICAL OIL SILOS + 2-BOX FUEL TANKER HULL)
-    # =========================================================================
-    _add_brush!(st, 14.6, 2.20, 14.5, 1.45, 2.20, 1.45, MAT_PROP)
-    _add_brush!(st, 14.6, 1.80, 10.6, 1.45, 1.80, 1.45, MAT_PROP)
-    # Realistic 2-box Fuel Tanker Truck hull: lower engine hood (y=0..1.27) + taller cab/tank (y=0..2.36)!
-    _add_brush!(st,  7.95, 0.635, 14.0, 0.65, 0.635, 0.94, MAT_PROP) # Lower front engine hood (shoot cleanly over!)
-    _add_brush!(st, 10.65, 1.18,  14.0, 2.05, 1.18,  0.96, MAT_PROP) # Taller cab & cylindrical fuel tank
-
-    # =========================================================================
-    # ZONE 10, 11 & 12: EAST RED CONTAINERS, HOLLOW COMMS SHACK & NE FRONT GATE
-    # =========================================================================
-    _add_brush!(st, 14.6, 1.32,  1.8, 1.45, 1.32, 3.6, MAT_CORR)
-    _add_brush!(st, 12.6, 0.61,  1.8, 0.65, 0.61, 1.25, MAT_WOOD)
-    # Hollow Comms Shack
-    _add_brush!(st, 15.08,  1.47, -7.80, 0.12,  1.47,  1.65, MAT_CONC)
-    _add_brush!(st, 10.92,  1.47, -8.90, 0.12,  1.47,  0.55, MAT_CONC)
-    _add_brush!(st, 10.92,  1.47, -6.60, 0.12,  1.47,  0.45, MAT_CONC)
-    _add_brush!(st, 10.92,  2.57, -7.70, 0.12,  0.37,  0.65, MAT_CONC)
-    _add_brush!(st, 11.695, 1.47, -9.33, 0.655, 1.47,  0.12, MAT_CONC)
-    _add_brush!(st, 14.305, 1.47, -9.33, 0.655, 1.47,  0.12, MAT_CONC)
-    _add_brush!(st, 13.00,  2.57, -9.33, 0.65,  0.37,  0.12, MAT_CONC)
-    _add_brush!(st, 11.645, 1.47, -6.27, 0.605, 1.47,  0.12, MAT_CONC)
-    _add_brush!(st, 14.355, 1.47, -6.27, 0.605, 1.47,  0.12, MAT_CONC)
-    _add_brush!(st, 13.00,  0.525,-6.27, 0.75,  0.525, 0.12, MAT_CONC)
-    _add_brush!(st, 13.00,  2.47, -6.27, 0.75,  0.47,  0.12, MAT_CONC)
-    _add_brush!(st, 13.00,  3.04, -7.80, 2.32,  0.12,  1.77, MAT_STEEL)
-    # NE Front Gate open spawn barriers + north-center cover
-    _add_brush!(st, 15.2, 0.61, -15.2, 1.8, 0.61, 0.55, MAT_CONC)
-    _add_brush!(st,  6.8, 0.61,  -8.2, 1.3, 0.61, 0.65, MAT_CONC)
-    _add_brush!(st, -6.8, 0.61,  -7.8, 1.1, 0.61, 1.10, MAT_WOOD)
-
-    # =========================================================================
-    # TACTICAL COVER PROP COLLIDERS (1:1 PARITY WITH oilyard_props.snapmesh)
-    # =========================================================================
-    # 2 Wooden Pallet Stacks (exact build_world_and_bots.py coordinates)
-    _add_brush!(st, -17.5, 0.16, 13.0, 0.74, 0.16, 0.64, MAT_WOOD)
-    _add_brush!(st,   4.8, 0.16, 14.2, 0.74, 0.16, 0.64, MAT_WOOD)
-
-    # 4 Sandbag barricades
-    _add_brush!(st, 15.2, 0.26, -14.3, 1.12, 0.26, 0.24, MAT_PROP)
-    _add_brush!(st, -9.6, 0.26,   1.2, 0.24, 0.26, 0.86, MAT_PROP)
-    _add_brush!(st,  6.8, 0.26,  -7.3, 0.86, 0.26, 0.24, MAT_PROP)
-    _add_brush!(st, -2.2, 0.26,   4.1, 0.86, 0.26, 0.24, MAT_PROP)
-
-    # 7 Ribbed 55-Gallon Oil Drums
-    _add_brush!(st,  -8.6, 0.46,   5.4, 0.31, 0.46, 0.31, MAT_PROP)
-    _add_brush!(st,  -7.8, 0.46,   5.9, 0.31, 0.46, 0.31, MAT_PROP)
-    _add_brush!(st,   7.6, 0.46,  -4.4, 0.31, 0.46, 0.31, MAT_PROP)
-    _add_brush!(st,   8.4, 0.46,  -4.8, 0.31, 0.46, 0.31, MAT_PROP)
-    _add_brush!(st,   9.5, 0.46,   8.6, 0.31, 0.46, 0.31, MAT_PROP)
-    _add_brush!(st,  10.3, 0.46,   8.2, 0.31, 0.46, 0.31, MAT_PROP)
-    _add_brush!(st, -11.2, 0.46, -10.2, 0.31, 0.46, 0.31, MAT_PROP)
-
-    # 3 Wooden Industrial Cable Spools
-    _add_brush!(st, -11.2, 0.46,   8.2, 0.62, 0.46, 0.62, MAT_PROP)
-    _add_brush!(st,  10.6, 0.46,  -2.5, 0.62, 0.46, 0.62, MAT_PROP)
-    _add_brush!(st,  -3.8, 0.46, -15.4, 0.62, 0.46, 0.62, MAT_PROP)
-
-    # Oil Yard Domination Flags (A: SW Yard, B: Central Tower South, C: NE Gate)
-    _set_flag!(st, Int32(1), -9.4, 0.0, 11.2)
-    _set_flag!(st, Int32(2),  0.0, 0.0, -6.8)
-    _set_flag!(st, Int32(3), 13.0, 0.0, -7.8)
+    st.arena_hx = 24.0
+    st.arena_hz = 24.0
+    _add_aabb!(st, -24.500,  24.500, -0.500,  0.000, -24.500,  24.500, MAT_CONC)
+    _add_aabb!(st, -24.000,  24.000,  0.000,  4.600, -24.220, -23.780, MAT_CONC)
+    _add_aabb!(st, -24.220, -23.780,  0.000,  4.600, -24.000,  24.000, MAT_CONC)
+    _add_aabb!(st, -24.000,  24.000,  0.000,  4.600,  23.780,  24.220, MAT_CONC)
+    _add_aabb!(st,  23.780,  24.220,  0.000,  4.600, -24.000,  24.000, MAT_CONC)
+    _add_aabb!(st,  -5.000,  -4.400,  0.000,  5.650,  -5.000,  -4.400, MAT_PROP)
+    _add_aabb!(st,  -5.000,  -4.400,  0.000,  5.650,   4.400,   5.000, MAT_PROP)
+    _add_aabb!(st,   4.400,   5.000,  0.000,  5.650,  -5.000,  -4.400, MAT_PROP)
+    _add_aabb!(st,   4.400,   5.000,  0.000,  5.650,   4.400,   5.000, MAT_PROP)
+    _add_aabb!(st,  -2.400,  -1.500,  0.000,  1.150,  -0.450,   0.450, MAT_STEEL)
+    _add_aabb!(st,   1.500,   2.400,  0.000,  1.150,  -0.450,   0.450, MAT_STEEL)
+    _add_aabb!(st,  -0.450,   0.450,  0.000,  1.120,  -2.500,  -1.700, MAT_STEEL)
+    _add_aabb!(st,  -0.450,   0.450,  0.000,  1.120,   1.700,   2.500, MAT_STEEL)
+    _add_aabb!(st,  -4.800,   4.800,  2.400,  2.650,  -4.800,   4.800, MAT_PROP)
+    _add_aabb!(st,  -4.800,  -1.600,  2.650,  3.720,   4.520,   4.800, MAT_STEEL)
+    _add_aabb!(st,   1.600,   4.800,  2.650,  3.720,   4.520,   4.800, MAT_STEEL)
+    _add_aabb!(st,  -4.800,  -1.400,  2.650,  3.720,  -4.800,  -4.520, MAT_STEEL)
+    _add_aabb!(st,   1.400,   4.800,  2.650,  3.720,  -4.800,  -4.520, MAT_STEEL)
+    _add_aabb!(st,   4.520,   4.800,  2.650,  3.720,   0.600,   4.500, MAT_STEEL)
+    _add_aabb!(st,  -4.800,  -4.520,  2.650,  3.720,  -4.500,   0.000, MAT_STEEL)
+    _add_aabb!(st,  -4.800,  -4.520,  2.650,  3.720,   0.400,   3.100, MAT_STEEL)
+    _add_aabb!(st,  -1.400,   1.400,  0.000,  0.294,   9.422,  10.000, MAT_PROP)
+    _add_aabb!(st,  -1.400,   1.400,  0.209,  0.589,   8.844,   9.422, MAT_PROP)
+    _add_aabb!(st,  -1.400,   1.400,  0.503,  0.883,   8.267,   8.844, MAT_PROP)
+    _add_aabb!(st,  -1.400,   1.400,  0.798,  1.178,   7.689,   8.267, MAT_PROP)
+    _add_aabb!(st,  -1.400,   1.400,  1.092,  1.472,   7.111,   7.689, MAT_PROP)
+    _add_aabb!(st,  -1.400,   1.400,  1.387,  1.767,   6.533,   7.111, MAT_PROP)
+    _add_aabb!(st,  -1.400,   1.400,  1.681,  2.061,   5.956,   6.533, MAT_PROP)
+    _add_aabb!(st,  -1.400,   1.400,  1.976,  2.356,   5.378,   5.956, MAT_PROP)
+    _add_aabb!(st,  -1.400,   1.400,  2.270,  2.650,   4.800,   5.378, MAT_PROP)
+    _add_aabb!(st,   9.600,  10.200,  0.000,  0.294,  -3.400,  -0.800, MAT_PROP)
+    _add_aabb!(st,   9.000,   9.600,  0.209,  0.589,  -3.400,  -0.800, MAT_PROP)
+    _add_aabb!(st,   8.400,   9.000,  0.503,  0.883,  -3.400,  -0.800, MAT_PROP)
+    _add_aabb!(st,   7.800,   8.400,  0.798,  1.178,  -3.400,  -0.800, MAT_PROP)
+    _add_aabb!(st,   7.200,   7.800,  1.092,  1.472,  -3.400,  -0.800, MAT_PROP)
+    _add_aabb!(st,   6.600,   7.200,  1.387,  1.767,  -3.400,  -0.800, MAT_PROP)
+    _add_aabb!(st,   6.000,   6.600,  1.681,  2.061,  -3.400,  -0.800, MAT_PROP)
+    _add_aabb!(st,   5.400,   6.000,  1.976,  2.356,  -3.400,  -0.800, MAT_PROP)
+    _add_aabb!(st,   4.800,   5.400,  2.270,  2.650,  -3.400,  -0.800, MAT_PROP)
+    _add_aabb!(st,  -5.160,  -4.680,  0.000,  2.650,   3.450,   4.250, MAT_LADDER)
+    _add_aabb!(st,  -4.700,  -1.600,  3.920,  4.150,  -4.600,   0.200, MAT_PROP)
+    _add_aabb!(st,  -4.550,  -2.900,  2.650,  2.950,   2.520,   3.100, MAT_PROP)
+    _add_aabb!(st,  -4.550,  -2.900,  2.870,  3.250,   1.940,   2.520, MAT_PROP)
+    _add_aabb!(st,  -4.550,  -2.900,  3.170,  3.550,   1.360,   1.940, MAT_PROP)
+    _add_aabb!(st,  -4.550,  -2.900,  3.470,  3.850,   0.780,   1.360, MAT_PROP)
+    _add_aabb!(st,  -4.550,  -2.900,  3.770,  4.150,   0.200,   0.780, MAT_PROP)
+    _add_aabb!(st,  -4.700,  -4.420,  4.150,  5.250,  -4.400,  -0.400, MAT_STEEL)
+    _add_aabb!(st,  -2.800,   3.400,  5.420,  5.650,  -3.400,   3.400, MAT_PROP)
+    _add_aabb!(st,  -0.320,   0.320,  2.650,  5.420,  -2.280,  -1.720, MAT_STEEL)
+    _add_aabb!(st,  -1.600,  -1.160,  4.150,  4.450,  -4.600,  -3.400, MAT_PROP)
+    _add_aabb!(st,  -1.160,  -0.720,  4.370,  4.750,  -4.600,  -3.400, MAT_PROP)
+    _add_aabb!(st,  -0.720,  -0.280,  4.670,  5.050,  -4.600,  -3.400, MAT_PROP)
+    _add_aabb!(st,  -0.280,   0.160,  4.970,  5.350,  -4.600,  -3.400, MAT_PROP)
+    _add_aabb!(st,   0.160,   0.600,  5.270,  5.650,  -4.600,  -3.400, MAT_PROP)
+    _add_aabb!(st,   3.280,   3.760,  2.650,  5.650,   0.800,   1.600, MAT_LADDER)
+    _add_aabb!(st,  -2.800,  -0.600,  5.650,  7.650,   2.850,   3.400, MAT_STEEL)
+    _add_aabb!(st,  -2.800,  -2.420,  5.650,  7.650,   0.400,   3.400, MAT_STEEL)
+    _add_aabb!(st,   0.800,   3.400,  5.650,  7.650,  -3.400,  -2.850, MAT_STEEL)
+    _add_aabb!(st,   3.020,   3.400,  5.650,  7.650,  -3.400,  -0.600, MAT_STEEL)
+    _add_aabb!(st,  -2.800,  -0.600,  5.650,  6.720,  -3.400,  -3.120, MAT_STEEL)
+    _add_aabb!(st,  -0.500,   3.400,  5.650,  6.720,   3.120,   3.400, MAT_STEEL)
+    _add_aabb!(st,   3.120,   3.400,  5.650,  6.720,   1.850,   3.120, MAT_STEEL)
+    _add_aabb!(st, -18.500, -11.500,  0.000,  2.800, -17.500, -17.220, MAT_STEEL)
+    _add_aabb!(st, -18.500, -18.220,  0.000,  2.800, -17.220, -11.500, MAT_STEEL)
+    _add_aabb!(st, -18.500, -16.200,  0.000,  2.800, -11.780, -11.500, MAT_STEEL)
+    _add_aabb!(st, -13.800, -11.500,  0.000,  2.800, -11.780, -11.500, MAT_STEEL)
+    _add_aabb!(st, -11.780, -11.500,  0.000,  2.800, -17.220, -15.800, MAT_STEEL)
+    _add_aabb!(st, -11.780, -11.500,  0.000,  2.800, -13.400, -11.780, MAT_STEEL)
+    _add_aabb!(st, -18.500, -11.500,  2.800,  3.000, -17.500, -11.500, MAT_PROP)
+    _add_aabb!(st, -18.500, -12.600,  3.000,  4.060, -11.760, -11.500, MAT_BLUE_CORR)
+    _add_aabb!(st, -11.760, -11.500,  3.000,  4.060, -16.400, -11.760, MAT_BLUE_CORR)
+    _add_aabb!(st, -17.800, -15.600,  0.000,  1.120, -16.800, -15.900, MAT_STEEL)
+    _add_aabb!(st, -15.400, -14.600,  0.000,  3.000, -17.880, -17.400, MAT_LADDER)
+    _add_aabb!(st, -22.200, -18.500,  0.000,  1.550, -17.000, -12.500, MAT_PROP)
+    _add_aabb!(st, -22.000, -19.200,  0.000,  0.310,  -9.860,  -9.200, MAT_PROP)
+    _add_aabb!(st, -22.000, -19.200,  0.240,  0.620, -10.520,  -9.860, MAT_PROP)
+    _add_aabb!(st, -22.000, -19.200,  0.550,  0.930, -11.180, -10.520, MAT_PROP)
+    _add_aabb!(st, -22.000, -19.200,  0.860,  1.240, -11.840, -11.180, MAT_PROP)
+    _add_aabb!(st, -22.000, -19.200,  1.170,  1.550, -12.500, -11.840, MAT_PROP)
+    _add_aabb!(st, -21.200, -20.660,  1.550,  1.840, -16.800, -14.800, MAT_PROP)
+    _add_aabb!(st, -20.660, -20.120,  1.750,  2.130, -16.800, -14.800, MAT_PROP)
+    _add_aabb!(st, -20.120, -19.580,  2.040,  2.420, -16.800, -14.800, MAT_PROP)
+    _add_aabb!(st, -19.580, -19.040,  2.330,  2.710, -16.800, -14.800, MAT_PROP)
+    _add_aabb!(st, -19.040, -18.500,  2.620,  3.000, -16.800, -14.800, MAT_PROP)
+    _add_aabb!(st,  11.500,  18.500,  0.000,  2.800,  17.220,  17.500, MAT_CORR)
+    _add_aabb!(st,  18.220,  18.500,  0.000,  2.800,  11.500,  17.220, MAT_CORR)
+    _add_aabb!(st,  16.200,  18.500,  0.000,  2.800,  11.500,  11.780, MAT_CORR)
+    _add_aabb!(st,  11.500,  13.800,  0.000,  2.800,  11.500,  11.780, MAT_CORR)
+    _add_aabb!(st,  11.500,  11.780,  0.000,  2.800,  15.800,  17.220, MAT_CORR)
+    _add_aabb!(st,  11.500,  11.780,  0.000,  2.800,  11.780,  13.400, MAT_CORR)
+    _add_aabb!(st,  11.500,  18.500,  2.800,  3.000,  11.500,  17.500, MAT_PROP)
+    _add_aabb!(st,  12.600,  18.500,  3.000,  4.060,  11.500,  11.760, MAT_CORR)
+    _add_aabb!(st,  11.500,  11.760,  3.000,  4.060,  11.760,  16.400, MAT_CORR)
+    _add_aabb!(st,  15.600,  17.800,  0.000,  1.120,  15.900,  16.800, MAT_STEEL)
+    _add_aabb!(st,  14.600,  15.400,  0.000,  3.000,  17.400,  17.880, MAT_LADDER)
+    _add_aabb!(st,  18.500,  22.200,  0.000,  1.550,  12.500,  17.000, MAT_PROP)
+    _add_aabb!(st,  19.200,  22.000,  0.000,  0.310,   9.200,   9.860, MAT_PROP)
+    _add_aabb!(st,  19.200,  22.000,  0.240,  0.620,   9.860,  10.520, MAT_PROP)
+    _add_aabb!(st,  19.200,  22.000,  0.550,  0.930,  10.520,  11.180, MAT_PROP)
+    _add_aabb!(st,  19.200,  22.000,  0.860,  1.240,  11.180,  11.840, MAT_PROP)
+    _add_aabb!(st,  19.200,  22.000,  1.170,  1.550,  11.840,  12.500, MAT_PROP)
+    _add_aabb!(st,  20.660,  21.200,  1.550,  1.840,  14.800,  16.800, MAT_PROP)
+    _add_aabb!(st,  20.120,  20.660,  1.750,  2.130,  14.800,  16.800, MAT_PROP)
+    _add_aabb!(st,  19.580,  20.120,  2.040,  2.420,  14.800,  16.800, MAT_PROP)
+    _add_aabb!(st,  19.040,  19.580,  2.330,  2.710,  14.800,  16.800, MAT_PROP)
+    _add_aabb!(st,  18.500,  19.040,  2.620,  3.000,  14.800,  16.800, MAT_PROP)
+    _add_aabb!(st,  19.300,  21.900,  0.000,  5.400,  17.600,  22.600, MAT_PROP)
+    _add_aabb!(st, -20.400, -13.200,  0.000,  3.850,  13.800,  14.250, MAT_CONC)
+    _add_aabb!(st, -13.650, -13.200,  0.000,  3.850,  13.800,  20.600, MAT_CONC)
+    _add_aabb!(st, -23.200, -13.200,  3.600,  4.100,  13.800,  22.800, MAT_PROP)
+    _add_aabb!(st, -19.500, -17.500,  0.000,  1.180,  16.000,  16.400, MAT_WOOD)
+    _add_aabb!(st, -21.080, -19.720,  0.000,  1.060,  14.980,  16.220, MAT_STEEL)
+    _add_aabb!(st, -17.800, -16.800,  0.000,  2.250,  14.300,  15.200, MAT_STEEL)
+    _add_aabb!(st, -10.400,  -9.200,  0.000,  3.300,  19.600,  22.800, MAT_BLUE_CORR)
+    _add_aabb!(st, -23.400, -17.200,  0.000,  3.600,   9.200,   9.600, MAT_BLUE_CORR)
+    _add_aabb!(st,  13.200,  20.400,  0.000,  3.850, -14.250, -13.800, MAT_CONC)
+    _add_aabb!(st,  13.200,  13.650,  0.000,  3.850, -20.600, -13.800, MAT_CONC)
+    _add_aabb!(st,  13.200,  23.200,  3.600,  4.100, -22.800, -13.800, MAT_PROP)
+    _add_aabb!(st,  17.500,  19.500,  0.000,  1.180, -16.400, -16.000, MAT_WOOD)
+    _add_aabb!(st,  19.720,  21.080,  0.000,  1.060, -16.220, -14.980, MAT_STEEL)
+    _add_aabb!(st,  16.800,  17.800,  0.000,  2.250, -15.200, -14.300, MAT_STEEL)
+    _add_aabb!(st,   9.200,  10.400,  0.000,  3.300, -22.800, -19.600, MAT_CORR)
+    _add_aabb!(st,  17.200,  23.400,  0.000,  3.600,  -9.600,  -9.200, MAT_CORR)
+    _add_aabb!(st,  -4.700,   2.700,  0.000,  2.430, -17.000, -16.740, MAT_BLUE_CORR)
+    _add_aabb!(st,  -4.700,   2.700,  0.000,  2.430, -14.460, -14.200, MAT_BLUE_CORR)
+    _add_aabb!(st,  -4.700,   2.700,  2.430,  2.650, -17.000, -14.200, MAT_BLUE_CORR)
+    _add_aabb!(st,  -6.000,  -4.700,  0.000,  1.320, -16.400, -14.800, MAT_WOOD)
+    _add_aabb!(st,  -2.700,   4.700,  0.000,  2.430,  14.200,  14.460, MAT_WOOD)
+    _add_aabb!(st,  -2.700,   4.700,  0.000,  2.430,  16.740,  17.000, MAT_WOOD)
+    _add_aabb!(st,  -2.700,   4.700,  2.430,  2.650,  14.200,  17.000, MAT_WOOD)
+    _add_aabb!(st,   4.700,   6.000,  0.000,  1.320,  14.800,  16.400, MAT_WOOD)
+    _add_aabb!(st, -19.400, -19.140,  0.000,  2.580,  -4.100,   3.100, MAT_CORR)
+    _add_aabb!(st, -16.460, -16.200,  0.000,  2.580,  -4.100,   3.100, MAT_CORR)
+    _add_aabb!(st, -19.400, -16.200,  2.580,  2.800,  -4.100,   3.100, MAT_CORR)
+    _add_aabb!(st,  16.300,  19.300,  0.000,  2.650,  -2.500,   3.800, MAT_PROP)
+    _add_aabb!(st,  16.600,  19.000,  0.000,  1.350,  -4.300,  -2.500, MAT_STEEL)
+    _add_aabb!(st,  -9.680,  -9.320,  0.000,  1.180,  -7.750,  -5.250, MAT_WOOD)
+    _add_aabb!(st,   9.320,   9.680,  0.000,  1.180,   5.250,   7.750, MAT_WOOD)
+    _add_aabb!(st, -10.900,  -8.300,  0.000,  1.120,   4.900,   5.500, MAT_CONC)
+    _add_aabb!(st,   8.300,  10.900,  0.000,  1.120,  -5.500,  -4.900, MAT_CONC)
+    _add_aabb!(st, -10.560,  -9.840,  0.000,  1.100,   7.500,  10.100, MAT_CONC)
+    _add_aabb!(st,   9.840,  10.560,  0.000,  1.100, -10.100,  -7.500, MAT_CONC)
+    _add_aabb!(st, -17.750, -15.250,  0.000,  1.180,   7.020,   7.380, MAT_WOOD)
+    _add_aabb!(st,  15.250,  17.750,  0.000,  1.180,  -7.380,  -7.020, MAT_WOOD)
+    _add_aabb!(st,  -8.450,  -5.950,  0.000,  1.220, -10.660, -10.340, MAT_STEEL)
+    _add_aabb!(st,   5.950,   8.450,  0.000,  1.220,  10.340,  10.660, MAT_STEEL)
+    _add_aabb!(st,  -4.700,  -2.100,  0.000,  1.120, -10.800, -10.200, MAT_CONC)
+    _add_aabb!(st,   2.100,   4.700,  0.000,  1.120,  10.200,  10.800, MAT_CONC)
+    _add_aabb!(st, -14.880, -13.520,  0.000,  1.060,  -7.820,  -6.580, MAT_STEEL)
+    _add_aabb!(st,  13.520,  14.880,  0.000,  1.060,   6.580,   7.820, MAT_STEEL)
+    _add_aabb!(st, -22.050, -19.550,  0.000,  1.180,  -6.680,  -6.320, MAT_WOOD)
+    _add_aabb!(st,  19.550,  22.050,  0.000,  1.180,   6.320,   6.680, MAT_WOOD)
+    _add_aabb!(st, -22.100, -19.500,  0.000,  1.100,   3.440,   4.160, MAT_CONC)
+    _add_aabb!(st,  19.500,  22.100,  0.000,  1.100,  -4.160,  -3.440, MAT_CONC)
+    _add_aabb!(st,  -7.560,  -7.240,  0.000,  1.220, -21.050, -18.550, MAT_STEEL)
+    _add_aabb!(st,   7.240,   7.560,  0.000,  1.220,  18.550,  21.050, MAT_STEEL)
+    _add_aabb!(st,   1.500,   4.100,  0.000,  1.120, -20.500, -19.900, MAT_CONC)
+    _add_aabb!(st,  -4.100,  -1.500,  0.000,  1.120,  19.900,  20.500, MAT_CONC)
+    _add_aabb!(st,   9.320,   9.680,  0.000,  1.180, -16.850, -14.350, MAT_WOOD)
+    _add_aabb!(st,  -9.680,  -9.320,  0.000,  1.180,  14.350,  16.850, MAT_WOOD)
+    _add_aabb!(st, -12.650, -10.150,  0.000,  1.180,  18.220,  18.580, MAT_WOOD)
+    _add_aabb!(st,  10.150,  12.650,  0.000,  1.180, -18.580, -18.220, MAT_WOOD)
+    _add_aabb!(st,  -6.560,  -5.840,  0.000,  1.100,  18.900,  21.500, MAT_CONC)
+    _add_aabb!(st,   5.840,   6.560,  0.000,  1.100, -21.500, -18.900, MAT_CONC)
+    _add_aabb!(st,   6.550,   9.050,  0.000,  1.220,  10.640,  10.960, MAT_STEEL)
+    _add_aabb!(st,  -9.050,  -6.550,  0.000,  1.220, -10.960, -10.640, MAT_STEEL)
+    _add_aabb!(st,  11.120,  12.480,  0.000,  1.060,   5.180,   6.420, MAT_STEEL)
+    _add_aabb!(st, -12.480, -11.120,  0.000,  1.060,  -6.420,  -5.180, MAT_STEEL)
+    _add_aabb!(st,   5.250,   7.750,  0.000,  1.180,  -8.380,  -8.020, MAT_WOOD)
+    _add_aabb!(st,  -7.750,  -5.250,  0.000,  1.180,   8.020,   8.380, MAT_WOOD)
+    _add_aabb!(st,  -7.480,  -6.120,  0.000,  1.060,  11.180,  12.420, MAT_STEEL)
+    _add_aabb!(st,   6.120,   7.480,  0.000,  1.060, -12.420, -11.180, MAT_STEEL)
+    _set_flag!(st, Int32(1), -13.500, 0.000, 4.500)
+    _set_flag!(st, Int32(2), 0.000, 0.000, 0.000)
+    _set_flag!(st, Int32(3), 13.500, 0.000, -4.500)
     return nothing
 end
 
@@ -916,97 +1119,359 @@ end
 # =============================================================================
 function _build_concourse_map!(st::SnapSimState)::Nothing
     st.brush_count = Int32(0)
-    _add_aabb!(st, -20.4, 20.4, -0.5, 0.0, -20.4, 20.4, MAT_CONC) # concourse_floor
-    _add_aabb!(st, -20.4, -19.8, 0.0, 5.4, -20.4, 20.4, MAT_CONC) # west_terminal_wall
-    _add_aabb!(st, -20.4, 2.4, 0.0, 5.4, -20.4, -19.8, MAT_CONC) # north_terminal_wall
-    _add_aabb!(st, 2.4, 20.4, 0.0, 4.2, -20.4, -19.8, MAT_CONC) # north_tarmac_wall
-    _add_aabb!(st, -20.4, 2.4, 0.0, 5.4, 19.8, 20.4, MAT_CONC) # south_terminal_wall
-    _add_aabb!(st, 2.4, 20.4, 0.0, 4.2, 19.8, 20.4, MAT_CONC) # south_tarmac_wall
-    _add_aabb!(st, 19.8, 20.4, 0.0, 4.2, -20.4, 20.4, MAT_STEEL) # east_blast_fence
-    _add_aabb!(st, 2.0, 2.45, 0.0, 4.8, -19.8, -15.2, MAT_CONC) # gate_wall_n_end
-    _add_aabb!(st, 2.0, 2.45, 3.2, 4.8, -15.2, -11.4, MAT_BLUE_CORR) # gate_wall_n_door_header
-    _add_aabb!(st, 2.0, 2.45, 0.0, 1.15, -11.4, -2.4, MAT_CONC) # gate_wall_mn_sill
-    _add_aabb!(st, 2.0, 2.45, 3.4, 4.8, -11.4, -2.4, MAT_BLUE_CORR) # gate_wall_mn_header
-    _add_aabb!(st, 2.0, 2.45, 0.0, 1.15, 2.4, 10.2, MAT_CONC) # gate_wall_ms_sill
-    _add_aabb!(st, 2.0, 2.45, 3.4, 4.8, 2.4, 10.2, MAT_BLUE_CORR) # gate_wall_ms_header
-    _add_aabb!(st, 2.0, 2.45, 3.2, 4.8, 10.2, 14.4, MAT_BLUE_CORR) # gate_wall_s_door_header
-    _add_aabb!(st, 2.0, 2.45, 0.0, 4.8, 14.4, 19.8, MAT_CONC) # gate_wall_s_end
-    _add_aabb!(st, -19.8, 2.0, 2.95, 3.2, -19.8, -11.5, MAT_CONC) # north_mezzanine_deck
-    _add_aabb!(st, -14.55, -13.85, 0.0, 2.95, -12.15, -11.45, MAT_STEEL) # mezz_col_-14.2
-    _add_aabb!(st, -9.35, -8.65, 0.0, 2.95, -12.15, -11.45, MAT_STEEL) # mezz_col_-9.0
-    _add_aabb!(st, -4.15, -3.45, 0.0, 2.95, -12.15, -11.45, MAT_STEEL) # mezz_col_-3.8
-    _add_aabb!(st, -15.8, -11.2, 3.2, 4.25, -11.85, -11.5, MAT_CONC) # mezz_parapet_w
-    _add_aabb!(st, -9.6, -4.2, 3.2, 4.25, -11.85, -11.5, MAT_CONC) # mezz_parapet_e
-    _add_aabb!(st, -12.5, -6.5, 3.2, 4.35, -17.2, -15.8, MAT_BLUE_CORR) # mezz_cafe_counter
-    _add_aabb!(st, -18.8, -16.2, 0.0, 0.32, -4.3, -3.5, MAT_PROP) # west_escalator_s0
-    _add_aabb!(st, -18.8, -16.2, 0.28, 0.64, -5.1, -4.3, MAT_PROP) # west_escalator_s1
-    _add_aabb!(st, -18.8, -16.2, 0.6, 0.96, -5.9, -5.1, MAT_PROP) # west_escalator_s2
-    _add_aabb!(st, -18.8, -16.2, 0.92, 1.28, -6.7, -5.9, MAT_PROP) # west_escalator_s3
-    _add_aabb!(st, -18.8, -16.2, 1.24, 1.6, -7.5, -6.7, MAT_PROP) # west_escalator_s4
-    _add_aabb!(st, -18.8, -16.2, 1.56, 1.92, -8.3, -7.5, MAT_PROP) # west_escalator_s5
-    _add_aabb!(st, -18.8, -16.2, 1.88, 2.24, -9.1, -8.3, MAT_PROP) # west_escalator_s6
-    _add_aabb!(st, -18.8, -16.2, 2.2, 2.56, -9.9, -9.1, MAT_PROP) # west_escalator_s7
-    _add_aabb!(st, -18.8, -16.2, 2.52, 2.88, -10.7, -9.9, MAT_PROP) # west_escalator_s8
-    _add_aabb!(st, -18.8, -16.2, 2.84, 3.2, -11.5, -10.7, MAT_PROP) # west_escalator_s9
-    _add_aabb!(st, -2.2, 0.4, 0.0, 0.32, -4.3, -3.5, MAT_PROP) # east_escalator_s0
-    _add_aabb!(st, -2.2, 0.4, 0.28, 0.64, -5.1, -4.3, MAT_PROP) # east_escalator_s1
-    _add_aabb!(st, -2.2, 0.4, 0.6, 0.96, -5.9, -5.1, MAT_PROP) # east_escalator_s2
-    _add_aabb!(st, -2.2, 0.4, 0.92, 1.28, -6.7, -5.9, MAT_PROP) # east_escalator_s3
-    _add_aabb!(st, -2.2, 0.4, 1.24, 1.6, -7.5, -6.7, MAT_PROP) # east_escalator_s4
-    _add_aabb!(st, -2.2, 0.4, 1.56, 1.92, -8.3, -7.5, MAT_PROP) # east_escalator_s5
-    _add_aabb!(st, -2.2, 0.4, 1.88, 2.24, -9.1, -8.3, MAT_PROP) # east_escalator_s6
-    _add_aabb!(st, -2.2, 0.4, 2.2, 2.56, -9.9, -9.1, MAT_PROP) # east_escalator_s7
-    _add_aabb!(st, -2.2, 0.4, 2.52, 2.88, -10.7, -9.9, MAT_PROP) # east_escalator_s8
-    _add_aabb!(st, -2.2, 0.4, 2.84, 3.2, -11.5, -10.7, MAT_PROP) # east_escalator_s9
-    _add_aabb!(st, -8.8, -7.6, 0.0, 4.8, -7.35, -6.25, MAT_CONC) # sec_pillar_-6.8
-    _add_aabb!(st, -8.8, -7.6, 0.0, 4.8, -0.55, 0.55, MAT_CONC) # sec_pillar_0.0
-    _add_aabb!(st, -8.8, -7.6, 0.0, 4.8, 6.25, 7.35, MAT_CONC) # sec_pillar_6.8
-    _add_aabb!(st, -10.4, -9.2, 0.0, 1.15, -4.25, -2.55, MAT_STEEL) # md_n_xray
-    _add_aabb!(st, -10.4, -9.2, 0.0, 1.15, 2.55, 4.25, MAT_STEEL) # md_s_xray
-    _add_aabb!(st, -8.8, -7.2, 0.0, 1.18, 9.8, 13.8, MAT_CONC) # sec_south_desk
-    _add_aabb!(st, -17.6, -11.4, 0.0, 1.15, 14.2, 15.6, MAT_CONC) # checkin_counter_sw
-    _add_aabb!(st, -16.8, -14.0, 0.0, 1.15, 4.2, 6.2, MAT_CONC) # concourse_kiosk_w
-    _add_aabb!(st, -14.85, -12.75, 0.0, 1.1, 8.88, 10.32, MAT_WOOD) # luggage_stack_1
-    _add_aabb!(st, -5.65, -3.35, 0.0, 1.12, 6.72, 8.08, MAT_WOOD) # luggage_stack_2
-    _add_aabb!(st, -5.3, -3.1, 0.0, 1.12, -8.48, -7.12, MAT_WOOD) # luggage_stack_3
-    _add_aabb!(st, -15.25, -13.15, 0.0, 1.16, -7.55, -6.05, MAT_WOOD) # luggage_stack_4
-    _add_aabb!(st, -3.0, -2.0, 0.0, 0.32, -2.0, 2.0, MAT_PROP) # gate_boarding_ramp_s0
-    _add_aabb!(st, -2.0, -1.0, 0.28, 0.64, -2.0, 2.0, MAT_PROP) # gate_boarding_ramp_s1
-    _add_aabb!(st, -1.0, 0.0, 0.6, 0.96, -2.0, 2.0, MAT_PROP) # gate_boarding_ramp_s2
-    _add_aabb!(st, 0.0, 1.0, 0.92, 1.28, -2.0, 2.0, MAT_PROP) # gate_boarding_ramp_s3
-    _add_aabb!(st, 1.0, 2.0, 1.24, 1.6, -2.0, 2.0, MAT_PROP) # gate_boarding_ramp_s4
-    _add_aabb!(st, 2.0, 10.6, 1.4, 1.6, -2.4, 2.4, MAT_STEEL) # jetbridge_floor
-    _add_aabb!(st, 2.2, 10.4, 1.6, 2.75, -2.45, -2.18, MAT_STEEL) # jetbridge_wall_n
-    _add_aabb!(st, 2.2, 10.4, 1.6, 2.75, 2.18, 2.45, MAT_STEEL) # jetbridge_wall_s
-    _add_aabb!(st, 2.0, 10.6, 4.05, 4.32, -2.5, 2.5, MAT_STEEL) # jetbridge_roof
-    _add_aabb!(st, 5.8, 6.6, 0.0, 1.4, -0.45, 0.45, MAT_STEEL) # jetbridge_stanchion
-    _add_aabb!(st, 10.8, 16.4, 1.4, 1.6, -8.2, 7.8, MAT_STEEL) # plane_cabin_floor
-    _add_aabb!(st, 10.6, 11.1, 1.6, 4.15, -7.8, -2.1, MAT_PROP) # plane_wall_w_north
-    _add_aabb!(st, 10.6, 11.1, 1.6, 4.15, 2.1, 7.4, MAT_PROP) # plane_wall_w_south
-    _add_aabb!(st, 16.1, 16.6, 1.6, 4.15, -7.8, 7.4, MAT_PROP) # plane_wall_east
-    _add_aabb!(st, 10.7, 16.5, 4.15, 4.55, -7.8, 7.6, MAT_PROP) # plane_cabin_roof
-    _add_aabb!(st, 11.2, 12.6, 1.6, 2.62, -6.2, -3.4, MAT_WOOD) # plane_seats_nw
-    _add_aabb!(st, 14.6, 16.0, 1.6, 2.62, -6.2, -3.4, MAT_WOOD) # plane_seats_ne
-    _add_aabb!(st, 11.2, 12.6, 1.6, 2.62, 3.2, 6.0, MAT_WOOD) # plane_seats_sw
-    _add_aabb!(st, 14.6, 16.0, 1.6, 2.62, 3.2, 6.0, MAT_WOOD) # plane_seats_se
-    _add_aabb!(st, 11.4, 15.8, 1.6, 2.68, -9.8, -7.8, MAT_PROP) # plane_cockpit_sill
-    _add_aabb!(st, 11.6, 14.2, 0.0, 0.32, 11.4, 12.4, MAT_PROP) # plane_rear_airstairs_s0
-    _add_aabb!(st, 11.6, 14.2, 0.28, 0.64, 10.4, 11.4, MAT_PROP) # plane_rear_airstairs_s1
-    _add_aabb!(st, 11.6, 14.2, 0.6, 0.96, 9.4, 10.4, MAT_PROP) # plane_rear_airstairs_s2
-    _add_aabb!(st, 11.6, 14.2, 0.92, 1.28, 8.4, 9.4, MAT_PROP) # plane_rear_airstairs_s3
-    _add_aabb!(st, 11.6, 14.2, 1.24, 1.6, 7.4, 8.4, MAT_PROP) # plane_rear_airstairs_s4
-    _add_aabb!(st, 5.4, 7.6, 0.0, 1.35, 12.6, 15.2, MAT_PROP) # tarmac_baggage_tractor
-    _add_aabb!(st, 5.5, 7.5, 0.0, 1.15, 16.0, 18.4, MAT_PROP) # tarmac_luggage_cart
-    _add_aabb!(st, 5.6, 8.2, 0.0, 1.48, -10.8, -8.4, MAT_STEEL) # tarmac_cargo_uld_n
-    _add_aabb!(st, 13.8, 16.8, 0.0, 1.24, -16.8, -14.6, MAT_WOOD) # tarmac_cargo_pallet_ne
-    _add_aabb!(st, 5.8, 8.2, 0.0, 1.1, 5.4, 7.2, MAT_WOOD) # tarmac_crate_se
-    _add_aabb!(st, 16.46, 17.14, 0.0, 0.94, 14.86, 15.54, MAT_PROP) # tarmac_barrel_0
-    _add_aabb!(st, 17.26, 17.94, 0.0, 0.94, 14.46, 15.14, MAT_PROP) # tarmac_barrel_1
-    _add_aabb!(st, 8.26, 8.94, 0.0, 0.94, -15.94, -15.26, MAT_PROP) # tarmac_barrel_2
-    _add_aabb!(st, -20.4, 2.4, 6.45, 6.95, -20.4, 20.4, MAT_CONC) # concourse_terminal_roof
-    _set_flag!(st, Int32(1), -13.5, 0.0, 11.5) # Flag A
-    _set_flag!(st, Int32(2), -3.5, 0.0, 0.0) # Flag B
-    _set_flag!(st, Int32(3), 13.6, 1.6, 0.0) # Flag C
+    st.arena_hx = 42.0
+    st.arena_hz = 32.0
+    _add_aabb!(st, -42.500,  42.500, -0.500,  0.000, -32.500,  32.500, MAT_CONC)
+    _add_aabb!(st, -42.300, -41.800,  0.000,  8.400, -32.300,  32.300, MAT_CONC)
+    _add_aabb!(st, -42.000,   2.200,  0.000,  8.400, -32.300, -31.800, MAT_CONC)
+    _add_aabb!(st, -42.000,   2.200,  0.000,  8.400,  31.800,  32.300, MAT_CONC)
+    _add_aabb!(st, -42.000,   2.200,  8.100,  8.500, -32.000,  32.000, MAT_PROP)
+    _add_aabb!(st,   2.200,  42.000,  0.000,  4.400, -32.220, -31.780, MAT_CONC)
+    _add_aabb!(st,   2.200,  42.000,  0.000,  4.400,  31.780,  32.220, MAT_CONC)
+    _add_aabb!(st,  41.780,  42.220,  0.000,  4.400, -32.000,  32.000, MAT_CONC)
+    _add_aabb!(st,   1.850,   2.250,  0.000,  4.250, -31.800, -25.000, MAT_STEEL)
+    _add_aabb!(st,   1.850,   2.250,  0.000,  4.250, -20.000, -12.000, MAT_STEEL)
+    _add_aabb!(st,   1.850,   2.250,  4.200,  8.200, -16.500,   0.400, MAT_PROP)
+    _add_aabb!(st,   1.850,   2.250,  5.050,  8.200,   0.400,   4.600, MAT_PROP)
+    _add_aabb!(st,   1.850,   2.250,  4.200,  8.200,   4.600,  31.800, MAT_PROP)
+    _add_aabb!(st,   1.850,   2.250,  0.000,  1.160,  -5.000,   0.400, MAT_STEEL)
+    _add_aabb!(st,   1.850,   2.250,  3.450,  4.250,  -5.000,   0.400, MAT_PROP)
+    _add_aabb!(st,   1.850,   2.250,  0.000,  1.160,   4.600,  14.000, MAT_STEEL)
+    _add_aabb!(st,   1.850,   2.250,  3.450,  4.250,   4.600,  14.000, MAT_PROP)
+    _add_aabb!(st,   1.850,   2.250,  0.000,  4.250,  23.000,  31.800, MAT_STEEL)
+    _add_aabb!(st,   1.850,   2.150,  4.250,  5.350, -29.000, -22.500, MAT_STEEL)
+    _add_aabb!(st,   1.850,   2.150,  4.250,  5.350, -19.500, -16.500, MAT_STEEL)
+    _add_aabb!(st,   1.600,   2.350,  4.250,  8.200, -31.800, -28.000, MAT_CONC)
+    _add_aabb!(st, -38.000,   2.000,  3.970,  4.250, -31.600, -15.500, MAT_PROP)
+    _add_aabb!(st, -34.420, -33.580,  0.000,  3.970, -16.500, -15.650, MAT_CONC)
+    _add_aabb!(st, -34.420, -33.580,  0.000,  3.970, -24.500, -23.650, MAT_CONC)
+    _add_aabb!(st, -22.420, -21.580,  0.000,  3.970, -16.500, -15.650, MAT_CONC)
+    _add_aabb!(st, -22.420, -21.580,  0.000,  3.970, -24.500, -23.650, MAT_CONC)
+    _add_aabb!(st, -10.420,  -9.580,  0.000,  3.970, -16.500, -15.650, MAT_CONC)
+    _add_aabb!(st, -10.420,  -9.580,  0.000,  3.970, -24.500, -23.650, MAT_CONC)
+    _add_aabb!(st,  -1.420,  -0.580,  0.000,  3.970, -16.500, -15.650, MAT_CONC)
+    _add_aabb!(st,  -1.420,  -0.580,  0.000,  3.970, -24.500, -23.650, MAT_CONC)
+    _add_aabb!(st, -38.000, -34.200,  4.250,  5.370, -15.800, -15.500, MAT_STEEL)
+    _add_aabb!(st, -30.200, -13.200,  4.250,  5.370, -15.800, -15.500, MAT_STEEL)
+    _add_aabb!(st,  -9.200,   1.850,  4.250,  5.370, -15.800, -15.500, MAT_STEEL)
+    _add_aabb!(st, -26.000, -22.000,  4.250,  5.370, -24.500, -24.160, MAT_WOOD)
+    _add_aabb!(st, -17.000, -13.000,  4.250,  5.370, -21.000, -20.660, MAT_WOOD)
+    _add_aabb!(st,  -7.500,  -4.000,  4.250,  5.370, -26.000, -25.660, MAT_STEEL)
+    _add_aabb!(st, -31.000, -28.000,  4.250,  5.370, -28.000, -27.660, MAT_WOOD)
+    _add_aabb!(st, -20.000, -19.660,  4.250,  6.250, -28.500, -23.500, MAT_STEEL)
+    _add_aabb!(st, -36.000, -33.000,  4.250,  5.370, -22.000, -21.660, MAT_WOOD)
+    _add_aabb!(st, -12.500,  -9.500,  4.250,  5.370, -28.500, -28.160, MAT_STEEL)
+    _add_aabb!(st,  -3.000,  -0.400,  4.250,  5.370, -21.000, -20.660, MAT_STEEL)
+    _add_aabb!(st, -25.000, -22.000,  4.250,  5.370, -18.800, -18.460, MAT_WOOD)
+    _add_aabb!(st, -10.000,  -7.000,  4.250,  5.370, -19.500, -19.160, MAT_WOOD)
+    _add_aabb!(st, -36.500, -36.160,  4.250,  5.370, -29.000, -26.000, MAT_WOOD)
+    _add_aabb!(st, -34.000, -30.400,  0.000,  0.327,  -7.192,  -6.500, MAT_PROP)
+    _add_aabb!(st, -34.000, -30.400,  0.274,  0.654,  -7.885,  -7.192, MAT_PROP)
+    _add_aabb!(st, -34.000, -30.400,  0.601,  0.981,  -8.577,  -7.885, MAT_PROP)
+    _add_aabb!(st, -34.000, -30.400,  0.928,  1.308,  -9.269,  -8.577, MAT_PROP)
+    _add_aabb!(st, -34.000, -30.400,  1.255,  1.635,  -9.962,  -9.269, MAT_PROP)
+    _add_aabb!(st, -34.000, -30.400,  1.582,  1.962, -10.654,  -9.962, MAT_PROP)
+    _add_aabb!(st, -34.000, -30.400,  1.908,  2.288, -11.346, -10.654, MAT_PROP)
+    _add_aabb!(st, -34.000, -30.400,  2.235,  2.615, -12.038, -11.346, MAT_PROP)
+    _add_aabb!(st, -34.000, -30.400,  2.562,  2.942, -12.731, -12.038, MAT_PROP)
+    _add_aabb!(st, -34.000, -30.400,  2.889,  3.269, -13.423, -12.731, MAT_PROP)
+    _add_aabb!(st, -34.000, -30.400,  3.216,  3.596, -14.115, -13.423, MAT_PROP)
+    _add_aabb!(st, -34.000, -30.400,  3.543,  3.923, -14.808, -14.115, MAT_PROP)
+    _add_aabb!(st, -34.000, -30.400,  3.870,  4.250, -15.500, -14.808, MAT_PROP)
+    _add_aabb!(st, -13.000,  -9.400,  0.000,  0.327,  -7.192,  -6.500, MAT_PROP)
+    _add_aabb!(st, -13.000,  -9.400,  0.274,  0.654,  -7.885,  -7.192, MAT_PROP)
+    _add_aabb!(st, -13.000,  -9.400,  0.601,  0.981,  -8.577,  -7.885, MAT_PROP)
+    _add_aabb!(st, -13.000,  -9.400,  0.928,  1.308,  -9.269,  -8.577, MAT_PROP)
+    _add_aabb!(st, -13.000,  -9.400,  1.255,  1.635,  -9.962,  -9.269, MAT_PROP)
+    _add_aabb!(st, -13.000,  -9.400,  1.582,  1.962, -10.654,  -9.962, MAT_PROP)
+    _add_aabb!(st, -13.000,  -9.400,  1.908,  2.288, -11.346, -10.654, MAT_PROP)
+    _add_aabb!(st, -13.000,  -9.400,  2.235,  2.615, -12.038, -11.346, MAT_PROP)
+    _add_aabb!(st, -13.000,  -9.400,  2.562,  2.942, -12.731, -12.038, MAT_PROP)
+    _add_aabb!(st, -13.000,  -9.400,  2.889,  3.269, -13.423, -12.731, MAT_PROP)
+    _add_aabb!(st, -13.000,  -9.400,  3.216,  3.596, -14.115, -13.423, MAT_PROP)
+    _add_aabb!(st, -13.000,  -9.400,  3.543,  3.923, -14.808, -14.115, MAT_PROP)
+    _add_aabb!(st, -13.000,  -9.400,  3.870,  4.250, -15.500, -14.808, MAT_PROP)
+    _add_aabb!(st,   2.000,   5.000,  3.970,  4.250, -22.500, -19.500, MAT_PROP)
+    _add_aabb!(st,   2.300,   5.000,  0.000,  0.327, -11.192, -10.500, MAT_PROP)
+    _add_aabb!(st,   2.300,   5.000,  0.274,  0.654, -11.885, -11.192, MAT_PROP)
+    _add_aabb!(st,   2.300,   5.000,  0.601,  0.981, -12.577, -11.885, MAT_PROP)
+    _add_aabb!(st,   2.300,   5.000,  0.928,  1.308, -13.269, -12.577, MAT_PROP)
+    _add_aabb!(st,   2.300,   5.000,  1.255,  1.635, -13.962, -13.269, MAT_PROP)
+    _add_aabb!(st,   2.300,   5.000,  1.582,  1.962, -14.654, -13.962, MAT_PROP)
+    _add_aabb!(st,   2.300,   5.000,  1.908,  2.288, -15.346, -14.654, MAT_PROP)
+    _add_aabb!(st,   2.300,   5.000,  2.235,  2.615, -16.038, -15.346, MAT_PROP)
+    _add_aabb!(st,   2.300,   5.000,  2.562,  2.942, -16.731, -16.038, MAT_PROP)
+    _add_aabb!(st,   2.300,   5.000,  2.889,  3.269, -17.423, -16.731, MAT_PROP)
+    _add_aabb!(st,   2.300,   5.000,  3.216,  3.596, -18.115, -17.423, MAT_PROP)
+    _add_aabb!(st,   2.300,   5.000,  3.543,  3.923, -18.808, -18.115, MAT_PROP)
+    _add_aabb!(st,   2.300,   5.000,  3.870,  4.250, -19.500, -18.808, MAT_PROP)
+    _add_aabb!(st, -38.500, -34.500,  0.000,  3.200,  -5.000,  -4.720, MAT_WOOD)
+    _add_aabb!(st, -31.000, -26.000,  0.000,  3.200,  -5.000,  -4.720, MAT_WOOD)
+    _add_aabb!(st, -38.500, -34.500,  0.000,  3.200,   7.720,   8.000, MAT_WOOD)
+    _add_aabb!(st, -31.000, -26.000,  0.000,  3.200,   7.720,   8.000, MAT_WOOD)
+    _add_aabb!(st, -38.500, -38.220,  0.000,  3.200,  -4.720,   0.000, MAT_WOOD)
+    _add_aabb!(st, -38.500, -38.220,  0.000,  3.200,   3.000,   7.720, MAT_WOOD)
+    _add_aabb!(st, -26.280, -26.000,  0.000,  3.200,  -4.720,  -1.500, MAT_WOOD)
+    _add_aabb!(st, -26.280, -26.000,  0.000,  3.200,   4.500,   7.720, MAT_WOOD)
+    _add_aabb!(st, -38.500, -26.000,  3.200,  3.480,  -5.000,   8.000, MAT_PROP)
+    _add_aabb!(st, -36.800, -35.800,  0.000,  1.120,  -3.000,   4.800, MAT_WOOD)
+    _add_aabb!(st, -31.500, -28.500,  0.000,  1.120,   0.200,   0.520, MAT_WOOD)
+    _add_aabb!(st, -31.500, -28.500,  0.000,  1.120,   3.600,   3.920, MAT_WOOD)
+    _add_aabb!(st, -38.500, -22.000,  0.000,  4.050,  14.000,  14.380, MAT_CONC)
+    _add_aabb!(st, -41.800, -38.500,  2.750,  4.050,  14.000,  14.380, MAT_CONC)
+    _add_aabb!(st, -22.380, -22.000,  2.750,  4.050,  14.380,  18.800, MAT_CONC)
+    _add_aabb!(st, -22.380, -22.000,  0.000,  4.250,  18.800,  31.800, MAT_CONC)
+    _add_aabb!(st, -26.000, -25.620,  0.000,  3.680,  14.380,  24.600, MAT_CONC)
+    _add_aabb!(st, -41.800, -37.200,  0.000,  3.680,  16.800,  17.180, MAT_CONC)
+    _add_aabb!(st, -41.800, -22.000,  3.680,  4.050,  14.000,  31.800, MAT_PROP)
+    _add_aabb!(st, -35.000, -27.500,  0.000,  1.080,  21.000,  24.500, MAT_STEEL)
+    _add_aabb!(st, -32.200, -30.200,  1.080,  2.550,  22.000,  23.500, MAT_STEEL)
+    _add_aabb!(st, -36.500, -31.500,  0.000,  1.120,  16.500,  16.860, MAT_STEEL)
+    _add_aabb!(st, -29.800, -26.500,  0.000,  1.120,  16.500,  16.860, MAT_STEEL)
+    _add_aabb!(st, -39.000, -35.500,  0.000,  1.120,  27.000,  27.360, MAT_STEEL)
+    _add_aabb!(st, -32.500, -28.500,  0.000,  1.120,  27.200,  27.560, MAT_STEEL)
+    _add_aabb!(st, -18.350, -18.050,  0.000,  2.350,  10.600,  11.400, MAT_STEEL)
+    _add_aabb!(st, -16.950, -16.650,  0.000,  2.350,  10.600,  11.400, MAT_STEEL)
+    _add_aabb!(st, -18.350, -16.650,  2.200,  2.550,  10.600,  11.400, MAT_PROP)
+    _add_aabb!(st, -15.050, -14.750,  0.000,  2.350,  10.600,  11.400, MAT_STEEL)
+    _add_aabb!(st, -13.650, -13.350,  0.000,  2.350,  10.600,  11.400, MAT_STEEL)
+    _add_aabb!(st, -15.050, -13.350,  2.200,  2.550,  10.600,  11.400, MAT_PROP)
+    _add_aabb!(st, -11.750, -11.450,  0.000,  2.350,  10.600,  11.400, MAT_STEEL)
+    _add_aabb!(st, -10.350, -10.050,  0.000,  2.350,  10.600,  11.400, MAT_STEEL)
+    _add_aabb!(st, -11.750, -10.050,  2.200,  2.550,  10.600,  11.400, MAT_PROP)
+    _add_aabb!(st,  -8.450,  -8.150,  0.000,  2.350,  10.600,  11.400, MAT_STEEL)
+    _add_aabb!(st,  -7.050,  -6.750,  0.000,  2.350,  10.600,  11.400, MAT_STEEL)
+    _add_aabb!(st,  -8.450,  -6.750,  2.200,  2.550,  10.600,  11.400, MAT_PROP)
+    _add_aabb!(st, -16.270, -15.430,  0.000,  1.120,   8.600,  13.400, MAT_STEEL)
+    _add_aabb!(st, -12.970, -12.130,  0.000,  1.120,   8.600,  13.400, MAT_STEEL)
+    _add_aabb!(st,  -9.670,  -8.830,  0.000,  1.120,   8.600,  13.400, MAT_STEEL)
+    _add_aabb!(st, -14.500, -10.500,  0.000,  1.150,  15.800,  16.180, MAT_STEEL)
+    _add_aabb!(st, -19.500, -16.000,  0.000,  1.250,   6.200,   6.480, MAT_STEEL)
+    _add_aabb!(st, -10.500,  -6.500,  0.000,  1.250,   6.200,   6.480, MAT_STEEL)
+    _add_aabb!(st, -16.000, -11.500,  0.000,  2.850,  21.500,  21.780, MAT_WOOD)
+    _add_aabb!(st,  -8.000,  -4.000,  0.000,  2.850,  21.500,  21.780, MAT_WOOD)
+    _add_aabb!(st, -16.000, -15.720,  0.000,  2.850,  21.780,  25.000, MAT_WOOD)
+    _add_aabb!(st, -16.000, -15.720,  0.000,  2.850,  28.200,  31.400, MAT_WOOD)
+    _add_aabb!(st,  -4.280,  -4.000,  0.000,  2.850,  21.780,  25.000, MAT_WOOD)
+    _add_aabb!(st,  -4.280,  -4.000,  0.000,  2.850,  28.200,  31.400, MAT_WOOD)
+    _add_aabb!(st, -16.000,  -4.000,  2.820,  3.050,  21.500,  31.400, MAT_PROP)
+    _add_aabb!(st, -15.000,  -4.000,  3.050,  4.100,  21.500,  21.780, MAT_STEEL)
+    _add_aabb!(st, -16.000, -15.660,  3.050,  5.300,  24.800,  31.400, MAT_CONC)
+    _add_aabb!(st, -13.800, -10.800,  0.000,  5.400,  -1.800,  -0.400, MAT_CONC)
+    _add_aabb!(st,  -4.280,  -4.000,  3.050,  4.100,  21.780,  28.800, MAT_STEEL)
+    _add_aabb!(st, -12.500,  -9.200,  3.050,  4.150,  27.700,  28.040, MAT_STEEL)
+    _add_aabb!(st, -13.800, -10.800,  0.000,  1.320,  24.400,  24.720, MAT_WOOD)
+    _add_aabb!(st,  -8.500,  -5.800,  0.000,  1.320,  24.400,  24.720, MAT_WOOD)
+    _add_aabb!(st, -12.500,  -7.500,  0.000,  1.120,  28.200,  28.560, MAT_WOOD)
+    _add_aabb!(st, -18.200, -16.000,  0.000,  0.305,  29.100,  29.800, MAT_PROP)
+    _add_aabb!(st, -18.200, -16.000,  0.230,  0.610,  28.400,  29.100, MAT_PROP)
+    _add_aabb!(st, -18.200, -16.000,  0.535,  0.915,  27.700,  28.400, MAT_PROP)
+    _add_aabb!(st, -18.200, -16.000,  0.840,  1.220,  27.000,  27.700, MAT_PROP)
+    _add_aabb!(st, -18.200, -16.000,  1.145,  1.525,  26.300,  27.000, MAT_PROP)
+    _add_aabb!(st, -18.200, -16.000,  1.450,  1.830,  25.600,  26.300, MAT_PROP)
+    _add_aabb!(st, -18.200, -16.000,  1.755,  2.135,  24.900,  25.600, MAT_PROP)
+    _add_aabb!(st, -18.200, -16.000,  2.060,  2.440,  24.200,  24.900, MAT_PROP)
+    _add_aabb!(st, -18.200, -16.000,  2.365,  2.745,  23.500,  24.200, MAT_PROP)
+    _add_aabb!(st, -18.200, -16.000,  2.670,  3.050,  22.800,  23.500, MAT_PROP)
+    _add_aabb!(st,  -4.100,  -3.620,  0.000,  3.050,  29.420,  30.180, MAT_LADDER)
+    _add_aabb!(st, -20.200, -17.200,  0.000,  1.120,  -8.400,  -8.000, MAT_STEEL)
+    _add_aabb!(st, -16.700, -16.300,  0.000,  1.120,  -5.500,  -2.500, MAT_STEEL)
+    _add_aabb!(st,  -8.000,  -5.000,  0.000,  1.120, -10.700, -10.300, MAT_STEEL)
+    _add_aabb!(st,  -2.200,  -1.800,  0.000,  1.120, -10.000,  -7.000, MAT_STEEL)
+    _add_aabb!(st, -23.000, -20.000,  0.000,  1.120,   1.800,   2.200, MAT_STEEL)
+    _add_aabb!(st,  -4.400,  -4.000,  0.000,  1.120,   7.000,  10.000, MAT_STEEL)
+    _add_aabb!(st, -22.000, -19.000,  0.000,  1.120, -22.700, -22.300, MAT_STEEL)
+    _add_aabb!(st, -28.700, -28.300,  0.000,  1.120, -21.500, -18.500, MAT_STEEL)
+    _add_aabb!(st,  -8.000,  -5.000,  0.000,  1.120, -22.700, -22.300, MAT_STEEL)
+    _add_aabb!(st, -17.000, -14.000,  0.000,  1.120, -27.700, -27.300, MAT_STEEL)
+    _add_aabb!(st, -34.200, -33.800,  0.000,  1.120, -28.000, -25.000, MAT_STEEL)
+    _add_aabb!(st, -21.400, -21.000,  0.000,  1.120,  22.800,  25.800, MAT_STEEL)
+    _add_aabb!(st,  -1.700,  -1.300,  0.000,  1.120,  18.000,  21.000, MAT_STEEL)
+    _add_aabb!(st, -26.000, -23.000,  0.000,  1.120,  10.300,  10.700, MAT_WOOD)
+    _add_aabb!(st, -14.000, -11.000,  0.000,  1.120,   1.600,   2.000, MAT_WOOD)
+    _add_aabb!(st,  -5.500,  -2.500,  0.000,  1.120, -14.200, -13.800, MAT_WOOD)
+    _add_aabb!(st, -39.000, -36.000,  0.000,  1.120, -13.700, -13.300, MAT_STEEL)
+    _add_aabb!(st, -39.700, -39.300,  0.000,  1.120, -27.000, -24.000, MAT_STEEL)
+    _add_aabb!(st, -29.500, -26.500,  0.000,  1.120, -28.700, -28.300, MAT_WOOD)
+    _add_aabb!(st, -11.500,  -8.500,  0.000,  1.120, -29.200, -28.800, MAT_STEEL)
+    _add_aabb!(st,  -2.200,  -1.800,  0.000,  1.120, -30.000, -27.000, MAT_STEEL)
+    _add_aabb!(st, -19.400, -16.400,  0.000,  1.120,  18.800,  19.200, MAT_STEEL)
+    _add_aabb!(st, -31.000, -28.000,  0.000,  1.120,  10.600,  11.000, MAT_WOOD)
+    _add_aabb!(st, -38.000, -35.000,  0.000,  1.120,  10.800,  11.200, MAT_STEEL)
+    _add_aabb!(st,  -2.700,   0.300,  0.000,  1.120,  27.800,  28.200, MAT_WOOD)
+    _add_aabb!(st,  -8.200,  -7.800,  0.000,  1.120,   0.000,   3.000, MAT_STEEL)
+    _add_aabb!(st,  -5.500,  -4.667,  0.000,  0.289,   1.000,   4.000, MAT_PROP)
+    _add_aabb!(st,  -4.667,  -3.833,  0.198,  0.578,   1.000,   4.000, MAT_PROP)
+    _add_aabb!(st,  -3.833,  -3.000,  0.487,  0.867,   1.000,   4.000, MAT_PROP)
+    _add_aabb!(st,  -3.000,  -2.167,  0.776,  1.156,   1.000,   4.000, MAT_PROP)
+    _add_aabb!(st,  -2.167,  -1.333,  1.064,  1.444,   1.000,   4.000, MAT_PROP)
+    _add_aabb!(st,  -1.333,  -0.500,  1.353,  1.733,   1.000,   4.000, MAT_PROP)
+    _add_aabb!(st,  -0.500,   0.333,  1.642,  2.022,   1.000,   4.000, MAT_PROP)
+    _add_aabb!(st,   0.333,   1.167,  1.931,  2.311,   1.000,   4.000, MAT_PROP)
+    _add_aabb!(st,   1.167,   2.000,  2.220,  2.600,   1.000,   4.000, MAT_PROP)
+    _add_aabb!(st,   2.000,  16.200,  2.400,  2.600,   0.500,   4.500, MAT_PROP)
+    _add_aabb!(st,   2.000,  16.200,  5.050,  5.280,   0.500,   4.500, MAT_PROP)
+    _add_aabb!(st,   2.000,  16.200,  2.600,  3.720,   0.500,   0.740, MAT_STEEL)
+    _add_aabb!(st,   2.000,  16.200,  2.600,  3.720,   4.260,   4.500, MAT_STEEL)
+    _add_aabb!(st,  12.100,  12.900,  0.000,  2.400,   2.100,   2.900, MAT_PROP)
+    _add_aabb!(st,  16.800,  21.200,  0.000,  2.420, -13.000,  15.000, MAT_PROP)
+    _add_aabb!(st,  16.200,  21.800,  2.400,  2.600, -13.200,  15.200, MAT_PROP)
+    _add_aabb!(st,  16.400,  21.600,  5.150,  5.450, -13.200,  15.200, MAT_PROP)
+    _add_aabb!(st,  16.050,  16.330,  2.600,  3.660, -13.200, -10.000, MAT_STEEL)
+    _add_aabb!(st,  16.050,  16.330,  4.420,  5.150, -13.200, -10.000, MAT_STEEL)
+    _add_aabb!(st,  16.050,  16.330,  3.660,  4.420, -13.200, -12.650, MAT_STEEL)
+    _add_aabb!(st,  16.050,  16.330,  3.660,  4.420, -10.550, -10.000, MAT_STEEL)
+    _add_aabb!(st,  16.050,  16.330,  2.600,  3.660,  -7.200,   0.600, MAT_STEEL)
+    _add_aabb!(st,  16.050,  16.330,  4.420,  5.150,  -7.200,   0.600, MAT_STEEL)
+    _add_aabb!(st,  16.050,  16.330,  3.660,  4.420,  -7.200,  -6.650, MAT_STEEL)
+    _add_aabb!(st,  16.050,  16.330,  3.660,  4.420,   0.050,   0.600, MAT_STEEL)
+    _add_aabb!(st,  16.050,  16.330,  2.600,  3.660,   4.400,  15.200, MAT_STEEL)
+    _add_aabb!(st,  16.050,  16.330,  4.420,  5.150,   4.400,  15.200, MAT_STEEL)
+    _add_aabb!(st,  16.050,  16.330,  3.660,  4.420,   4.400,   4.950, MAT_STEEL)
+    _add_aabb!(st,  16.050,  16.330,  3.660,  4.420,  14.650,  15.200, MAT_STEEL)
+    _add_aabb!(st,  21.670,  21.950,  2.600,  3.660, -13.200,   0.500, MAT_STEEL)
+    _add_aabb!(st,  21.670,  21.950,  4.420,  5.150, -13.200,   0.500, MAT_STEEL)
+    _add_aabb!(st,  21.670,  21.950,  3.660,  4.420, -13.200, -12.650, MAT_STEEL)
+    _add_aabb!(st,  21.670,  21.950,  3.660,  4.420,  -0.050,   0.500, MAT_STEEL)
+    _add_aabb!(st,  21.670,  21.950,  2.600,  3.660,   3.200,  11.200, MAT_STEEL)
+    _add_aabb!(st,  21.670,  21.950,  4.420,  5.150,   3.200,  11.200, MAT_STEEL)
+    _add_aabb!(st,  21.670,  21.950,  3.660,  4.420,   3.200,   3.750, MAT_STEEL)
+    _add_aabb!(st,  21.670,  21.950,  3.660,  4.420,  10.650,  11.200, MAT_STEEL)
+    _add_aabb!(st,  21.670,  21.950,  2.600,  3.660,  14.000,  15.200, MAT_STEEL)
+    _add_aabb!(st,  21.670,  21.950,  4.420,  5.150,  14.000,  15.200, MAT_STEEL)
+    _add_aabb!(st,  21.670,  21.950,  3.660,  4.420,  14.000,  15.200, MAT_STEEL)
+    _add_aabb!(st,  16.200,  21.800,  2.600,  5.150, -13.450, -13.150, MAT_STEEL)
+    _add_aabb!(st,  16.200,  21.800,  2.600,  5.150,  15.150,  15.450, MAT_STEEL)
+    _add_aabb!(st,  16.450,  17.750,  2.600,  3.650, -11.550, -10.850, MAT_WOOD)
+    _add_aabb!(st,  20.250,  21.550,  2.600,  3.650, -11.550, -10.850, MAT_WOOD)
+    _add_aabb!(st,  16.450,  17.750,  2.600,  3.650,  -5.350,  -4.650, MAT_WOOD)
+    _add_aabb!(st,  20.250,  21.550,  2.600,  3.650,  -5.350,  -4.650, MAT_WOOD)
+    _add_aabb!(st,  16.450,  17.750,  2.600,  3.650,  -2.350,  -1.650, MAT_WOOD)
+    _add_aabb!(st,  20.250,  21.550,  2.600,  3.650,  -2.350,  -1.650, MAT_WOOD)
+    _add_aabb!(st,  16.450,  17.750,  2.600,  3.650,   5.850,   6.550, MAT_WOOD)
+    _add_aabb!(st,  20.250,  21.550,  2.600,  3.650,   5.850,   6.550, MAT_WOOD)
+    _add_aabb!(st,  16.450,  17.750,  2.600,  3.650,   8.850,   9.550, MAT_WOOD)
+    _add_aabb!(st,  20.250,  21.550,  2.600,  3.650,   8.850,   9.550, MAT_WOOD)
+    _add_aabb!(st,  10.700,  12.900,  0.000,  2.350,  -3.300,   1.200, MAT_PROP)
+    _add_aabb!(st,  25.100,  27.300,  0.000,  2.000,  -3.300,   1.200, MAT_PROP)
+    _add_aabb!(st,  21.800,  33.500,  2.020,  2.250,  -1.500,   4.800, MAT_PROP)
+    _add_aabb!(st,   6.500,  16.200,  2.550,  2.820,  -2.200,   0.200, MAT_PROP)
+    _add_aabb!(st,  13.400,  16.200,  2.400,  2.600,  -9.800,  -7.200, MAT_PROP)
+    _add_aabb!(st,  13.400,  16.000,  0.000,  0.289, -16.200, -15.489, MAT_PROP)
+    _add_aabb!(st,  13.400,  16.000,  0.198,  0.578, -15.489, -14.778, MAT_PROP)
+    _add_aabb!(st,  13.400,  16.000,  0.487,  0.867, -14.778, -14.067, MAT_PROP)
+    _add_aabb!(st,  13.400,  16.000,  0.776,  1.156, -14.067, -13.356, MAT_PROP)
+    _add_aabb!(st,  13.400,  16.000,  1.064,  1.444, -13.356, -12.644, MAT_PROP)
+    _add_aabb!(st,  13.400,  16.000,  1.353,  1.733, -12.644, -11.933, MAT_PROP)
+    _add_aabb!(st,  13.400,  16.000,  1.642,  2.022, -11.933, -11.222, MAT_PROP)
+    _add_aabb!(st,  13.400,  16.000,  1.931,  2.311, -11.222, -10.511, MAT_PROP)
+    _add_aabb!(st,  13.400,  16.000,  2.220,  2.600, -10.511,  -9.800, MAT_PROP)
+    _add_aabb!(st,  21.800,  24.600,  2.400,  2.600,  11.400,  14.000, MAT_PROP)
+    _add_aabb!(st,  22.000,  24.600,  0.000,  0.289,  19.689,  20.400, MAT_PROP)
+    _add_aabb!(st,  22.000,  24.600,  0.198,  0.578,  18.978,  19.689, MAT_PROP)
+    _add_aabb!(st,  22.000,  24.600,  0.487,  0.867,  18.267,  18.978, MAT_PROP)
+    _add_aabb!(st,  22.000,  24.600,  0.776,  1.156,  17.556,  18.267, MAT_PROP)
+    _add_aabb!(st,  22.000,  24.600,  1.064,  1.444,  16.844,  17.556, MAT_PROP)
+    _add_aabb!(st,  22.000,  24.600,  1.353,  1.733,  16.133,  16.844, MAT_PROP)
+    _add_aabb!(st,  22.000,  24.600,  1.642,  2.022,  15.422,  16.133, MAT_PROP)
+    _add_aabb!(st,  22.000,  24.600,  1.931,  2.311,  14.711,  15.422, MAT_PROP)
+    _add_aabb!(st,  22.000,  24.600,  2.220,  2.600,  14.000,  14.711, MAT_PROP)
+    _add_aabb!(st,  28.000,  33.000,  0.000,  2.600,   6.800,  11.200, MAT_PROP)
+    _add_aabb!(st,  28.800,  32.200,  0.000,  1.380,  11.200,  13.000, MAT_STEEL)
+    _add_aabb!(st,  33.000,  35.400,  0.000,  0.289,  12.133,  12.800, MAT_PROP)
+    _add_aabb!(st,  33.000,  35.400,  0.198,  0.578,  11.467,  12.133, MAT_PROP)
+    _add_aabb!(st,  33.000,  35.400,  0.487,  0.867,  10.800,  11.467, MAT_PROP)
+    _add_aabb!(st,  33.000,  35.400,  0.776,  1.156,  10.133,  10.800, MAT_PROP)
+    _add_aabb!(st,  33.000,  35.400,  1.064,  1.444,   9.467,  10.133, MAT_PROP)
+    _add_aabb!(st,  33.000,  35.400,  1.353,  1.733,   8.800,   9.467, MAT_PROP)
+    _add_aabb!(st,  33.000,  35.400,  1.642,  2.022,   8.133,   8.800, MAT_PROP)
+    _add_aabb!(st,  33.000,  35.400,  1.931,  2.311,   7.467,   8.133, MAT_PROP)
+    _add_aabb!(st,  33.000,  35.400,  2.220,  2.600,   6.800,   7.467, MAT_PROP)
+    _add_aabb!(st,  28.800,  32.000,  2.220,  2.420,   4.800,   6.800, MAT_PROP)
+    _add_aabb!(st,  28.000,  28.320,  2.600,  3.680,   7.000,  11.000, MAT_STEEL)
+    _add_aabb!(st,  28.400,  32.800,  2.600,  3.680,  10.880,  11.200, MAT_STEEL)
+    _add_aabb!(st,  25.400,  28.200,  2.250,  3.300,  -0.320,   0.020, MAT_STEEL)
+    _add_aabb!(st,  31.200,  33.200,  2.250,  3.320,   1.840,   2.180, MAT_STEEL)
+    _add_aabb!(st, -26.000, -21.500,  0.000,  1.350, -14.500, -10.000, MAT_PROP)
+    _add_aabb!(st, -26.000, -23.200,  0.000,  0.338,  -7.150,  -6.200, MAT_PROP)
+    _add_aabb!(st, -26.000, -23.200,  0.295,  0.675,  -8.100,  -7.150, MAT_PROP)
+    _add_aabb!(st, -26.000, -23.200,  0.633,  1.013,  -9.050,  -8.100, MAT_PROP)
+    _add_aabb!(st, -26.000, -23.200,  0.970,  1.350, -10.000,  -9.050, MAT_PROP)
+    _add_aabb!(st, -25.800, -21.600,  1.350,  2.450, -14.500, -14.220, MAT_STEEL)
+    _add_aabb!(st,   7.000,  10.400,  0.000,  2.450, -20.500, -14.500, MAT_PROP)
+    _add_aabb!(st,   7.300,  10.100,  0.000,  1.350, -14.500, -12.600, MAT_STEEL)
+    _add_aabb!(st,   7.200,  10.200,  0.000,  1.300,  11.500,  14.200, MAT_STEEL)
+    _add_aabb!(st,   7.400,  10.000,  0.000,  1.250,  15.200,  18.200, MAT_STEEL)
+    _add_aabb!(st,   7.400,  10.000,  0.000,  1.250,  19.200,  22.200, MAT_STEEL)
+    _add_aabb!(st,  34.500,  34.760,  0.000,  2.330,  -5.400,   1.400, MAT_STEEL)
+    _add_aabb!(st,  37.240,  37.500,  0.000,  2.330,  -5.400,   1.400, MAT_STEEL)
+    _add_aabb!(st,  34.500,  37.500,  2.330,  2.550,  -5.400,   1.400, MAT_STEEL)
+    _add_aabb!(st,  33.500,  33.760,  0.000,  2.330,  15.100,  21.900, MAT_BLUE_CORR)
+    _add_aabb!(st,  36.240,  36.500,  0.000,  2.330,  15.100,  21.900, MAT_BLUE_CORR)
+    _add_aabb!(st,  33.500,  36.500,  2.330,  2.550,  15.100,  21.900, MAT_BLUE_CORR)
+    _add_aabb!(st,  12.400,  19.600,  0.000,  2.330,  25.000,  25.260, MAT_STEEL)
+    _add_aabb!(st,  12.400,  19.600,  0.000,  2.330,  27.740,  28.000, MAT_STEEL)
+    _add_aabb!(st,  12.400,  19.600,  2.330,  2.550,  25.000,  28.000, MAT_STEEL)
+    _add_aabb!(st,  22.200,  22.650,  0.000,  4.400, -27.600, -18.500, MAT_CONC)
+    _add_aabb!(st,  22.200,  22.650,  2.750,  4.400, -31.800, -27.600, MAT_CONC)
+    _add_aabb!(st,  17.400,  17.850,  0.000,  4.200, -31.800, -23.600, MAT_CONC)
+    _add_aabb!(st,  22.200,  35.400,  0.000,  4.200, -18.850, -18.400, MAT_CONC)
+    _add_aabb!(st,   5.600,   6.600,  0.000,  2.250,  23.200,  24.000, MAT_STEEL)
+    _add_aabb!(st,   8.600,   9.600,  0.000,  2.250, -27.500, -26.700, MAT_STEEL)
+    _add_aabb!(st,  38.000,  39.000,  0.000,  2.250,  -9.500,  -8.700, MAT_STEEL)
+    _add_aabb!(st,  37.500,  38.500,  0.000,  2.250,  22.800,  23.600, MAT_STEEL)
+    _add_aabb!(st, -14.600, -13.800,  0.000,  2.400, -10.000,  -9.200, MAT_STEEL)
+    _add_aabb!(st,  12.200,  13.000,  0.000,  2.400,  15.800,  16.600, MAT_STEEL)
+    _add_aabb!(st,  -3.600,  -2.800,  0.000,  2.400,  -1.400,  -0.600, MAT_STEEL)
+    _add_aabb!(st,  31.800,  41.850,  0.000,  4.200, -13.200, -12.600, MAT_STEEL)
+    _add_aabb!(st,  22.500,  39.500,  4.200,  4.550, -31.200, -18.800, MAT_PROP)
+    _add_aabb!(st,  29.000,  32.000,  0.000,  1.180, -22.500, -22.150, MAT_WOOD)
+    _add_aabb!(st,  35.500,  35.850,  0.000,  1.180, -26.000, -22.500, MAT_WOOD)
+    _add_aabb!(st,   4.600,   7.400,  0.000,  1.120, -27.800, -27.200, MAT_CONC)
+    _add_aabb!(st,  14.300,  14.700,  0.000,  1.180, -28.800, -26.200, MAT_WOOD)
+    _add_aabb!(st,  16.200,  18.800,  0.000,  1.180, -22.180, -21.820, MAT_STEEL)
+    _add_aabb!(st,  10.200,  12.800,  0.000,  1.180, -24.700, -24.300, MAT_WOOD)
+    _add_aabb!(st,   5.500,   6.100,  0.000,  1.120,  -7.900,  -5.100, MAT_CONC)
+    _add_aabb!(st,   9.200,  11.800,  0.000,  1.180,  -7.200,  -6.800, MAT_WOOD)
+    _add_aabb!(st,   5.100,   7.900,  0.000,  1.120,   6.500,   7.100, MAT_CONC)
+    _add_aabb!(st,  14.300,  14.700,  0.000,  1.180,   6.900,   9.500, MAT_WOOD)
+    _add_aabb!(st,   4.100,   6.900,  0.000,  1.120,  26.200,  26.800, MAT_CONC)
+    _add_aabb!(st,  24.300,  24.700,  0.000,  1.180,  25.200,  27.800, MAT_WOOD)
+    _add_aabb!(st,  28.100,  30.900,  0.000,  1.120,  22.200,  22.800, MAT_CONC)
+    _add_aabb!(st,  28.320,  28.680,  0.000,  1.180,  14.200,  16.800, MAT_STEEL)
+    _add_aabb!(st,  37.200,  39.800,  0.000,  1.180,   8.300,   8.700, MAT_WOOD)
+    _add_aabb!(st,  37.600,  40.400,  0.000,  1.120, -11.800, -11.200, MAT_CONC)
+    _add_aabb!(st,  32.300,  32.700,  0.000,  1.180, -10.800,  -8.200, MAT_WOOD)
+    _add_aabb!(st,  25.200,  27.800,  0.000,  1.180,  -7.680,  -7.320, MAT_STEEL)
+    _add_aabb!(st,  24.800,  25.200,  0.000,  1.180, -15.300, -12.700, MAT_WOOD)
+    _add_aabb!(st,  31.100,  33.900,  0.000,  1.120, -15.100, -14.500, MAT_CONC)
+    _add_aabb!(st,  28.200,  30.800,  0.000,  1.180,  -2.700,  -2.300, MAT_WOOD)
+    _add_aabb!(st,  14.200,  16.800,  0.000,  1.180,  19.320,  19.680, MAT_STEEL)
+    _add_aabb!(st,   6.000,   6.400,  0.000,  1.180,  15.200,  17.800, MAT_WOOD)
+    _add_aabb!(st,  23.400,  26.000,  0.000,  1.180, -26.700, -26.300, MAT_WOOD)
+    _add_aabb!(st,  37.100,  39.900,  0.000,  1.120,  25.200,  25.800, MAT_CONC)
+    _add_aabb!(st,  30.200,  32.800,  0.000,  1.180,  27.300,  27.700, MAT_WOOD)
+    _add_aabb!(st,  10.300,  10.700,  0.000,  1.180,  26.200,  28.800, MAT_WOOD)
+    _add_aabb!(st,  38.320,  38.680,  0.000,  1.180,   1.200,   3.800, MAT_STEEL)
+    _add_aabb!(st,  30.200,  32.800,  0.000,  1.180,   1.800,   2.200, MAT_WOOD)
+    _add_aabb!(st,   4.620,   4.980,  0.000,  1.180,  -1.100,   1.500, MAT_STEEL)
+    _add_aabb!(st,   8.200,  10.800,  0.000,  1.180,   2.300,   2.700, MAT_WOOD)
+    _add_aabb!(st,  14.300,  14.700,  0.000,  1.180,   1.200,   3.800, MAT_WOOD)
+    _add_aabb!(st,  11.400,  11.800,  0.000,  1.180, -10.800,  -8.200, MAT_WOOD)
+    _add_aabb!(st,   5.600,   8.200,  0.000,  1.180, -17.700, -17.300, MAT_WOOD)
+    _add_aabb!(st,   2.400,   5.000,  0.000,  1.180,  23.000,  23.400, MAT_WOOD)
+    _add_aabb!(st,   3.620,   3.980,  0.000,  1.180,  27.900,  30.500, MAT_STEEL)
+    _add_aabb!(st,  38.820,  39.180,  0.000,  1.180, -27.800, -25.200, MAT_STEEL)
+    _add_aabb!(st,  31.700,  34.300,  0.000,  1.180, -26.700, -26.300, MAT_WOOD)
+    _add_aabb!(st,  23.200,  25.800,  0.000,  1.180,  29.000,  29.400, MAT_WOOD)
+    _add_aabb!(st,  37.200,  39.800,  0.000,  1.180,  13.800,  14.200, MAT_WOOD)
+    _add_aabb!(st,  26.700,  29.300,  0.000,  1.180,  28.800,  29.200, MAT_WOOD)
+    _add_aabb!(st,   3.300,   3.700,  0.000,  1.180, -29.300, -26.700, MAT_WOOD)
+    _add_aabb!(st,  19.300,  19.700,  0.000,  1.180,  20.700,  23.300, MAT_WOOD)
+    _add_aabb!(st,  13.800,  14.200,  0.000,  1.180,  15.200,  17.800, MAT_WOOD)
+    _set_flag!(st, Int32(1), -17.800, 0.000, 17.600)
+    _set_flag!(st, Int32(2), -3.800, 0.000, -4.400)
+    _set_flag!(st, Int32(3), 20.500, 0.000, -16.500)
     return nothing
 end
 
@@ -1015,86 +1480,273 @@ end
 # =============================================================================
 function _build_boneyard_map!(st::SnapSimState)::Nothing
     st.brush_count = Int32(0)
-    _add_aabb!(st, -20.4, 20.4, -0.5, 0.0, -20.4, 20.4, MAT_SAND) # boneyard_floor
-    _add_aabb!(st, -20.4, 20.4, 0.0, 4.4, -20.4, -19.8, MAT_CONC) # perim_north
-    _add_aabb!(st, -20.4, 20.4, 0.0, 4.4, 19.8, 20.4, MAT_CONC) # perim_south
-    _add_aabb!(st, -20.4, -19.8, 0.0, 4.4, -20.4, 20.4, MAT_CONC) # perim_west
-    _add_aabb!(st, 19.8, 20.4, 0.0, 4.4, -20.4, 20.4, MAT_CONC) # perim_east
-    _add_aabb!(st, -19.5, -19.15, 0.0, 6.4, -9.0, 9.0, MAT_BLUE_CORR) # wh_west_wall
-    _add_aabb!(st, -10.85, -10.5, 0.0, 6.4, -9.0, -4.5, MAT_BLUE_CORR) # wh_east_n_pier
-    _add_aabb!(st, -10.85, -10.5, 0.0, 6.4, 4.5, 9.0, MAT_BLUE_CORR) # wh_east_s_pier
-    _add_aabb!(st, -10.85, -10.5, 4.8, 6.4, -4.5, 4.5, MAT_BLUE_CORR) # wh_east_header
-    _add_aabb!(st, -19.5, -16.2, 0.0, 6.4, -9.0, -8.65, MAT_BLUE_CORR) # wh_north_w_pier
-    _add_aabb!(st, -13.4, -10.5, 0.0, 6.4, -9.0, -8.65, MAT_BLUE_CORR) # wh_north_e_pier
-    _add_aabb!(st, -16.2, -13.4, 2.8, 6.4, -9.0, -8.65, MAT_BLUE_CORR) # wh_north_header
-    _add_aabb!(st, -19.5, -16.2, 0.0, 6.4, 8.65, 9.0, MAT_BLUE_CORR) # wh_south_w_pier
-    _add_aabb!(st, -13.4, -10.5, 0.0, 6.4, 8.65, 9.0, MAT_BLUE_CORR) # wh_south_e_pier
-    _add_aabb!(st, -16.2, -13.4, 2.8, 6.4, 8.65, 9.0, MAT_BLUE_CORR) # wh_south_header
-    _add_aabb!(st, -19.15, -10.85, 2.98, 3.2, -8.65, -3.5, MAT_STEEL) # wh_catwalk_deck
-    _add_aabb!(st, -16.8, -10.85, 3.2, 4.25, -3.75, -3.5, MAT_STEEL) # wh_catwalk_rail_s
-    _add_aabb!(st, -11.05, -10.85, 3.2, 4.25, -8.65, -4.5, MAT_STEEL) # wh_office_window_sill
-    _add_aabb!(st, -19.1, -17.0, 0.0, 0.32, 3.7, 4.5, MAT_PROP) # wh_stairs_s0
-    _add_aabb!(st, -19.1, -17.0, 0.28, 0.64, 2.9, 3.7, MAT_PROP) # wh_stairs_s1
-    _add_aabb!(st, -19.1, -17.0, 0.6, 0.96, 2.1, 2.9, MAT_PROP) # wh_stairs_s2
-    _add_aabb!(st, -19.1, -17.0, 0.92, 1.28, 1.3, 2.1, MAT_PROP) # wh_stairs_s3
-    _add_aabb!(st, -19.1, -17.0, 1.24, 1.6, 0.5, 1.3, MAT_PROP) # wh_stairs_s4
-    _add_aabb!(st, -19.1, -17.0, 1.56, 1.92, -0.3, 0.5, MAT_PROP) # wh_stairs_s5
-    _add_aabb!(st, -19.1, -17.0, 1.88, 2.24, -1.1, -0.3, MAT_PROP) # wh_stairs_s6
-    _add_aabb!(st, -19.1, -17.0, 2.2, 2.56, -1.9, -1.1, MAT_PROP) # wh_stairs_s7
-    _add_aabb!(st, -19.1, -17.0, 2.52, 2.88, -2.7, -1.9, MAT_PROP) # wh_stairs_s8
-    _add_aabb!(st, -19.1, -17.0, 2.84, 3.2, -3.5, -2.7, MAT_PROP) # wh_stairs_s9
-    _add_aabb!(st, -14.8, -12.6, 0.0, 1.24, 3.6, 5.8, MAT_WOOD) # wh_crate_s
-    _add_aabb!(st, 19.15, 19.5, 0.0, 6.4, -9.0, 9.0, MAT_CORR) # eh_east_wall
-    _add_aabb!(st, 10.5, 10.85, 0.0, 6.4, -9.0, -4.5, MAT_CORR) # eh_west_n_pier
-    _add_aabb!(st, 10.5, 10.85, 0.0, 6.4, 4.5, 9.0, MAT_CORR) # eh_west_s_pier
-    _add_aabb!(st, 10.5, 10.85, 4.8, 6.4, -4.5, 4.5, MAT_CORR) # eh_west_header
-    _add_aabb!(st, 10.5, 13.4, 0.0, 6.4, -9.0, -8.65, MAT_CORR) # eh_north_w_pier
-    _add_aabb!(st, 16.2, 19.5, 0.0, 6.4, -9.0, -8.65, MAT_CORR) # eh_north_e_pier
-    _add_aabb!(st, 13.4, 16.2, 2.8, 6.4, -9.0, -8.65, MAT_CORR) # eh_north_header
-    _add_aabb!(st, 10.5, 13.4, 0.0, 6.4, 8.65, 9.0, MAT_CORR) # eh_south_w_pier
-    _add_aabb!(st, 16.2, 19.5, 0.0, 6.4, 8.65, 9.0, MAT_CORR) # eh_south_e_pier
-    _add_aabb!(st, 13.4, 16.2, 2.8, 6.4, 8.65, 9.0, MAT_CORR) # eh_south_header
-    _add_aabb!(st, 10.85, 19.15, 2.98, 3.2, 3.5, 8.65, MAT_STEEL) # eh_catwalk_deck
-    _add_aabb!(st, 10.85, 16.8, 3.2, 4.25, 3.5, 3.75, MAT_STEEL) # eh_catwalk_rail_n
-    _add_aabb!(st, 17.0, 19.1, 0.0, 0.32, -4.5, -3.7, MAT_PROP) # eh_stairs_s0
-    _add_aabb!(st, 17.0, 19.1, 0.28, 0.64, -3.7, -2.9, MAT_PROP) # eh_stairs_s1
-    _add_aabb!(st, 17.0, 19.1, 0.6, 0.96, -2.9, -2.1, MAT_PROP) # eh_stairs_s2
-    _add_aabb!(st, 17.0, 19.1, 0.92, 1.28, -2.1, -1.3, MAT_PROP) # eh_stairs_s3
-    _add_aabb!(st, 17.0, 19.1, 1.24, 1.6, -1.3, -0.5, MAT_PROP) # eh_stairs_s4
-    _add_aabb!(st, 17.0, 19.1, 1.56, 1.92, -0.5, 0.3, MAT_PROP) # eh_stairs_s5
-    _add_aabb!(st, 17.0, 19.1, 1.88, 2.24, 0.3, 1.1, MAT_PROP) # eh_stairs_s6
-    _add_aabb!(st, 17.0, 19.1, 2.2, 2.56, 1.1, 1.9, MAT_PROP) # eh_stairs_s7
-    _add_aabb!(st, 17.0, 19.1, 2.52, 2.88, 1.9, 2.7, MAT_PROP) # eh_stairs_s8
-    _add_aabb!(st, 17.0, 19.1, 2.84, 3.2, 2.7, 3.5, MAT_PROP) # eh_stairs_s9
-    _add_aabb!(st, 12.2, 14.8, 0.0, 1.32, -6.2, -3.4, MAT_WOOD) # eh_crate_stack_n
-    _add_aabb!(st, 12.4, 14.4, 1.32, 2.38, -5.8, -3.8, MAT_WOOD) # eh_crate_top_n
-    _add_aabb!(st, -5.2, -1.8, 0.0, 2.55, -2.05, -1.55, MAT_PROP) # fus_n_w
-    _add_aabb!(st, 1.8, 5.2, 0.0, 2.55, -2.05, -1.55, MAT_PROP) # fus_n_e
-    _add_aabb!(st, -1.8, 1.8, 0.0, 1.08, -2.05, -1.55, MAT_PROP) # fus_n_win_sill
-    _add_aabb!(st, -5.2, -1.8, 0.0, 2.55, 1.55, 2.05, MAT_PROP) # fus_s_w
-    _add_aabb!(st, 1.8, 5.2, 0.0, 2.55, 1.55, 2.05, MAT_PROP) # fus_s_e
-    _add_aabb!(st, -1.8, 1.8, 0.0, 1.08, 1.55, 2.05, MAT_PROP) # fus_s_win_sill
-    _add_aabb!(st, -5.2, 5.2, 2.55, 3.05, -1.95, 1.95, MAT_PROP) # fus_roof
-    _add_aabb!(st, -4.6, 4.2, 0.0, 3.1, -14.8, -11.5, MAT_PROP) # broken_tail_fuselage
-    _add_aabb!(st, -7.45, -4.95, 0.0, 1.85, 9.35, 11.85, MAT_PROP) # jet_nacelle_0
-    _add_aabb!(st, 5.15, 7.65, 0.0, 1.85, 9.95, 12.45, MAT_PROP) # jet_nacelle_1
-    _add_aabb!(st, 5.75, 8.25, 0.0, 1.85, -8.45, -5.95, MAT_PROP) # jet_nacelle_2
-    _add_aabb!(st, -10.0, -5.6, 0.0, 1.38, -14.8, -12.8, MAT_PROP) # bent_wing_nw
-    _add_aabb!(st, -0.8, 4.0, 0.0, 1.38, 14.2, 16.2, MAT_PROP) # bent_wing_south
-    _add_aabb!(st, -3.35, -0.85, 0.0, 1.35, 9.92, 11.68, MAT_PROP) # yellow_forklift
-    _add_aabb!(st, -8.2, -5.8, 0.0, 1.22, -6.8, -4.6, MAT_WOOD) # yard_crate_nw
-    _add_aabb!(st, 5.6, 8.2, 0.0, 1.22, 4.8, 6.8, MAT_WOOD) # yard_crate_se
-    _add_aabb!(st, 12.2, 16.2, 0.0, 1.24, 14.2, 16.0, MAT_WOOD) # yard_crate_far_se
-    _add_aabb!(st, -16.2, -12.4, 0.0, 1.24, -16.4, -14.6, MAT_WOOD) # yard_crate_far_nw
-    _add_aabb!(st, -7.74, -7.06, 0.0, 0.94, 3.86, 4.54, MAT_PROP) # yard_drum_0
-    _add_aabb!(st, -7.04, -6.36, 0.0, 0.94, 4.36, 5.04, MAT_PROP) # yard_drum_1
-    _add_aabb!(st, 6.86, 7.54, 0.0, 0.94, -14.54, -13.86, MAT_PROP) # yard_drum_2
-    _add_aabb!(st, 7.66, 8.34, 0.0, 0.94, -14.14, -13.46, MAT_PROP) # yard_drum_3
-    _add_aabb!(st, -19.5, -10.5, 6.35, 6.6, -9.0, 9.0, MAT_PROP) # wh_roof_shelter
-    _add_aabb!(st, 10.5, 19.5, 6.35, 6.6, -9.0, 9.0, MAT_PROP) # eh_roof_shelter
-    _set_flag!(st, Int32(1), -14.8, 0.0, 0.0) # Flag A
-    _set_flag!(st, Int32(2), 0.0, 0.0, 0.0) # Flag B
-    _set_flag!(st, Int32(3), 14.8, 0.0, 0.0) # Flag C
+    st.arena_hx = 36.0
+    st.arena_hz = 28.0
+    _add_aabb!(st, -36.500,  36.500, -0.500,  0.000, -28.500,  28.500, MAT_CONC)
+    _add_aabb!(st, -36.000,  36.000,  0.000,  4.600, -28.220, -27.780, MAT_CONC)
+    _add_aabb!(st, -36.000,  36.000,  0.000,  4.600,  27.780,  28.220, MAT_CONC)
+    _add_aabb!(st, -36.220, -35.780,  0.000,  4.600, -28.000,  28.000, MAT_CONC)
+    _add_aabb!(st,  35.780,  36.220,  0.000,  4.600, -28.000,  28.000, MAT_CONC)
+    _add_aabb!(st, -28.000, -25.200,  0.000,  6.400, -15.000, -14.620, MAT_STEEL)
+    _add_aabb!(st, -18.800, -16.000,  0.000,  6.400, -15.000, -14.620, MAT_STEEL)
+    _add_aabb!(st, -25.200, -18.800,  4.800,  6.400, -15.000, -14.620, MAT_PROP)
+    _add_aabb!(st, -28.000, -25.200,  0.000,  6.400,   8.620,   9.000, MAT_STEEL)
+    _add_aabb!(st, -18.800, -16.000,  0.000,  6.400,   8.620,   9.000, MAT_STEEL)
+    _add_aabb!(st, -25.200, -18.800,  4.800,  6.400,   8.620,   9.000, MAT_PROP)
+    _add_aabb!(st, -28.000, -27.620,  0.000,  6.400, -14.620, -11.500, MAT_STEEL)
+    _add_aabb!(st, -28.000, -27.620,  0.000,  3.200, -11.500,  -8.500, MAT_STEEL)
+    _add_aabb!(st, -28.000, -27.620,  5.800,  6.400, -11.500,  -8.500, MAT_PROP)
+    _add_aabb!(st, -28.000, -27.620,  0.000,  6.400,  -8.500,  -2.500, MAT_STEEL)
+    _add_aabb!(st, -28.000, -27.620,  3.000,  6.400,  -2.500,   1.500, MAT_PROP)
+    _add_aabb!(st, -28.000, -27.620,  0.000,  6.400,   1.500,   8.620, MAT_STEEL)
+    _add_aabb!(st, -16.380, -16.000,  0.000,  6.400, -14.620, -10.500, MAT_STEEL)
+    _add_aabb!(st, -16.380, -16.000,  0.000,  3.200, -10.500,  -7.500, MAT_STEEL)
+    _add_aabb!(st, -16.340, -16.060,  3.200,  4.300, -10.500,  -0.500, MAT_STEEL)
+    _add_aabb!(st, -16.380, -16.000,  5.850,  6.400, -10.500,  -0.500, MAT_PROP)
+    _add_aabb!(st, -16.380, -16.000,  3.100,  6.400,  -0.500,   2.500, MAT_PROP)
+    _add_aabb!(st, -16.380, -16.000,  0.000,  6.400,   2.500,   8.620, MAT_STEEL)
+    _add_aabb!(st, -28.000, -24.000,  6.400,  6.660, -15.000,   9.000, MAT_PROP)
+    _add_aabb!(st, -20.000, -16.000,  6.400,  6.660, -15.000,   9.000, MAT_PROP)
+    _add_aabb!(st, -22.500, -16.400,  2.950,  3.200, -13.500,   0.500, MAT_PROP)
+    _add_aabb!(st, -27.600, -22.500,  2.950,  3.200, -13.500,  -7.500, MAT_PROP)
+    _add_aabb!(st, -22.500, -22.240,  3.200,  4.250,  -7.500,  -2.200, MAT_STEEL)
+    _add_aabb!(st, -19.500, -17.200,  3.200,  4.300, -11.500, -11.180, MAT_WOOD)
+    _add_aabb!(st, -22.400, -19.600,  0.000,  0.320,   6.170,   6.800, MAT_PROP)
+    _add_aabb!(st, -22.400, -19.600,  0.260,  0.640,   5.540,   6.170, MAT_PROP)
+    _add_aabb!(st, -22.400, -19.600,  0.580,  0.960,   4.910,   5.540, MAT_PROP)
+    _add_aabb!(st, -22.400, -19.600,  0.900,  1.280,   4.280,   4.910, MAT_PROP)
+    _add_aabb!(st, -22.400, -19.600,  1.220,  1.600,   3.650,   4.280, MAT_PROP)
+    _add_aabb!(st, -22.400, -19.600,  1.540,  1.920,   3.020,   3.650, MAT_PROP)
+    _add_aabb!(st, -22.400, -19.600,  1.860,  2.240,   2.390,   3.020, MAT_PROP)
+    _add_aabb!(st, -22.400, -19.600,  2.180,  2.560,   1.760,   2.390, MAT_PROP)
+    _add_aabb!(st, -22.400, -19.600,  2.500,  2.880,   1.130,   1.760, MAT_PROP)
+    _add_aabb!(st, -22.400, -19.600,  2.820,  3.200,   0.500,   1.130, MAT_PROP)
+    _add_aabb!(st, -30.600, -28.000,  2.950,  3.200, -11.500,  -8.500, MAT_PROP)
+    _add_aabb!(st, -30.600, -28.000,  0.000,  0.320,  -2.830,  -2.200, MAT_PROP)
+    _add_aabb!(st, -30.600, -28.000,  0.260,  0.640,  -3.460,  -2.830, MAT_PROP)
+    _add_aabb!(st, -30.600, -28.000,  0.580,  0.960,  -4.090,  -3.460, MAT_PROP)
+    _add_aabb!(st, -30.600, -28.000,  0.900,  1.280,  -4.720,  -4.090, MAT_PROP)
+    _add_aabb!(st, -30.600, -28.000,  1.220,  1.600,  -5.350,  -4.720, MAT_PROP)
+    _add_aabb!(st, -30.600, -28.000,  1.540,  1.920,  -5.980,  -5.350, MAT_PROP)
+    _add_aabb!(st, -30.600, -28.000,  1.860,  2.240,  -6.610,  -5.980, MAT_PROP)
+    _add_aabb!(st, -30.600, -28.000,  2.180,  2.560,  -7.240,  -6.610, MAT_PROP)
+    _add_aabb!(st, -30.600, -28.000,  2.500,  2.880,  -7.870,  -7.240, MAT_PROP)
+    _add_aabb!(st, -30.600, -28.000,  2.820,  3.200,  -8.500,  -7.870, MAT_PROP)
+    _add_aabb!(st, -26.400, -24.200,  0.000,  1.180,  -5.800,  -5.420, MAT_WOOD)
+    _add_aabb!(st, -26.400, -24.200,  0.000,  1.180,   2.800,   3.180, MAT_WOOD)
+    _add_aabb!(st, -18.880, -17.520,  0.000,  1.060,   5.180,   6.420, MAT_STEEL)
+    _add_aabb!(st,  16.000,  18.800,  0.000,  6.400,  -9.000,  -8.620, MAT_CORR)
+    _add_aabb!(st,  25.200,  28.000,  0.000,  6.400,  -9.000,  -8.620, MAT_CORR)
+    _add_aabb!(st,  18.800,  25.200,  4.800,  6.400,  -9.000,  -8.620, MAT_PROP)
+    _add_aabb!(st,  16.000,  18.800,  0.000,  6.400,  14.620,  15.000, MAT_CORR)
+    _add_aabb!(st,  25.200,  28.000,  0.000,  6.400,  14.620,  15.000, MAT_CORR)
+    _add_aabb!(st,  18.800,  25.200,  4.800,  6.400,  14.620,  15.000, MAT_PROP)
+    _add_aabb!(st,  27.620,  28.000,  0.000,  6.400,  -8.620,  -1.500, MAT_CORR)
+    _add_aabb!(st,  27.620,  28.000,  3.000,  6.400,  -1.500,   2.500, MAT_PROP)
+    _add_aabb!(st,  27.620,  28.000,  0.000,  6.400,   2.500,   8.500, MAT_CORR)
+    _add_aabb!(st,  27.620,  28.000,  0.000,  3.200,   8.500,  11.500, MAT_CORR)
+    _add_aabb!(st,  27.620,  28.000,  5.800,  6.400,   8.500,  11.500, MAT_PROP)
+    _add_aabb!(st,  27.620,  28.000,  0.000,  6.400,  11.500,  14.620, MAT_CORR)
+    _add_aabb!(st,  16.000,  16.380,  0.000,  6.400,  -8.620,  -2.500, MAT_CORR)
+    _add_aabb!(st,  16.000,  16.380,  3.100,  6.400,  -2.500,   0.500, MAT_PROP)
+    _add_aabb!(st,  16.060,  16.340,  3.200,  4.300,   0.500,  10.500, MAT_STEEL)
+    _add_aabb!(st,  16.000,  16.380,  5.850,  6.400,   0.500,  10.500, MAT_PROP)
+    _add_aabb!(st,  16.000,  16.380,  0.000,  3.200,   7.500,  10.500, MAT_CORR)
+    _add_aabb!(st,  16.000,  16.380,  0.000,  6.400,  10.500,  14.620, MAT_CORR)
+    _add_aabb!(st,  16.000,  28.000,  6.400,  6.660,  -9.000,  15.000, MAT_PROP)
+    _add_aabb!(st,  12.400,  16.000,  3.650,  3.920,  -8.500,  -0.500, MAT_PROP)
+    _add_aabb!(st,  16.400,  22.500,  2.950,  3.200,  -0.500,  13.500, MAT_PROP)
+    _add_aabb!(st,  22.500,  27.600,  2.950,  3.200,   7.500,  13.500, MAT_PROP)
+    _add_aabb!(st,  22.240,  22.500,  3.200,  4.250,   2.200,   7.500, MAT_STEEL)
+    _add_aabb!(st,  17.200,  19.500,  3.200,  4.300,  11.180,  11.500, MAT_WOOD)
+    _add_aabb!(st,  19.600,  22.400,  0.000,  0.320,  -6.800,  -6.170, MAT_PROP)
+    _add_aabb!(st,  19.600,  22.400,  0.260,  0.640,  -6.170,  -5.540, MAT_PROP)
+    _add_aabb!(st,  19.600,  22.400,  0.580,  0.960,  -5.540,  -4.910, MAT_PROP)
+    _add_aabb!(st,  19.600,  22.400,  0.900,  1.280,  -4.910,  -4.280, MAT_PROP)
+    _add_aabb!(st,  19.600,  22.400,  1.220,  1.600,  -4.280,  -3.650, MAT_PROP)
+    _add_aabb!(st,  19.600,  22.400,  1.540,  1.920,  -3.650,  -3.020, MAT_PROP)
+    _add_aabb!(st,  19.600,  22.400,  1.860,  2.240,  -3.020,  -2.390, MAT_PROP)
+    _add_aabb!(st,  19.600,  22.400,  2.180,  2.560,  -2.390,  -1.760, MAT_PROP)
+    _add_aabb!(st,  19.600,  22.400,  2.500,  2.880,  -1.760,  -1.130, MAT_PROP)
+    _add_aabb!(st,  19.600,  22.400,  2.820,  3.200,  -1.130,  -0.500, MAT_PROP)
+    _add_aabb!(st,  28.000,  30.600,  2.950,  3.200,   8.500,  11.500, MAT_PROP)
+    _add_aabb!(st,  28.000,  30.600,  0.000,  0.320,   2.200,   2.830, MAT_PROP)
+    _add_aabb!(st,  28.000,  30.600,  0.260,  0.640,   2.830,   3.460, MAT_PROP)
+    _add_aabb!(st,  28.000,  30.600,  0.580,  0.960,   3.460,   4.090, MAT_PROP)
+    _add_aabb!(st,  28.000,  30.600,  0.900,  1.280,   4.090,   4.720, MAT_PROP)
+    _add_aabb!(st,  28.000,  30.600,  1.220,  1.600,   4.720,   5.350, MAT_PROP)
+    _add_aabb!(st,  28.000,  30.600,  1.540,  1.920,   5.350,   5.980, MAT_PROP)
+    _add_aabb!(st,  28.000,  30.600,  1.860,  2.240,   5.980,   6.610, MAT_PROP)
+    _add_aabb!(st,  28.000,  30.600,  2.180,  2.560,   6.610,   7.240, MAT_PROP)
+    _add_aabb!(st,  28.000,  30.600,  2.500,  2.880,   7.240,   7.870, MAT_PROP)
+    _add_aabb!(st,  28.000,  30.600,  2.820,  3.200,   7.870,   8.500, MAT_PROP)
+    _add_aabb!(st,  23.950,  24.210,  0.000,  2.280,  -6.100,  -0.900, MAT_CORR)
+    _add_aabb!(st,  26.190,  26.450,  0.000,  2.280,  -6.100,  -0.900, MAT_CORR)
+    _add_aabb!(st,  23.950,  26.450,  2.280,  2.500,  -6.100,  -0.900, MAT_CORR)
+    _add_aabb!(st,  24.200,  26.400,  0.000,  1.180,   5.420,   5.800, MAT_WOOD)
+    _add_aabb!(st,  17.520,  18.880,  0.000,  1.060,  -6.420,  -5.180, MAT_STEEL)
+    _add_aabb!(st,  -2.600,  -2.320,  0.000,  1.200,  -7.600,  -2.200, MAT_STEEL)
+    _add_aabb!(st,  -2.600,  -2.320,  2.240,  2.850,  -7.600,  -2.200, MAT_STEEL)
+    _add_aabb!(st,  -2.600,  -2.320,  0.000,  1.200,   2.200,   7.600, MAT_STEEL)
+    _add_aabb!(st,  -2.600,  -2.320,  2.240,  2.850,   2.200,   7.600, MAT_STEEL)
+    _add_aabb!(st,  -2.600,  -2.320,  0.000,  2.850,  -7.600,  -6.800, MAT_STEEL)
+    _add_aabb!(st,  -2.600,  -2.320,  0.000,  2.850,   6.800,   7.600, MAT_STEEL)
+    _add_aabb!(st,   2.320,   2.600,  0.000,  1.200,  -7.600,  -2.200, MAT_STEEL)
+    _add_aabb!(st,   2.320,   2.600,  2.240,  2.850,  -7.600,  -2.200, MAT_STEEL)
+    _add_aabb!(st,   2.320,   2.600,  0.000,  1.200,   2.200,   7.600, MAT_STEEL)
+    _add_aabb!(st,   2.320,   2.600,  2.240,  2.850,   2.200,   7.600, MAT_STEEL)
+    _add_aabb!(st,   2.320,   2.600,  0.000,  2.850,  -7.600,  -6.800, MAT_STEEL)
+    _add_aabb!(st,   2.320,   2.600,  0.000,  2.850,   6.800,   7.600, MAT_STEEL)
+    _add_aabb!(st,  -2.200,   2.200,  2.820,  3.050,  -7.400,   7.400, MAT_PROP)
+    _add_aabb!(st,  -1.620,  -1.360,  2.720,  3.960,   1.800,   5.600, MAT_STEEL)
+    _add_aabb!(st,   1.360,   1.620,  2.720,  3.960,  -5.600,  -1.800, MAT_STEEL)
+    _add_aabb!(st,  -9.200,  -8.500,  0.000,  0.305,  -5.800,  -3.200, MAT_PROP)
+    _add_aabb!(st,  -8.500,  -7.800,  0.230,  0.610,  -5.800,  -3.200, MAT_PROP)
+    _add_aabb!(st,  -7.800,  -7.100,  0.535,  0.915,  -5.800,  -3.200, MAT_PROP)
+    _add_aabb!(st,  -7.100,  -6.400,  0.840,  1.220,  -5.800,  -3.200, MAT_PROP)
+    _add_aabb!(st,  -6.400,  -5.700,  1.145,  1.525,  -5.800,  -3.200, MAT_PROP)
+    _add_aabb!(st,  -5.700,  -5.000,  1.450,  1.830,  -5.800,  -3.200, MAT_PROP)
+    _add_aabb!(st,  -5.000,  -4.300,  1.755,  2.135,  -5.800,  -3.200, MAT_PROP)
+    _add_aabb!(st,  -4.300,  -3.600,  2.060,  2.440,  -5.800,  -3.200, MAT_PROP)
+    _add_aabb!(st,  -3.600,  -2.900,  2.365,  2.745,  -5.800,  -3.200, MAT_PROP)
+    _add_aabb!(st,  -2.900,  -2.200,  2.670,  3.050,  -5.800,  -3.200, MAT_PROP)
+    _add_aabb!(st,   8.500,   9.200,  0.000,  0.305,   3.200,   5.800, MAT_PROP)
+    _add_aabb!(st,   7.800,   8.500,  0.230,  0.610,   3.200,   5.800, MAT_PROP)
+    _add_aabb!(st,   7.100,   7.800,  0.535,  0.915,   3.200,   5.800, MAT_PROP)
+    _add_aabb!(st,   6.400,   7.100,  0.840,  1.220,   3.200,   5.800, MAT_PROP)
+    _add_aabb!(st,   5.700,   6.400,  1.145,  1.525,   3.200,   5.800, MAT_PROP)
+    _add_aabb!(st,   5.000,   5.700,  1.450,  1.830,   3.200,   5.800, MAT_PROP)
+    _add_aabb!(st,   4.300,   5.000,  1.755,  2.135,   3.200,   5.800, MAT_PROP)
+    _add_aabb!(st,   3.600,   4.300,  2.060,  2.440,   3.200,   5.800, MAT_PROP)
+    _add_aabb!(st,   2.900,   3.600,  2.365,  2.745,   3.200,   5.800, MAT_PROP)
+    _add_aabb!(st,   2.200,   2.900,  2.670,  3.050,   3.200,   5.800, MAT_PROP)
+    _add_aabb!(st,  -6.100,  -5.700,  0.000,  2.750,  -6.800,  -6.000, MAT_STEEL)
+    _add_aabb!(st,   5.700,   6.100,  0.000,  2.750,   6.000,   6.800, MAT_STEEL)
+    _add_aabb!(st, -11.500,  -5.500,  0.000,  1.140,   9.500,   9.780, MAT_STEEL)
+    _add_aabb!(st, -11.500,  -5.500,  2.060,  2.650,   9.500,   9.780, MAT_STEEL)
+    _add_aabb!(st, -11.500, -10.800,  1.140,  2.060,   9.500,   9.780, MAT_STEEL)
+    _add_aabb!(st,  -6.200,  -5.500,  1.140,  2.060,   9.500,   9.780, MAT_STEEL)
+    _add_aabb!(st, -11.500,  -5.500,  0.000,  1.140,  15.220,  15.500, MAT_STEEL)
+    _add_aabb!(st, -11.500,  -5.500,  2.060,  2.650,  15.220,  15.500, MAT_STEEL)
+    _add_aabb!(st, -11.500, -10.800,  1.140,  2.060,  15.220,  15.500, MAT_STEEL)
+    _add_aabb!(st,  -6.200,  -5.500,  1.140,  2.060,  15.220,  15.500, MAT_STEEL)
+    _add_aabb!(st, -11.500,  -5.500,  2.600,  2.850,   9.500,  15.500, MAT_PROP)
+    _add_aabb!(st,   5.500,  11.500,  0.000,  1.140, -15.500, -15.220, MAT_STEEL)
+    _add_aabb!(st,   5.500,  11.500,  2.060,  2.650, -15.500, -15.220, MAT_STEEL)
+    _add_aabb!(st,   5.500,   6.200,  1.140,  2.060, -15.500, -15.220, MAT_STEEL)
+    _add_aabb!(st,  10.800,  11.500,  1.140,  2.060, -15.500, -15.220, MAT_STEEL)
+    _add_aabb!(st,   5.500,  11.500,  0.000,  1.140,  -9.780,  -9.500, MAT_STEEL)
+    _add_aabb!(st,   5.500,  11.500,  2.060,  2.650,  -9.780,  -9.500, MAT_STEEL)
+    _add_aabb!(st,   5.500,   6.200,  1.140,  2.060,  -9.780,  -9.500, MAT_STEEL)
+    _add_aabb!(st,  10.800,  11.500,  1.140,  2.060,  -9.780,  -9.500, MAT_STEEL)
+    _add_aabb!(st,   5.500,  11.500,  2.600,  2.850, -15.500,  -9.500, MAT_PROP)
+    _add_aabb!(st,  -3.500,   5.500,  0.000,  1.400,  16.500,  19.800, MAT_PROP)
+    _add_aabb!(st,  -7.200,  -6.460,  0.000,  0.280,  16.800,  19.500, MAT_PROP)
+    _add_aabb!(st,  -6.460,  -5.720,  0.180,  0.560,  16.800,  19.500, MAT_PROP)
+    _add_aabb!(st,  -5.720,  -4.980,  0.460,  0.840,  16.800,  19.500, MAT_PROP)
+    _add_aabb!(st,  -4.980,  -4.240,  0.740,  1.120,  16.800,  19.500, MAT_PROP)
+    _add_aabb!(st,  -4.240,  -3.500,  1.020,  1.400,  16.800,  19.500, MAT_PROP)
+    _add_aabb!(st,   8.460,   9.200,  0.000,  0.280,  16.800,  19.500, MAT_PROP)
+    _add_aabb!(st,   7.720,   8.460,  0.180,  0.560,  16.800,  19.500, MAT_PROP)
+    _add_aabb!(st,   6.980,   7.720,  0.460,  0.840,  16.800,  19.500, MAT_PROP)
+    _add_aabb!(st,   6.240,   6.980,  0.740,  1.120,  16.800,  19.500, MAT_PROP)
+    _add_aabb!(st,   5.500,   6.240,  1.020,  1.400,  16.800,  19.500, MAT_PROP)
+    _add_aabb!(st,  -0.600,   2.400,  1.400,  2.520,  18.000,  18.350, MAT_WOOD)
+    _add_aabb!(st,  -6.220,  -5.380,  0.000, 12.200, -22.420, -21.580, MAT_PROP)
+    _add_aabb!(st,  -6.220,  -5.380,  0.000, 12.200, -16.820, -15.980, MAT_PROP)
+    _add_aabb!(st,   5.380,   6.220,  0.000, 12.200, -22.420, -21.580, MAT_PROP)
+    _add_aabb!(st,   5.380,   6.220,  0.000, 12.200, -16.820, -15.980, MAT_PROP)
+    _add_aabb!(st,  -5.500,   3.500,  0.000,  1.400, -19.800, -16.500, MAT_PROP)
+    _add_aabb!(st,  -9.200,  -8.460,  0.000,  0.280, -19.500, -16.800, MAT_PROP)
+    _add_aabb!(st,  -8.460,  -7.720,  0.180,  0.560, -19.500, -16.800, MAT_PROP)
+    _add_aabb!(st,  -7.720,  -6.980,  0.460,  0.840, -19.500, -16.800, MAT_PROP)
+    _add_aabb!(st,  -6.980,  -6.240,  0.740,  1.120, -19.500, -16.800, MAT_PROP)
+    _add_aabb!(st,  -6.240,  -5.500,  1.020,  1.400, -19.500, -16.800, MAT_PROP)
+    _add_aabb!(st,   6.460,   7.200,  0.000,  0.280, -19.500, -16.800, MAT_PROP)
+    _add_aabb!(st,   5.720,   6.460,  0.180,  0.560, -19.500, -16.800, MAT_PROP)
+    _add_aabb!(st,   4.980,   5.720,  0.460,  0.840, -19.500, -16.800, MAT_PROP)
+    _add_aabb!(st,   4.240,   4.980,  0.740,  1.120, -19.500, -16.800, MAT_PROP)
+    _add_aabb!(st,   3.500,   4.240,  1.020,  1.400, -19.500, -16.800, MAT_PROP)
+    _add_aabb!(st,  -2.400,   0.600,  1.400,  2.520, -18.350, -18.000, MAT_WOOD)
+    _add_aabb!(st, -32.200, -16.000,  0.000,  4.400,  16.800,  17.250, MAT_CONC)
+    _add_aabb!(st, -35.800, -32.200,  2.750,  4.400,  16.800,  17.250, MAT_CONC)
+    _add_aabb!(st, -35.800, -29.400,  0.000,  4.100,  12.600,  13.050, MAT_CONC)
+    _add_aabb!(st, -16.450, -16.000,  0.000,  4.400,  16.800,  23.800, MAT_CONC)
+    _add_aabb!(st, -16.450, -16.000,  2.750,  4.400,  23.800,  27.800, MAT_CONC)
+    _add_aabb!(st, -11.800, -11.350,  0.000,  3.800,  21.800,  27.800, MAT_CONC)
+    _add_aabb!(st, -35.600, -16.000,  4.350,  4.650,  17.000,  27.800, MAT_PROP)
+    _add_aabb!(st, -26.000, -23.000,  0.000,  1.180,  21.500,  21.860, MAT_WOOD)
+    _add_aabb!(st, -21.680, -20.320,  0.000,  1.060,  18.580,  19.820, MAT_STEEL)
+    _add_aabb!(st, -32.200, -31.800,  0.000,  1.180,  22.800,  24.400, MAT_WOOD)
+    _add_aabb!(st, -28.800, -26.800,  0.000,  1.180,  22.800,  23.200, MAT_WOOD)
+    _add_aabb!(st, -29.200, -28.200,  0.000,  2.250,  11.200,  12.000, MAT_STEEL)
+    _add_aabb!(st,  16.000,  32.200,  0.000,  4.400, -17.250, -16.800, MAT_CONC)
+    _add_aabb!(st,  32.200,  35.800,  2.750,  4.400, -17.250, -16.800, MAT_CONC)
+    _add_aabb!(st,  29.400,  35.800,  0.000,  4.100, -13.050, -12.600, MAT_CONC)
+    _add_aabb!(st,  16.000,  16.450,  0.000,  4.400, -23.800, -16.800, MAT_CONC)
+    _add_aabb!(st,  16.000,  16.450,  2.750,  4.400, -27.800, -23.800, MAT_CONC)
+    _add_aabb!(st,  11.350,  11.800,  0.000,  3.800, -27.800, -21.800, MAT_CONC)
+    _add_aabb!(st,  16.000,  35.600,  4.350,  4.650, -27.800, -17.000, MAT_PROP)
+    _add_aabb!(st,  23.000,  26.000,  0.000,  1.180, -21.860, -21.500, MAT_WOOD)
+    _add_aabb!(st,  20.320,  21.680,  0.000,  1.060, -19.820, -18.580, MAT_STEEL)
+    _add_aabb!(st,  31.800,  32.200,  0.000,  1.180, -24.400, -22.800, MAT_WOOD)
+    _add_aabb!(st,  26.800,  28.800,  0.000,  1.180, -23.200, -22.800, MAT_WOOD)
+    _add_aabb!(st,  28.200,  29.200,  0.000,  2.250, -12.000, -11.200, MAT_STEEL)
+    _add_aabb!(st, -14.900,  -8.100,  0.000,  2.330, -23.900, -23.640, MAT_CORR)
+    _add_aabb!(st, -14.900,  -8.100,  0.000,  2.330, -21.360, -21.100, MAT_CORR)
+    _add_aabb!(st, -14.900,  -8.100,  2.330,  2.550, -23.900, -21.100, MAT_CORR)
+    _add_aabb!(st,   8.100,  14.900,  0.000,  2.330,  21.100,  21.360, MAT_CORR)
+    _add_aabb!(st,   8.100,  14.900,  0.000,  2.330,  23.640,  23.900, MAT_CORR)
+    _add_aabb!(st,   8.100,  14.900,  2.330,  2.550,  21.100,  23.900, MAT_CORR)
+    _add_aabb!(st, -33.550, -30.850,  0.000,  1.180, -22.180, -21.820, MAT_WOOD)
+    _add_aabb!(st,  30.850,  33.550,  0.000,  1.180,  21.820,  22.180, MAT_WOOD)
+    _add_aabb!(st, -33.200, -30.400,  0.000,  1.120, -15.800, -15.200, MAT_CONC)
+    _add_aabb!(st,  30.400,  33.200,  0.000,  1.120,  15.200,  15.800, MAT_CONC)
+    _add_aabb!(st, -33.160, -32.840,  0.000,  1.200,  -9.350,  -6.650, MAT_STEEL)
+    _add_aabb!(st,  32.840,  33.160,  0.000,  1.200,   6.650,   9.350, MAT_STEEL)
+    _add_aabb!(st, -32.880, -31.520,  0.000,  1.060,   0.880,   2.120, MAT_STEEL)
+    _add_aabb!(st,  31.520,  32.880,  0.000,  1.060,  -2.120,  -0.880, MAT_STEEL)
+    _add_aabb!(st, -33.550, -30.850,  0.000,  1.180,   7.320,   7.680, MAT_WOOD)
+    _add_aabb!(st,  30.850,  33.550,  0.000,  1.180,  -7.680,  -7.320, MAT_WOOD)
+    _add_aabb!(st, -34.600, -31.800,  0.000,  1.120,   9.900,  10.500, MAT_CONC)
+    _add_aabb!(st,  31.800,  34.600,  0.000,  1.120, -10.500,  -9.900, MAT_CONC)
+    _add_aabb!(st, -24.680, -24.320,  0.000,  1.180, -23.850, -21.150, MAT_WOOD)
+    _add_aabb!(st,  24.320,  24.680,  0.000,  1.180,  21.150,  23.850, MAT_WOOD)
+    _add_aabb!(st, -20.400, -17.600,  0.000,  1.120, -23.800, -23.200, MAT_CONC)
+    _add_aabb!(st,  17.600,  20.400,  0.000,  1.120,  23.200,  23.800, MAT_CONC)
+    _add_aabb!(st, -15.660, -15.340,  0.000,  1.200, -20.850, -18.150, MAT_STEEL)
+    _add_aabb!(st,  15.340,  15.660,  0.000,  1.200,  18.150,  20.850, MAT_STEEL)
+    _add_aabb!(st, -22.850, -20.150,  0.000,  1.180,  12.820,  13.180, MAT_WOOD)
+    _add_aabb!(st,  20.150,  22.850,  0.000,  1.180, -13.180, -12.820, MAT_WOOD)
+    _add_aabb!(st, -12.900, -10.100,  0.000,  1.120, -13.800, -13.200, MAT_CONC)
+    _add_aabb!(st,  10.100,  12.900,  0.000,  1.120,  13.200,  13.800, MAT_CONC)
+    _add_aabb!(st, -11.980, -11.620,  0.000,  1.180,  -9.850,  -7.150, MAT_WOOD)
+    _add_aabb!(st,  11.620,  11.980,  0.000,  1.180,   7.150,   9.850, MAT_WOOD)
+    _add_aabb!(st, -12.850, -10.150,  0.000,  1.200,   1.040,   1.360, MAT_STEEL)
+    _add_aabb!(st,  10.150,  12.850,  0.000,  1.200,  -1.360,  -1.040, MAT_STEEL)
+    _add_aabb!(st, -12.480, -11.120,  0.000,  1.060,   5.180,   6.420, MAT_STEEL)
+    _add_aabb!(st,  11.120,  12.480,  0.000,  1.060,  -6.420,  -5.180, MAT_STEEL)
+    _add_aabb!(st,  -8.150,  -5.450,  0.000,  1.180,  -9.980,  -9.620, MAT_WOOD)
+    _add_aabb!(st,   5.450,   8.150,  0.000,  1.180,   9.620,   9.980, MAT_WOOD)
+    _add_aabb!(st,  -6.800,  -6.200,  0.000,  1.120,   1.400,   4.200, MAT_CONC)
+    _add_aabb!(st,   6.200,   6.800,  0.000,  1.120,  -4.200,  -1.400, MAT_CONC)
+    _add_aabb!(st,  -3.150,  -0.450,  0.000,  1.200, -11.960, -11.640, MAT_STEEL)
+    _add_aabb!(st,   0.450,   3.150,  0.000,  1.200,  11.640,  11.960, MAT_STEEL)
+    _add_aabb!(st,  -2.850,  -0.150,  0.000,  1.180,  11.820,  12.180, MAT_WOOD)
+    _add_aabb!(st,   0.150,   2.850,  0.000,  1.180, -12.180, -11.820, MAT_WOOD)
+    _add_aabb!(st,  -1.400,   1.400,  0.000,  1.120,  23.500,  24.100, MAT_CONC)
+    _add_aabb!(st,  -1.400,   1.400,  0.000,  1.120, -24.100, -23.500, MAT_CONC)
+    _add_aabb!(st,  -8.980,  -8.620,  0.000,  1.180,  22.150,  24.850, MAT_WOOD)
+    _add_aabb!(st,   8.620,   8.980,  0.000,  1.180, -24.850, -22.150, MAT_WOOD)
+    _add_aabb!(st,   6.150,   8.850,  0.000,  1.200,  10.340,  10.660, MAT_STEEL)
+    _add_aabb!(st,  -8.850,  -6.150,  0.000,  1.200, -10.660, -10.340, MAT_STEEL)
+    _add_aabb!(st,   9.820,  11.180,  0.000,  1.060,  -4.820,  -3.580, MAT_STEEL)
+    _add_aabb!(st, -11.180,  -9.820,  0.000,  1.060,   3.580,   4.820, MAT_STEEL)
+    _add_aabb!(st,  -6.880,  -5.520,  0.000,  1.060, -25.220, -23.980, MAT_STEEL)
+    _add_aabb!(st,   5.520,   6.880,  0.000,  1.060,  23.980,  25.220, MAT_STEEL)
+    _set_flag!(st, Int32(1), -21.500, 0.000, -3.000)
+    _set_flag!(st, Int32(2), 0.000, 0.000, 0.000)
+    _set_flag!(st, Int32(3), 21.500, 0.000, 3.000)
     return nothing
 end
 
@@ -1122,8 +1774,10 @@ function _clear_waypoints!(st::SnapSimState)::Nothing
     while i <= SNAP_NUM_WPS
         @inbounds st.wp_deg[i] = Int32(0)
         @inbounds st.wp_ladder[i] = Int32(0)
+        @inbounds st.wp_spawn_ok[i] = Int32(1)
         i += Int32(1)
     end
+    st.wp_count = Int32(30)
     j = Int32(1)
     tot = SNAP_NUM_WPS * SNAP_WP_MAX_DEG
     while j <= tot
@@ -1135,248 +1789,443 @@ end
 
 function _build_waypoints!(st::SnapSimState)::Nothing
     _clear_waypoints!(st)
+    st.wp_count = Int32(48)
     wx = st.wp_x; wy = st.wp_y; wz = st.wp_z
-    wl = st.wp_ladder
-
+    wl = st.wp_ladder; wok = st.wp_spawn_ok
     @inbounds begin
-        # Ground Ring & Mid Lanes (1..16)
-        wx[1]  = -15.0; wy[1]  = 0.42; wz[1]  =  -7.75  # NW Oil Derrick pipe foot
-        wx[2]  = -14.2; wy[2]  = 0.0;  wz[2]  =   4.4   # Inside Hollow South Blue Container
-        wx[3]  = -16.5; wy[3]  = 0.0;  wz[3]  =  17.5   # SW Loading Dock
-        wx[4]  =  -8.5; wy[4]  = 0.0;  wz[4]  =  15.5   # South-West lane
-        wx[5]  =   0.2; wy[5]  = 0.0;  wz[5]  =  16.8   # South behind Control Room
-        wx[6]  =   8.2; wy[6]  = 0.0;  wz[6]  =  17.4   # SE Fuel Depot South
-        wx[7]  =  17.6; wy[7]  = 0.0;  wz[7]  =   7.8   # East lane South
-        wx[8]  =  17.4; wy[8]  = 0.0;  wz[8]  =  -3.5   # East lane North
-        wx[9]  =  16.8; wy[9]  = 0.0;  wz[9]  = -17.2   # NE Front Gate
-        wx[10] =   6.5; wy[10] = 0.0;  wz[10] = -16.8   # North Pipeline East ground
-        wx[11] =  -6.5; wy[11] = 0.0;  wz[11] = -16.8   # North Pipeline West ground
-        wx[12] =  -9.4; wy[12] = 0.0;  wz[12] =  -2.2   # West Mid Yard
-        wx[13] =   9.2; wy[13] = 0.0;  wz[13] =  -2.2   # East Mid Yard
-        wx[14] =   7.8; wy[14] = 0.0;  wz[14] =   6.2   # Maintenance
-        wx[15] =  -9.2; wy[15] = 0.0;  wz[15] =   6.8   # Generators West
-        wx[16] =   0.0; wy[16] = 0.0;  wz[16] =  -6.8   # North of Tower ground
-
-        # Ladder Bases, Multi-Tier Tower Decks, Elevated Pipes, Containers & Hollow Rooms (17..30)
-        wx[17] =   0.0; wy[17] = 0.0;  wz[17] =   4.3   # South Main Tower Ladder Base
-        wl[17] = Int32(1)
-        wx[18] =   4.3; wy[18] = 0.0;  wz[18] =   1.6   # East Side Ladder Base
-        wl[18] = Int32(2)
-        wx[19] =   0.0; wy[19] = 2.55; wz[19] =   2.2   # Mid Tower Deck South (Ladder 1)
-        wl[19] = Int32(1)
-        wx[20] =   2.2; wy[20] = 2.55; wz[20] =   1.6   # Mid Tower Deck East (Ladder 2)
-        wl[20] = Int32(2)
-        wx[21] =  -2.3; wy[21] = 2.55; wz[21] =   0.0   # Mid Tower Deck West (West Pipe top)
-        wx[22] =   0.0; wy[22] = 2.55; wz[22] =  -2.3   # Mid Tower Deck North (North Pipeline bridge)
-        wx[23] =   0.0; wy[23] = 5.35; wz[23] =   1.9   # Top Tower Sniper Nest South (Ladder 1)
-        wl[23] = Int32(1)
-        wx[24] =   1.5; wy[24] = 5.35; wz[24] =   0.6   # Top Tower Sniper Nest East
-        wx[25] =   0.0; wy[25] = 2.55; wz[25] = -12.8   # North Elevated Pipeline Center
-        wx[26] =  -8.5; wy[26] = 2.55; wz[26] = -12.8   # North Elevated Pipeline West
-        wx[27] = -14.8; wy[27] = 2.45; wz[27] = -14.8   # NW Oil Derrick Elevated Deck
-        wx[28] =  -8.55; wy[28] = 0.42; wz[28] =  0.0   # West Exhaust Pipe Ramp Foot
-        wx[29] =   0.2; wy[29] = 0.0;  wz[29] =  11.4   # Inside Hollow Control Room
-        wx[30] =  13.0; wy[30] = 0.0;  wz[30] =  -7.8   # Inside Hollow Comms Shack
+        wx[ 1] = -18.000; wy[ 1] =  0.000; wz[ 1] =  20.500
+        wx[ 2] = -21.500; wy[ 2] =  0.000; wz[ 2] =  12.200
+        wx[ 3] = -12.000; wy[ 3] =  0.000; wz[ 3] =  21.200
+        wx[ 4] = -14.200; wy[ 4] =  0.000; wz[ 4] =   5.500
+        wx[ 5] = -18.500; wy[ 5] =  0.000; wz[ 5] =   1.300
+        wx[ 6] = -14.200; wy[ 6] =  0.000; wz[ 6] =  -5.500
+        wx[ 7] = -20.600; wy[ 7] =  0.000; wz[ 7] =  -8.200
+        wx[ 8] = -15.000; wy[ 8] =  0.000; wz[ 8] = -14.500
+        wx[ 9] = -15.000; wy[ 9] =  0.000; wz[ 9] = -18.800
+        wx[10] =  -8.200; wy[10] =  0.000; wz[10] = -15.500
+        wx[11] =  -1.000; wy[11] =  0.000; wz[11] = -15.600
+        wx[12] =   6.500; wy[12] =  0.000; wz[12] = -15.500
+        wx[13] =  12.000; wy[13] =  0.000; wz[13] = -21.200
+        wx[14] =  18.000; wy[14] =  0.000; wz[14] = -20.500
+        wx[15] =  21.500; wy[15] =  0.000; wz[15] = -12.200
+        wx[16] =  14.200; wy[16] =  0.000; wz[16] =  -5.500
+        wx[17] =  18.500; wy[17] =  0.000; wz[17] =   6.500
+        wx[18] =  14.200; wy[18] =  0.000; wz[18] =   5.500
+        wx[19] =  20.600; wy[19] =  0.000; wz[19] =   8.200
+        wx[20] =  15.000; wy[20] =  0.000; wz[20] =  14.500
+        wx[21] =  15.000; wy[21] =  0.000; wz[21] =  18.800
+        wx[22] =   8.200; wy[22] =  0.000; wz[22] =  15.500
+        wx[23] =   1.000; wy[23] =  0.000; wz[23] =  15.600
+        wx[24] =  -6.500; wy[24] =  0.000; wz[24] =  15.500
+        wx[25] =   0.000; wy[25] =  0.000; wz[25] =   0.000
+        wx[26] =   0.000; wy[26] =  0.000; wz[26] =  11.200
+        wx[27] =  11.200; wy[27] =  0.000; wz[27] =  -2.000
+        wx[28] =  -6.000; wy[28] =  0.000; wz[28] =   3.850
+        wx[29] =   0.000; wy[29] =  0.000; wz[29] =  -7.800
+        wx[30] =  -7.000; wy[30] =  0.000; wz[30] =   6.200
+        wx[31] =   7.000; wy[31] =  0.000; wz[31] =  -6.200
+        wx[32] =  -7.800; wy[32] =  0.000; wz[32] =  -7.800
+        wx[33] =   7.800; wy[33] =  0.000; wz[33] =   7.800
+        wx[34] =   0.000; wy[34] =  2.650; wz[34] =   3.400
+        wx[35] =   3.200; wy[35] =  2.650; wz[35] =  -2.000
+        wx[36] =  -3.600; wy[36] =  2.650; wz[36] =   3.850
+        wx[37] =   3.200; wy[37] =  2.650; wz[37] =   1.200
+        wx[38] =  -3.200; wy[38] =  4.150; wz[38] =  -2.000
+        wx[39] =   0.400; wy[39] =  5.650; wz[39] =   0.400
+        wx[40] =   2.400; wy[40] =  5.650; wz[40] =   1.200
+        wx[41] = -21.500; wy[41] =  1.550; wz[41] = -13.500
+        wx[42] = -15.000; wy[42] =  3.000; wz[42] = -14.500
+        wx[43] =  21.500; wy[43] =  1.550; wz[43] =  13.500
+        wx[44] =  15.000; wy[44] =  3.000; wz[44] =  14.500
+        wx[45] = -21.800; wy[45] =  0.000; wz[45] =  17.500
+        wx[46] =  21.800; wy[46] =  0.000; wz[46] = -17.500
+        wx[47] = -21.500; wy[47] =  0.000; wz[47] =   5.200
+        wx[48] =  21.500; wy[48] =  0.000; wz[48] =  -5.200
+        wl[ 9] = Int32(3)
+        wl[21] = Int32(4)
+        wl[28] = Int32(1)
+        wok[34] = Int32(0)
+        wok[35] = Int32(0)
+        wl[36] = Int32(1)
+        wok[36] = Int32(0)
+        wl[37] = Int32(2)
+        wok[37] = Int32(0)
+        wok[38] = Int32(0)
+        wok[39] = Int32(0)
+        wl[40] = Int32(2)
+        wok[40] = Int32(0)
+        wok[41] = Int32(0)
+        wl[42] = Int32(3)
+        wok[42] = Int32(0)
+        wok[43] = Int32(0)
+        wl[44] = Int32(4)
+        wok[44] = Int32(0)
     end
-
-    # Ground perimeter & lane links
-    _wp_link!(st, Int32(1),  Int32(12))
-    _wp_link!(st, Int32(1),  Int32(27))
-    _wp_link!(st, Int32(2),  Int32(15))
-    _wp_link!(st, Int32(2),  Int32(3))
-    _wp_link!(st, Int32(3),  Int32(4))
-    _wp_link!(st, Int32(4),  Int32(5))
-    _wp_link!(st, Int32(4),  Int32(15))
-    _wp_link!(st, Int32(5),  Int32(6))
-    _wp_link!(st, Int32(6),  Int32(7))
-    _wp_link!(st, Int32(6),  Int32(14))
-    _wp_link!(st, Int32(7),  Int32(8))
-    _wp_link!(st, Int32(7),  Int32(14))
-    _wp_link!(st, Int32(8),  Int32(9))
-    _wp_link!(st, Int32(8),  Int32(13))
-    _wp_link!(st, Int32(9),  Int32(10))
-    _wp_link!(st, Int32(9),  Int32(30))
-    _wp_link!(st, Int32(10), Int32(11))
-    _wp_link!(st, Int32(10), Int32(16))
-    _wp_link!(st, Int32(11), Int32(16))
-    _wp_link!(st, Int32(11), Int32(1))
-    _wp_link!(st, Int32(12), Int32(16))
-    _wp_link!(st, Int32(12), Int32(28))
-    _wp_link!(st, Int32(13), Int32(18))
-    _wp_link!(st, Int32(13), Int32(30))
-    _wp_link!(st, Int32(14), Int32(18))
-    _wp_link!(st, Int32(14), Int32(29))
-    _wp_link!(st, Int32(15), Int32(17))
-    _wp_link!(st, Int32(17), Int32(29))
+    _wp_link!(st, Int32(1), Int32(3))
+    _wp_link!(st, Int32(1), Int32(45))
+    _wp_link!(st, Int32(2), Int32(23))
+    _wp_link!(st, Int32(2), Int32(45))
+    _wp_link!(st, Int32(3), Int32(24))
+    _wp_link!(st, Int32(4), Int32(5))
+    _wp_link!(st, Int32(4), Int32(6))
+    _wp_link!(st, Int32(4), Int32(30))
+    _wp_link!(st, Int32(4), Int32(32))
+    _wp_link!(st, Int32(4), Int32(47))
+    _wp_link!(st, Int32(5), Int32(8))
+    _wp_link!(st, Int32(6), Int32(7))
+    _wp_link!(st, Int32(6), Int32(28))
+    _wp_link!(st, Int32(7), Int32(41))
+    _wp_link!(st, Int32(8), Int32(10))
+    _wp_link!(st, Int32(9), Int32(11))
+    _wp_link!(st, Int32(9), Int32(42))
+    _wp_link!(st, Int32(10), Int32(31))
+    _wp_link!(st, Int32(11), Int32(12))
+    _wp_link!(st, Int32(11), Int32(15))
+    _wp_link!(st, Int32(12), Int32(13))
+    _wp_link!(st, Int32(12), Int32(25))
+    _wp_link!(st, Int32(12), Int32(29))
+    _wp_link!(st, Int32(13), Int32(14))
+    _wp_link!(st, Int32(14), Int32(46))
+    _wp_link!(st, Int32(15), Int32(46))
+    _wp_link!(st, Int32(16), Int32(18))
+    _wp_link!(st, Int32(16), Int32(27))
+    _wp_link!(st, Int32(16), Int32(31))
+    _wp_link!(st, Int32(16), Int32(33))
+    _wp_link!(st, Int32(16), Int32(48))
     _wp_link!(st, Int32(17), Int32(18))
-
-    # Vertical Tower Ladders & Multi-Tier High Ground Links
     _wp_link!(st, Int32(17), Int32(19))
-    _wp_link!(st, Int32(19), Int32(23))
-    _wp_link!(st, Int32(18), Int32(20))
-    _wp_link!(st, Int32(19), Int32(20))
-    _wp_link!(st, Int32(19), Int32(21))
+    _wp_link!(st, Int32(18), Int32(19))
+    _wp_link!(st, Int32(18), Int32(27))
+    _wp_link!(st, Int32(19), Int32(43))
     _wp_link!(st, Int32(20), Int32(22))
-    _wp_link!(st, Int32(21), Int32(28))
-    _wp_link!(st, Int32(21), Int32(22))
+    _wp_link!(st, Int32(20), Int32(26))
+    _wp_link!(st, Int32(21), Int32(23))
+    _wp_link!(st, Int32(21), Int32(44))
+    _wp_link!(st, Int32(22), Int32(26))
     _wp_link!(st, Int32(23), Int32(24))
-    _wp_link!(st, Int32(22), Int32(25))
-    _wp_link!(st, Int32(25), Int32(26))
-    _wp_link!(st, Int32(26), Int32(27))
+    _wp_link!(st, Int32(24), Int32(26))
+    _wp_link!(st, Int32(25), Int32(28))
+    _wp_link!(st, Int32(26), Int32(30))
+    _wp_link!(st, Int32(26), Int32(34))
+    _wp_link!(st, Int32(27), Int32(33))
+    _wp_link!(st, Int32(27), Int32(35))
+    _wp_link!(st, Int32(28), Int32(30))
+    _wp_link!(st, Int32(28), Int32(32))
+    _wp_link!(st, Int32(28), Int32(36))
+    _wp_link!(st, Int32(29), Int32(31))
+    _wp_link!(st, Int32(29), Int32(32))
+    _wp_link!(st, Int32(30), Int32(47))
+    _wp_link!(st, Int32(31), Int32(48))
+    _wp_link!(st, Int32(34), Int32(35))
+    _wp_link!(st, Int32(34), Int32(36))
+    _wp_link!(st, Int32(34), Int32(37))
+    _wp_link!(st, Int32(35), Int32(36))
+    _wp_link!(st, Int32(35), Int32(37))
+    _wp_link!(st, Int32(36), Int32(38))
+    _wp_link!(st, Int32(37), Int32(40))
+    _wp_link!(st, Int32(38), Int32(39))
+    _wp_link!(st, Int32(39), Int32(40))
+    _wp_link!(st, Int32(41), Int32(42))
+    _wp_link!(st, Int32(43), Int32(44))
+    _compute_nav_paths!(st)
     return nothing
 end
 
 function _build_concourse_waypoints!(st::SnapSimState)::Nothing
     _clear_waypoints!(st)
-    @inbounds begin st.wp_x[1] = -9.8; st.wp_y[1] = 0.0; st.wp_z[1] = 16.8; end
-    @inbounds begin st.wp_x[2] = -4.5; st.wp_y[2] = 0.0; st.wp_z[2] = 16.8; end
-    @inbounds begin st.wp_x[3] = -6.8; st.wp_y[3] = 0.0; st.wp_z[3] = 10.5; end
-    @inbounds begin st.wp_x[4] = -11.8; st.wp_y[4] = 0.0; st.wp_z[4] = 6.8; end
-    @inbounds begin st.wp_x[5] = -11.8; st.wp_y[5] = 0.0; st.wp_z[5] = 0.0; end
-    @inbounds begin st.wp_x[6] = -11.8; st.wp_y[6] = 0.0; st.wp_z[6] = -13.5; end
-    @inbounds begin st.wp_x[7] = -17.5; st.wp_y[7] = 0.0; st.wp_z[7] = -2.4; end
-    @inbounds begin st.wp_x[8] = -17.5; st.wp_y[8] = 3.2; st.wp_z[8] = -13.0; end
-    @inbounds begin st.wp_x[9] = -9.0; st.wp_y[9] = 3.2; st.wp_z[9] = -13.5; end
-    @inbounds begin st.wp_x[10] = -0.9; st.wp_y[10] = 3.2; st.wp_z[10] = -13.0; end
-    @inbounds begin st.wp_x[11] = -0.9; st.wp_y[11] = 0.0; st.wp_z[11] = -2.75; end
-    @inbounds begin st.wp_x[12] = -5.8; st.wp_y[12] = 0.0; st.wp_z[12] = -3.4; end
-    @inbounds begin st.wp_x[13] = -6.2; st.wp_y[13] = 0.0; st.wp_z[13] = 3.6; end
-    @inbounds begin st.wp_x[14] = -3.8; st.wp_y[14] = 0.0; st.wp_z[14] = 0.0; end
-    @inbounds begin st.wp_x[15] = 6.2; st.wp_y[15] = 1.6; st.wp_z[15] = 0.0; end
-    @inbounds begin st.wp_x[16] = 13.6; st.wp_y[16] = 1.6; st.wp_z[16] = 0.0; end
-    @inbounds begin st.wp_x[17] = 13.6; st.wp_y[17] = 1.6; st.wp_z[17] = -5.5; end
-    @inbounds begin st.wp_x[18] = 13.6; st.wp_y[18] = 1.6; st.wp_z[18] = 6.2; end
-    @inbounds begin st.wp_x[19] = 11.4; st.wp_y[19] = 0.0; st.wp_z[19] = 13.8; end
-    @inbounds begin st.wp_x[20] = 3.5; st.wp_y[20] = 0.0; st.wp_z[20] = 11.4; end
-    @inbounds begin st.wp_x[21] = 4.2; st.wp_y[21] = 0.0; st.wp_z[21] = -13.2; end
-    @inbounds begin st.wp_x[22] = 11.2; st.wp_y[22] = 0.0; st.wp_z[22] = -13.5; end
-    @inbounds begin st.wp_x[23] = 17.8; st.wp_y[23] = 0.0; st.wp_z[23] = -8.0; end
-    @inbounds begin st.wp_x[24] = 17.8; st.wp_y[24] = 0.0; st.wp_z[24] = 8.0; end
-    @inbounds begin st.wp_x[25] = -17.2; st.wp_y[25] = 0.0; st.wp_z[25] = 17.2; end
-    @inbounds begin st.wp_x[26] = -13.5; st.wp_y[26] = 0.0; st.wp_z[26] = 11.5; end
-    @inbounds begin st.wp_x[27] = -12.5; st.wp_y[27] = 3.2; st.wp_z[27] = -14.2; end
-    @inbounds begin st.wp_x[28] = -4.5; st.wp_y[28] = 3.2; st.wp_z[28] = -14.2; end
-    @inbounds begin st.wp_x[29] = 17.5; st.wp_y[29] = 0.0; st.wp_z[29] = -17.0; end
-    @inbounds begin st.wp_x[30] = 12.9; st.wp_y[30] = 0.0; st.wp_z[30] = 13.2; end
-    _wp_link!(st, Int32(1), Int32(2))
-    _wp_link!(st, Int32(1), Int32(4))
-    _wp_link!(st, Int32(2), Int32(3))
-    _wp_link!(st, Int32(2), Int32(20))
-    _wp_link!(st, Int32(3), Int32(13))
-    _wp_link!(st, Int32(3), Int32(20))
+    st.wp_count = Int32(56)
+    wx = st.wp_x; wy = st.wp_y; wz = st.wp_z
+    wl = st.wp_ladder; wok = st.wp_spawn_ok
+    @inbounds begin
+        wx[ 1] = -37.100; wy[ 1] =  0.000; wz[ 1] =  26.600
+        wx[ 2] = -39.800; wy[ 2] =  0.000; wz[ 2] =  12.200
+        wx[ 3] = -24.200; wy[ 3] =  0.000; wz[ 3] =  26.800
+        wx[ 4] = -20.000; wy[ 4] =  0.000; wz[ 4] =  16.500
+        wx[ 5] = -21.500; wy[ 5] =  0.000; wz[ 5] =  11.000
+        wx[ 6] = -39.800; wy[ 6] =  0.000; wz[ 6] =  -5.200
+        wx[ 7] = -32.500; wy[ 7] =  0.000; wz[ 7] =   1.500
+        wx[ 8] = -23.500; wy[ 8] =  0.000; wz[ 8] =   1.500
+        wx[ 9] = -10.300; wy[ 9] =  0.000; wz[ 9] =  13.400
+        wx[10] =  -4.500; wy[10] =  0.000; wz[10] =  11.000
+        wx[11] = -10.000; wy[11] =  0.000; wz[11] =  26.500
+        wx[12] = -18.800; wy[12] =  0.000; wz[12] =  29.500
+        wx[13] =  -2.700; wy[13] =  0.000; wz[13] =  29.800
+        wx[14] =   0.500; wy[14] =  0.000; wz[14] =  18.000
+        wx[15] = -10.000; wy[15] =  3.050; wz[15] =  24.500
+        wx[16] =  -5.200; wy[16] =  3.050; wz[16] =  29.800
+        wx[17] = -32.200; wy[17] =  0.000; wz[17] =  -5.200
+        wx[18] = -11.200; wy[18] =  0.000; wz[18] =  -5.200
+        wx[19] = -22.000; wy[19] =  0.000; wz[19] =  -8.000
+        wx[20] = -30.200; wy[20] =  0.000; wz[20] = -18.000
+        wx[21] = -18.000; wy[21] =  0.000; wz[21] = -21.000
+        wx[22] =  -4.000; wy[22] =  0.000; wz[22] = -22.500
+        wx[23] =   0.500; wy[23] =  0.000; wz[23] =  -8.000
+        wx[24] =  -6.800; wy[24] =  0.000; wz[24] =   2.500
+        wx[25] =   3.500; wy[25] =  0.000; wz[25] =   2.500
+        wx[26] = -32.200; wy[26] =  4.250; wz[26] = -18.500
+        wx[27] = -22.000; wy[27] =  4.250; wz[27] = -21.500
+        wx[28] = -11.200; wy[28] =  4.250; wz[28] = -18.500
+        wx[29] =   0.400; wy[29] =  4.250; wz[29] = -21.000
+        wx[30] =   3.600; wy[30] =  4.250; wz[30] = -21.000
+        wx[31] =   3.800; wy[31] =  0.000; wz[31] =  -9.500
+        wx[32] =   4.500; wy[32] =  0.000; wz[32] = -22.500
+        wx[33] =  14.500; wy[33] =  0.000; wz[33] = -17.500
+        wx[34] =  19.800; wy[34] =  0.000; wz[34] = -22.600
+        wx[35] =  26.500; wy[35] =  0.000; wz[35] = -29.200
+        wx[36] =  36.800; wy[36] =  0.000; wz[36] = -21.400
+        wx[37] =  28.000; wy[37] =  0.000; wz[37] = -10.500
+        wx[38] =  39.800; wy[38] =  0.000; wz[38] = -14.200
+        wx[39] =  36.000; wy[39] =  0.000; wz[39] =  -2.000
+        wx[40] =   7.500; wy[40] =  0.000; wz[40] =   2.500
+        wx[41] =   9.400; wy[41] =  0.000; wz[41] =  25.300
+        wx[42] =  16.000; wy[42] =  0.000; wz[42] =  26.500
+        wx[43] =  22.800; wy[43] =  0.000; wz[43] =  26.500
+        wx[44] =  35.000; wy[44] =  0.000; wz[44] =  23.000
+        wx[45] =  34.200; wy[45] =  0.000; wz[45] =  13.800
+        wx[46] =  36.000; wy[46] =  0.000; wz[46] =   4.200
+        wx[47] =   9.000; wy[47] =  2.600; wz[47] =   2.500
+        wx[48] =  19.000; wy[48] =  2.600; wz[48] =   2.500
+        wx[49] =  19.000; wy[49] =  2.600; wz[49] =  -8.500
+        wx[50] =  19.000; wy[50] =  2.600; wz[50] =  12.500
+        wx[51] =  27.500; wy[51] =  2.250; wz[51] =   2.000
+        wx[52] =  30.500; wy[52] =  2.600; wz[52] =   9.000
+        wx[53] = -24.200; wy[53] =  0.000; wz[53] =  18.000
+        wx[54] =  20.200; wy[54] =  0.000; wz[54] = -29.200
+        wx[55] =  36.000; wy[55] =  0.000; wz[55] =  -7.200
+        wx[56] = -32.000; wy[56] =  0.000; wz[56] =  26.000
+        wl[13] = Int32(1)
+        wok[15] = Int32(0)
+        wl[16] = Int32(1)
+        wok[16] = Int32(0)
+        wok[26] = Int32(0)
+        wok[27] = Int32(0)
+        wok[28] = Int32(0)
+        wok[29] = Int32(0)
+        wok[30] = Int32(0)
+        wok[47] = Int32(0)
+        wok[48] = Int32(0)
+        wok[49] = Int32(0)
+        wok[50] = Int32(0)
+        wok[51] = Int32(0)
+        wok[52] = Int32(0)
+    end
+    _wp_link!(st, Int32(1), Int32(3))
+    _wp_link!(st, Int32(1), Int32(56))
+    _wp_link!(st, Int32(2), Int32(5))
+    _wp_link!(st, Int32(2), Int32(6))
+    _wp_link!(st, Int32(3), Int32(53))
+    _wp_link!(st, Int32(3), Int32(56))
     _wp_link!(st, Int32(4), Int32(5))
-    _wp_link!(st, Int32(4), Int32(13))
-    _wp_link!(st, Int32(5), Int32(6))
-    _wp_link!(st, Int32(5), Int32(7))
-    _wp_link!(st, Int32(6), Int32(21))
+    _wp_link!(st, Int32(4), Int32(9))
+    _wp_link!(st, Int32(4), Int32(53))
+    _wp_link!(st, Int32(5), Int32(8))
+    _wp_link!(st, Int32(5), Int32(12))
+    _wp_link!(st, Int32(6), Int32(17))
     _wp_link!(st, Int32(7), Int32(8))
-    _wp_link!(st, Int32(8), Int32(9))
-    _wp_link!(st, Int32(9), Int32(10))
+    _wp_link!(st, Int32(7), Int32(17))
+    _wp_link!(st, Int32(8), Int32(19))
+    _wp_link!(st, Int32(8), Int32(20))
+    _wp_link!(st, Int32(8), Int32(21))
+    _wp_link!(st, Int32(9), Int32(11))
+    _wp_link!(st, Int32(9), Int32(14))
     _wp_link!(st, Int32(10), Int32(11))
-    _wp_link!(st, Int32(11), Int32(12))
-    _wp_link!(st, Int32(11), Int32(14))
-    _wp_link!(st, Int32(12), Int32(14))
-    _wp_link!(st, Int32(13), Int32(14))
-    _wp_link!(st, Int32(14), Int32(15))
+    _wp_link!(st, Int32(10), Int32(13))
+    _wp_link!(st, Int32(10), Int32(14))
+    _wp_link!(st, Int32(10), Int32(24))
+    _wp_link!(st, Int32(10), Int32(25))
+    _wp_link!(st, Int32(12), Int32(15))
+    _wp_link!(st, Int32(13), Int32(16))
+    _wp_link!(st, Int32(14), Int32(41))
     _wp_link!(st, Int32(15), Int32(16))
-    _wp_link!(st, Int32(16), Int32(17))
-    _wp_link!(st, Int32(16), Int32(18))
-    _wp_link!(st, Int32(19), Int32(20))
-    _wp_link!(st, Int32(19), Int32(24))
-    _wp_link!(st, Int32(21), Int32(22))
+    _wp_link!(st, Int32(17), Int32(26))
+    _wp_link!(st, Int32(18), Int32(19))
+    _wp_link!(st, Int32(18), Int32(28))
+    _wp_link!(st, Int32(20), Int32(21))
+    _wp_link!(st, Int32(21), Int32(32))
     _wp_link!(st, Int32(22), Int32(23))
+    _wp_link!(st, Int32(22), Int32(32))
     _wp_link!(st, Int32(23), Int32(24))
-    _wp_link!(st, Int32(25), Int32(1))
-    _wp_link!(st, Int32(25), Int32(26))
-    _wp_link!(st, Int32(26), Int32(1))
-    _wp_link!(st, Int32(26), Int32(4))
-    _wp_link!(st, Int32(27), Int32(8))
-    _wp_link!(st, Int32(27), Int32(9))
-    _wp_link!(st, Int32(28), Int32(9))
-    _wp_link!(st, Int32(28), Int32(10))
-    _wp_link!(st, Int32(29), Int32(22))
-    _wp_link!(st, Int32(29), Int32(23))
-    _wp_link!(st, Int32(30), Int32(18))
-    _wp_link!(st, Int32(30), Int32(19))
-    _wp_link!(st, Int32(30), Int32(24))
+    _wp_link!(st, Int32(23), Int32(31))
+    _wp_link!(st, Int32(24), Int32(47))
+    _wp_link!(st, Int32(25), Int32(31))
+    _wp_link!(st, Int32(25), Int32(40))
+    _wp_link!(st, Int32(26), Int32(27))
+    _wp_link!(st, Int32(27), Int32(28))
+    _wp_link!(st, Int32(27), Int32(29))
+    _wp_link!(st, Int32(29), Int32(30))
+    _wp_link!(st, Int32(30), Int32(31))
+    _wp_link!(st, Int32(31), Int32(40))
+    _wp_link!(st, Int32(33), Int32(34))
+    _wp_link!(st, Int32(33), Int32(37))
+    _wp_link!(st, Int32(33), Int32(49))
+    _wp_link!(st, Int32(34), Int32(54))
+    _wp_link!(st, Int32(35), Int32(36))
+    _wp_link!(st, Int32(35), Int32(38))
+    _wp_link!(st, Int32(35), Int32(54))
+    _wp_link!(st, Int32(36), Int32(38))
+    _wp_link!(st, Int32(37), Int32(46))
+    _wp_link!(st, Int32(39), Int32(46))
+    _wp_link!(st, Int32(39), Int32(55))
+    _wp_link!(st, Int32(41), Int32(42))
+    _wp_link!(st, Int32(42), Int32(43))
+    _wp_link!(st, Int32(42), Int32(44))
+    _wp_link!(st, Int32(43), Int32(50))
+    _wp_link!(st, Int32(44), Int32(45))
+    _wp_link!(st, Int32(44), Int32(46))
+    _wp_link!(st, Int32(45), Int32(52))
+    _wp_link!(st, Int32(46), Int32(55))
+    _wp_link!(st, Int32(47), Int32(48))
+    _wp_link!(st, Int32(48), Int32(49))
+    _wp_link!(st, Int32(48), Int32(50))
+    _wp_link!(st, Int32(48), Int32(51))
+    _wp_link!(st, Int32(51), Int32(52))
     _compute_nav_paths!(st)
     return nothing
 end
 
 function _build_boneyard_waypoints!(st::SnapSimState)::Nothing
     _clear_waypoints!(st)
-    @inbounds begin st.wp_x[1] = -14.8; st.wp_y[1] = 0.0; st.wp_z[1] = 0.0; end
-    @inbounds begin st.wp_x[2] = -14.8; st.wp_y[2] = 0.0; st.wp_z[2] = -11.2; end
-    @inbounds begin st.wp_x[3] = -14.8; st.wp_y[3] = 0.0; st.wp_z[3] = 11.2; end
-    @inbounds begin st.wp_x[4] = -18.0; st.wp_y[4] = 0.0; st.wp_z[4] = 5.2; end
-    @inbounds begin st.wp_x[5] = -14.2; st.wp_y[5] = 3.2; st.wp_z[5] = -6.0; end
-    @inbounds begin st.wp_x[6] = -7.8; st.wp_y[6] = 0.0; st.wp_z[6] = 0.0; end
-    @inbounds begin st.wp_x[7] = 0.0; st.wp_y[7] = 0.0; st.wp_z[7] = 0.0; end
-    @inbounds begin st.wp_x[8] = 7.8; st.wp_y[8] = 0.0; st.wp_z[8] = 0.0; end
-    @inbounds begin st.wp_x[9] = 14.8; st.wp_y[9] = 0.0; st.wp_z[9] = 0.0; end
-    @inbounds begin st.wp_x[10] = 14.8; st.wp_y[10] = 0.0; st.wp_z[10] = -11.2; end
-    @inbounds begin st.wp_x[11] = 14.8; st.wp_y[11] = 0.0; st.wp_z[11] = 11.2; end
-    @inbounds begin st.wp_x[12] = 18.0; st.wp_y[12] = 0.0; st.wp_z[12] = -5.2; end
-    @inbounds begin st.wp_x[13] = 14.2; st.wp_y[13] = 3.2; st.wp_z[13] = 6.0; end
-    @inbounds begin st.wp_x[14] = -9.2; st.wp_y[14] = 0.0; st.wp_z[14] = -9.5; end
-    @inbounds begin st.wp_x[15] = 0.0; st.wp_y[15] = 0.0; st.wp_z[15] = -8.5; end
-    @inbounds begin st.wp_x[16] = 9.2; st.wp_y[16] = 0.0; st.wp_z[16] = -9.5; end
-    @inbounds begin st.wp_x[17] = -9.2; st.wp_y[17] = 0.0; st.wp_z[17] = 9.5; end
-    @inbounds begin st.wp_x[18] = 0.0; st.wp_y[18] = 0.0; st.wp_z[18] = 7.5; end
-    @inbounds begin st.wp_x[19] = 9.2; st.wp_y[19] = 0.0; st.wp_z[19] = 9.5; end
-    @inbounds begin st.wp_x[20] = -10.2; st.wp_y[20] = 0.0; st.wp_z[20] = -17.2; end
-    @inbounds begin st.wp_x[21] = 0.0; st.wp_y[21] = 0.0; st.wp_z[21] = -17.5; end
-    @inbounds begin st.wp_x[22] = 15.5; st.wp_y[22] = 0.0; st.wp_z[22] = -17.5; end
-    @inbounds begin st.wp_x[23] = -10.0; st.wp_y[23] = 0.0; st.wp_z[23] = 17.2; end
-    @inbounds begin st.wp_x[24] = 9.8; st.wp_y[24] = 0.0; st.wp_z[24] = 17.2; end
-    @inbounds begin st.wp_x[25] = -17.2; st.wp_y[25] = 0.0; st.wp_z[25] = 16.8; end
-    @inbounds begin st.wp_x[26] = 17.2; st.wp_y[26] = 0.0; st.wp_z[26] = 16.8; end
-    @inbounds begin st.wp_x[27] = 17.4; st.wp_y[27] = 0.0; st.wp_z[27] = -16.8; end
-    @inbounds begin st.wp_x[28] = -17.4; st.wp_y[28] = 0.0; st.wp_z[28] = -16.8; end
-    @inbounds begin st.wp_x[29] = -17.8; st.wp_y[29] = 3.2; st.wp_z[29] = -6.0; end
-    @inbounds begin st.wp_x[30] = 17.8; st.wp_y[30] = 3.2; st.wp_z[30] = 6.0; end
+    st.wp_count = Int32(54)
+    wx = st.wp_x; wy = st.wp_y; wz = st.wp_z
+    wl = st.wp_ladder; wok = st.wp_spawn_ok
+    @inbounds begin
+        wx[ 1] = -27.100; wy[ 1] =  0.000; wz[ 1] =  25.100
+        wx[ 2] = -34.600; wy[ 2] =  0.000; wz[ 2] =  18.800
+        wx[ 3] = -14.500; wy[ 3] =  0.000; wz[ 3] =  25.000
+        wx[ 4] = -33.800; wy[ 4] =  0.000; wz[ 4] =   5.500
+        wx[ 5] = -33.800; wy[ 5] =  0.000; wz[ 5] =  -1.000
+        wx[ 6] = -33.800; wy[ 6] =  0.000; wz[ 6] = -11.500
+        wx[ 7] = -32.500; wy[ 7] =  0.000; wz[ 7] = -19.500
+        wx[ 8] = -22.000; wy[ 8] =  0.000; wz[ 8] = -19.500
+        wx[ 9] = -11.500; wy[ 9] =  0.000; wz[ 9] = -22.500
+        wx[10] = -21.500; wy[10] =  0.000; wz[10] =  -3.000
+        wx[11] = -21.500; wy[11] =  0.000; wz[11] =   7.800
+        wx[12] = -21.500; wy[12] =  0.000; wz[12] = -13.500
+        wx[13] = -19.000; wy[13] =  3.200; wz[13] =  -5.500
+        wx[14] = -25.500; wy[14] =  3.200; wz[14] = -10.000
+        wx[15] = -29.300; wy[15] =  3.200; wz[15] = -10.000
+        wx[16] = -21.000; wy[16] =  3.200; wz[16] =  -0.500
+        wx[17] =   0.000; wy[17] =  0.000; wz[17] =   0.000
+        wx[18] =  -4.500; wy[18] =  0.000; wz[18] =   0.000
+        wx[19] =   4.500; wy[19] =  0.000; wz[19] =   0.000
+        wx[20] =   0.000; wy[20] =  0.000; wz[20] =  -9.800
+        wx[21] =   0.000; wy[21] =  0.000; wz[21] =   9.800
+        wx[22] = -10.200; wy[22] =  0.000; wz[22] =  -4.500
+        wx[23] =  10.200; wy[23] =  0.000; wz[23] =   4.500
+        wx[24] =   0.000; wy[24] =  3.050; wz[24] =  -4.200
+        wx[25] =   0.000; wy[25] =  3.050; wz[25] =   4.200
+        wx[26] =  -8.500; wy[26] =  0.000; wz[26] =  12.500
+        wx[27] =   8.500; wy[27] =  0.000; wz[27] = -12.500
+        wx[28] = -13.500; wy[28] =  0.000; wz[28] =   4.000
+        wx[29] =  13.500; wy[29] =  0.000; wz[29] =  -4.000
+        wx[30] = -13.500; wy[30] =  0.000; wz[30] = -11.500
+        wx[31] =   3.800; wy[31] =  1.400; wz[31] =  18.200
+        wx[32] =  -8.500; wy[32] =  0.000; wz[32] =  18.200
+        wx[33] =  10.200; wy[33] =  0.000; wz[33] =  18.200
+        wx[34] =  -3.800; wy[34] =  1.400; wz[34] = -18.200
+        wx[35] = -10.200; wy[35] =  0.000; wz[35] = -18.200
+        wx[36] =   8.500; wy[36] =  0.000; wz[36] = -18.200
+        wx[37] =  21.500; wy[37] =  0.000; wz[37] =   3.000
+        wx[38] =  21.500; wy[38] =  0.000; wz[38] =  -7.800
+        wx[39] =  21.500; wy[39] =  0.000; wz[39] =  13.500
+        wx[40] =  19.000; wy[40] =  3.200; wz[40] =   5.500
+        wx[41] =  25.500; wy[41] =  3.200; wz[41] =  10.000
+        wx[42] =  29.300; wy[42] =  3.200; wz[42] =  10.000
+        wx[43] =  21.000; wy[43] =  3.200; wz[43] =   0.500
+        wx[44] =  27.100; wy[44] =  0.000; wz[44] = -25.100
+        wx[45] =  34.000; wy[45] =  0.000; wz[45] = -18.200
+        wx[46] =  14.500; wy[46] =  0.000; wz[46] = -25.000
+        wx[47] =  33.800; wy[47] =  0.000; wz[47] =  -5.500
+        wx[48] =  33.800; wy[48] =  0.000; wz[48] =   1.000
+        wx[49] =  33.800; wy[49] =  0.000; wz[49] =  11.500
+        wx[50] =  32.500; wy[50] =  0.000; wz[50] =  19.500
+        wx[51] =  22.000; wy[51] =  0.000; wz[51] =  19.500
+        wx[52] =  11.500; wy[52] =  0.000; wz[52] =  22.500
+        wx[53] =  -7.200; wy[53] =  0.000; wz[53] = -21.600
+        wx[54] =   7.200; wy[54] =  0.000; wz[54] =  21.600
+        wok[13] = Int32(0)
+        wok[14] = Int32(0)
+        wok[15] = Int32(0)
+        wok[16] = Int32(0)
+        wok[24] = Int32(0)
+        wok[25] = Int32(0)
+        wok[31] = Int32(0)
+        wok[34] = Int32(0)
+        wok[40] = Int32(0)
+        wok[41] = Int32(0)
+        wok[42] = Int32(0)
+        wok[43] = Int32(0)
+    end
     _wp_link!(st, Int32(1), Int32(2))
     _wp_link!(st, Int32(1), Int32(3))
-    _wp_link!(st, Int32(1), Int32(4))
-    _wp_link!(st, Int32(1), Int32(6))
-    _wp_link!(st, Int32(2), Int32(14))
-    _wp_link!(st, Int32(2), Int32(20))
-    _wp_link!(st, Int32(3), Int32(17))
-    _wp_link!(st, Int32(3), Int32(23))
-    _wp_link!(st, Int32(6), Int32(7))
-    _wp_link!(st, Int32(6), Int32(14))
-    _wp_link!(st, Int32(6), Int32(17))
+    _wp_link!(st, Int32(2), Int32(11))
+    _wp_link!(st, Int32(3), Int32(28))
+    _wp_link!(st, Int32(3), Int32(30))
+    _wp_link!(st, Int32(4), Int32(5))
+    _wp_link!(st, Int32(4), Int32(6))
+    _wp_link!(st, Int32(5), Int32(6))
+    _wp_link!(st, Int32(5), Int32(10))
+    _wp_link!(st, Int32(5), Int32(15))
+    _wp_link!(st, Int32(6), Int32(8))
     _wp_link!(st, Int32(7), Int32(8))
-    _wp_link!(st, Int32(8), Int32(9))
-    _wp_link!(st, Int32(8), Int32(16))
-    _wp_link!(st, Int32(8), Int32(19))
-    _wp_link!(st, Int32(9), Int32(10))
-    _wp_link!(st, Int32(9), Int32(11))
-    _wp_link!(st, Int32(9), Int32(12))
-    _wp_link!(st, Int32(10), Int32(16))
+    _wp_link!(st, Int32(7), Int32(9))
+    _wp_link!(st, Int32(7), Int32(12))
+    _wp_link!(st, Int32(8), Int32(12))
+    _wp_link!(st, Int32(9), Int32(53))
+    _wp_link!(st, Int32(10), Int32(12))
     _wp_link!(st, Int32(10), Int32(22))
-    _wp_link!(st, Int32(11), Int32(19))
-    _wp_link!(st, Int32(11), Int32(24))
+    _wp_link!(st, Int32(10), Int32(27))
+    _wp_link!(st, Int32(10), Int32(28))
+    _wp_link!(st, Int32(11), Int32(16))
+    _wp_link!(st, Int32(11), Int32(32))
+    _wp_link!(st, Int32(13), Int32(14))
+    _wp_link!(st, Int32(13), Int32(16))
     _wp_link!(st, Int32(14), Int32(15))
-    _wp_link!(st, Int32(15), Int32(16))
     _wp_link!(st, Int32(17), Int32(18))
+    _wp_link!(st, Int32(17), Int32(19))
+    _wp_link!(st, Int32(17), Int32(20))
+    _wp_link!(st, Int32(17), Int32(21))
     _wp_link!(st, Int32(18), Int32(19))
-    _wp_link!(st, Int32(20), Int32(21))
-    _wp_link!(st, Int32(21), Int32(22))
-    _wp_link!(st, Int32(23), Int32(24))
-    _wp_link!(st, Int32(24), Int32(18))
-    _wp_link!(st, Int32(25), Int32(3))
-    _wp_link!(st, Int32(25), Int32(23))
-    _wp_link!(st, Int32(26), Int32(11))
-    _wp_link!(st, Int32(26), Int32(24))
-    _wp_link!(st, Int32(27), Int32(10))
-    _wp_link!(st, Int32(27), Int32(22))
-    _wp_link!(st, Int32(28), Int32(2))
-    _wp_link!(st, Int32(28), Int32(20))
-    _wp_link!(st, Int32(29), Int32(4))
-    _wp_link!(st, Int32(29), Int32(5))
-    _wp_link!(st, Int32(30), Int32(12))
-    _wp_link!(st, Int32(30), Int32(13))
+    _wp_link!(st, Int32(18), Int32(22))
+    _wp_link!(st, Int32(18), Int32(28))
+    _wp_link!(st, Int32(19), Int32(23))
+    _wp_link!(st, Int32(19), Int32(29))
+    _wp_link!(st, Int32(20), Int32(27))
+    _wp_link!(st, Int32(21), Int32(26))
+    _wp_link!(st, Int32(22), Int32(24))
+    _wp_link!(st, Int32(23), Int32(25))
+    _wp_link!(st, Int32(23), Int32(37))
+    _wp_link!(st, Int32(24), Int32(25))
+    _wp_link!(st, Int32(26), Int32(51))
+    _wp_link!(st, Int32(28), Int32(30))
+    _wp_link!(st, Int32(29), Int32(37))
+    _wp_link!(st, Int32(29), Int32(46))
+    _wp_link!(st, Int32(31), Int32(32))
+    _wp_link!(st, Int32(31), Int32(33))
+    _wp_link!(st, Int32(33), Int32(54))
+    _wp_link!(st, Int32(34), Int32(35))
+    _wp_link!(st, Int32(34), Int32(36))
+    _wp_link!(st, Int32(35), Int32(53))
+    _wp_link!(st, Int32(36), Int32(38))
+    _wp_link!(st, Int32(37), Int32(39))
+    _wp_link!(st, Int32(37), Int32(48))
+    _wp_link!(st, Int32(38), Int32(43))
+    _wp_link!(st, Int32(38), Int32(45))
+    _wp_link!(st, Int32(39), Int32(50))
+    _wp_link!(st, Int32(39), Int32(51))
+    _wp_link!(st, Int32(40), Int32(41))
+    _wp_link!(st, Int32(40), Int32(43))
+    _wp_link!(st, Int32(41), Int32(42))
+    _wp_link!(st, Int32(42), Int32(48))
+    _wp_link!(st, Int32(44), Int32(45))
+    _wp_link!(st, Int32(44), Int32(46))
+    _wp_link!(st, Int32(47), Int32(48))
+    _wp_link!(st, Int32(47), Int32(49))
+    _wp_link!(st, Int32(48), Int32(49))
+    _wp_link!(st, Int32(49), Int32(51))
+    _wp_link!(st, Int32(50), Int32(51))
+    _wp_link!(st, Int32(50), Int32(52))
+    _wp_link!(st, Int32(52), Int32(54))
     _compute_nav_paths!(st)
     return nothing
 end
@@ -1537,8 +2386,9 @@ end
 
 # Zero-alloc Floyd-Warshall all-pairs shortest path precomputation + indoor airstrike shelter classification
 function _compute_nav_paths!(st::SnapSimState)::Nothing
-    nw = SNAP_NUM_WPS
-    n_tot = nw * nw
+    nw = st.wp_count > Int32(0) && st.wp_count <= SNAP_NUM_WPS ? st.wp_count : SNAP_NUM_WPS
+    stride = SNAP_NUM_WPS
+    n_tot = stride * stride
     idx = Int32(1)
     while idx <= n_tot
         @inbounds begin
@@ -1551,13 +2401,45 @@ function _compute_nav_paths!(st::SnapSimState)::Nothing
     i = Int32(1)
     while i <= nw
         @inbounds begin
-            diag = (i - Int32(1)) * nw + i
+            diag = (i - Int32(1)) * stride + i
             st.nav_dist[diag] = 0.0
             st.nav_next[diag] = i
             wx = st.wp_x[i]; wy = st.wp_y[i]; wz = st.wp_z[i]
         end
-        t_sky = world_raycast(st, wx, wy + 1.55, wz, 0.0, 1.0, 0.0, 26.0)
-        @inbounds st.wp_sheltered[i] = t_sky < 25.5 ? Int32(1) : Int32(0)
+        t_sky = world_raycast(st, wx, wy + 1.55, wz, 0.0, 1.0, 0.0, 36.0)
+        @inbounds st.wp_sheltered[i] = t_sky < 35.5 ? Int32(1) : Int32(0)
+
+        # Precompute 8-direction low-cover (headglitch), full-cover (reload shelter) & overlook score
+        c_low = Int32(0)
+        c_full = Int32(0)
+        los_sum = 0.0
+        best_open_t = -1.0
+        best_open_ang = 0.0
+        di = Int32(0)
+        while di < Int32(8)
+            ang = Float64(di) * 0.7853981633974483
+            ddx = sin(ang); ddz = -cos(ang)
+            t_w = world_raycast(st, wx, wy + 0.85, wz, ddx, 0.0, ddz, 16.0)
+            t_e = world_raycast(st, wx, wy + 1.45, wz, ddx, 0.0, ddz, 16.0)
+            if t_w < 1.65 && t_e > 3.0
+                c_low = c_low | (Int32(1) << di)
+            end
+            if t_w < 2.1 && t_e < 2.1
+                c_full = c_full | (Int32(1) << di)
+            end
+            if t_e > best_open_t
+                best_open_t = t_e
+                best_open_ang = ang
+            end
+            los_sum += (t_e < 16.0 ? t_e : 16.0)
+            di += Int32(1)
+        end
+        @inbounds begin
+            st.wp_cover_mask[i] = c_low
+            st.wp_full_cover_mask[i] = c_full
+            st.wp_overlook[i] = wy * 0.42 + (los_sum / 128.0)
+            st.wp_open_yaw[i] = best_open_ang
+        end
 
         @inbounds deg = st.wp_deg[i]
         base = (i - Int32(1)) * SNAP_WP_MAX_DEG
@@ -1570,7 +2452,7 @@ function _compute_nav_paths!(st::SnapSimState)::Nothing
                     dy = st.wp_y[nb] - wy
                     dz = st.wp_z[nb] - wz
                     w = sqrt(dx * dx + dy * dy * 1.6 + dz * dz)
-                    cell = (i - Int32(1)) * nw + nb
+                    cell = (i - Int32(1)) * stride + nb
                     if w < st.nav_dist[cell]
                         st.nav_dist[cell] = w
                         st.nav_next[cell] = nb
@@ -1582,13 +2464,13 @@ function _compute_nav_paths!(st::SnapSimState)::Nothing
         i += Int32(1)
     end
 
-    # Floyd-Warshall relaxation (30^3 = 27,000 iterations, < 0.05 ms)
+    # Floyd-Warshall relaxation (up to 56^3 = 175,616 iterations, < 0.3 ms)
     k = Int32(1)
     while k <= nw
-        krow = (k - Int32(1)) * nw
+        krow = (k - Int32(1)) * stride
         i = Int32(1)
         while i <= nw
-            irow = (i - Int32(1)) * nw
+            irow = (i - Int32(1)) * stride
             @inbounds dik = st.nav_dist[irow + k]
             if dik < 1.0e8
                 @inbounds nik = st.nav_next[irow + k]
@@ -1619,16 +2501,17 @@ end
 end
 
 function _nearest_wp(st::SnapSimState, x::Float64, y::Float64, z::Float64)::Int32
+    nw = st.wp_count > Int32(0) ? st.wp_count : SNAP_NUM_WPS
     best_w = Int32(1)
     best_d2 = 1.0e12
     w = Int32(1)
-    while w <= SNAP_NUM_WPS
+    while w <= nw
         @inbounds begin
             dx = st.wp_x[w] - x
             dy = st.wp_y[w] - y
             dz = st.wp_z[w] - z
         end
-        d2 = dx * dx + dy * dy * 2.5 + dz * dz
+        d2 = dx * dx + dy * dy * 10.0 + dz * dz
         if d2 < best_d2
             best_d2 = d2
             best_w = w
@@ -1641,9 +2524,10 @@ end
 function _nearest_sheltered_wp(st::SnapSimState, from_wp::Int32)::Int32
     best_w = Int32(0)
     best_d = 1.0e12
+    nw = st.wp_count > Int32(0) ? st.wp_count : SNAP_NUM_WPS
     row = (from_wp - Int32(1)) * SNAP_NUM_WPS
     w = Int32(1)
-    while w <= SNAP_NUM_WPS
+    while w <= nw
         @inbounds if st.wp_sheltered[w] == Int32(1)
             d = st.nav_dist[row + w]
             if d < best_d
@@ -1657,13 +2541,13 @@ function _nearest_sheltered_wp(st::SnapSimState, from_wp::Int32)::Int32
 end
 
 @inline function _bot_default_weapon(idx::Int32)::Int32
-    rem = (idx - Int32(1)) % Int32(3)
-    if rem == Int32(0)
-        return WEAP_CARBINE
-    elseif rem == Int32(1)
+    # Cap snipers to 1 per 6-bot lobby (idx == 3 only) so Rust-sized arenas never suffer dual cross-map spawn sniping!
+    if idx == Int32(3)
+        return WEAP_SNIPER
+    elseif (idx % Int32(2)) == Int32(0)
         return WEAP_SMG
     end
-    return WEAP_SNIPER
+    return WEAP_CARBINE
 end
 
 @inline function _bot_weapon_mag(w::Int32)::Int32
@@ -1695,11 +2579,12 @@ function _pick_safe_spawn_wp(st::SnapSimState, ignore_bot::Int32, check_player::
     best_wp = Int32(1)
     best_score = -1.0e12
     spawn_team = ignore_bot > Int32(0) ? (@inbounds st.bot_team[ignore_bot]) : st.player_team
-    # Candidate spawn nodes: perimeter/lanes on Oil Yard, full 30-node tactical spread on Concourse/Boneyard
-    cand_limit = st.map_id == MAP_OILYARD ? Int32(17) : SNAP_NUM_WPS
-    cand_idx = Int32(1)
-    while cand_idx <= cand_limit
-        w = (st.map_id == MAP_OILYARD && cand_idx == Int32(17)) ? Int32(27) : cand_idx
+    nw = st.wp_count > Int32(0) ? st.wp_count : SNAP_NUM_WPS
+    w = Int32(1)
+    while w <= nw
+        @inbounds if st.wp_spawn_ok[w] == Int32(0)
+            w += Int32(1); continue
+        end
         @inbounds begin
             wx = st.wp_x[w]; wy = st.wp_y[w]; wz = st.wp_z[w]
         end
@@ -1710,7 +2595,7 @@ function _pick_safe_spawn_wp(st::SnapSimState, ignore_bot::Int32, check_player::
             dx = st.px - wx; dy = st.py - wy; dz = st.pz - wz
             d2 = dx * dx + dy * dy + dz * dz
             if d2 < min_d2; min_d2 = d2; end
-            if d2 < 1024.0 && _has_los(st, wx, wy + 1.45, wz, st.px, st.py + st.eye_h, st.pz)
+            if d2 < 7225.0 && _has_los(st, wx, wy + 1.45, wz, st.px, st.py + st.eye_h, st.pz)
                 seen_by_enemy = true
             end
         end
@@ -1723,7 +2608,7 @@ function _pick_safe_spawn_wp(st::SnapSimState, ignore_bot::Int32, check_player::
                     dx = bx - wx; dy = by - wy; dz = bz - wz
                     d2 = dx * dx + dy * dy + dz * dz
                     if d2 < min_d2; min_d2 = d2; end
-                    if !seen_by_enemy && d2 < 1024.0 && _has_los(st, wx, wy + 1.45, wz, bx, by + 1.45, bz)
+                    if !seen_by_enemy && d2 < 7225.0 && _has_los(st, wx, wy + 1.45, wz, bx, by + 1.45, bz)
                         seen_by_enemy = true
                     end
                 end
@@ -1738,7 +2623,7 @@ function _pick_safe_spawn_wp(st::SnapSimState, ignore_bot::Int32, check_player::
                 dx = rx - wx; dy = ry - wy; dz = rz - wz
                 d2 = dx * dx + dy * dy + dz * dz
                 if d2 < min_d2; min_d2 = d2; end
-                if !seen_by_enemy && d2 < 1024.0 && _has_los(st, wx, wy + 1.45, wz, rx, ry + 1.45, rz)
+                if !seen_by_enemy && d2 < 7225.0 && _has_los(st, wx, wy + 1.45, wz, rx, ry + 1.45, rz)
                     seen_by_enemy = true
                 end
             end
@@ -1746,14 +2631,15 @@ function _pick_safe_spawn_wp(st::SnapSimState, ignore_bot::Int32, check_player::
         end
 
         u, nr = snap_rand01(st.rng); st.rng = nr
-        dist_term = min_d2 > 450.0 ? 450.0 : min_d2
+        dist_term = min_d2 > 1600.0 ? 1600.0 : min_d2
+        prox_pen = min_d2 < 144.0 ? (144.0 - min_d2) * 8.5 : 0.0
         los_bonus = seen_by_enemy ? -1000.0 : 500.0
-        score = dist_term + los_bonus + u * 35.0
+        score = dist_term - prox_pen + los_bonus + u * 35.0
         if score > best_score
             best_score = score
             best_wp = w
         end
-        cand_idx += Int32(1)
+        w += Int32(1)
     end
     return best_wp
 end
@@ -1762,8 +2648,9 @@ function _pick_next_nav_wp(st::SnapSimState, cur_wp::Int32, prev_wp::Int32)::Int
     @inbounds deg = st.wp_deg[cur_wp]
     if deg <= Int32(0)
         u, nr = snap_rand01(st.rng); st.rng = nr
-        nwp = Int32(1) + Int32(floor(u * Float64(SNAP_NUM_WPS)))
-        if nwp > SNAP_NUM_WPS; nwp = SNAP_NUM_WPS; end
+        nw = st.wp_count > Int32(0) ? st.wp_count : SNAP_NUM_WPS
+        nwp = Int32(1) + Int32(floor(u * Float64(nw)))
+        if nwp > nw; nwp = nw; end
         return nwp
     end
     base = (cur_wp - Int32(1)) * SNAP_WP_MAX_DEG
@@ -1793,7 +2680,8 @@ function _spawn_bot_at_best_wp!(st::SnapSimState, idx::Int32)::Nothing
         st.bot_y[idx] = st.wp_y[best_wp]
         st.bot_z[idx] = st.wp_z[best_wp]
         st.bot_vy[idx] = 0.0
-        st.bot_yaw[idx] = atan(0.0 - st.bot_x[idx], -(0.0 - st.bot_z[idx]))
+        st.bot_yaw[idx] = length(st.wp_open_yaw) >= best_wp ? st.wp_open_yaw[best_wp] : atan(0.0 - st.bot_x[idx], -(0.0 - st.bot_z[idx]))
+        if length(st.bot_death_t) >= idx; st.bot_death_t[idx] = 0.0; end
         st.bot_hp[idx] = 100.0
         st.bot_alive[idx] = Int32(1)
         st.bot_respawn[idx] = 0.0
@@ -1817,6 +2705,32 @@ function _spawn_bot_at_best_wp!(st::SnapSimState, idx::Int32)::Nothing
         st.bot_alert_t[idx] = 0.0
         st.bot_alert_x[idx] = 0.0
         st.bot_alert_z[idx] = 0.0
+        # Archetype role matches loadout: 0=ANCHOR (M4), 1=RUSHER (UMP45), 2=MARKSMAN (Sniper)
+        st.bot_role[idx] = bw == WEAP_SMG ? Int32(1) : (bw == WEAP_SNIPER ? Int32(2) : Int32(0))
+        st.bot_state[idx] = Int32(0)
+        st.bot_state_t[idx] = 0.0
+        st.bot_lkp_x[idx] = 0.0
+        st.bot_lkp_y[idx] = 0.0
+        st.bot_lkp_z[idx] = 0.0
+        st.bot_lkp_t[idx] = 0.0
+        st.bot_lkp_conf[idx] = 0.0
+        st.bot_los_grace[idx] = 0.0
+        st.bot_cue_delay[idx] = 0.0
+        st.bot_aim_yaw[idx] = st.bot_yaw[idx]
+        st.bot_aim_pitch[idx] = 0.0
+        st.bot_aim_vyaw[idx] = 0.0
+        st.bot_aim_vpitch[idx] = 0.0
+        st.bot_recoil_p[idx] = 0.0
+        st.bot_burst_left[idx] = Int32(0)
+        st.bot_burst_cd[idx] = 0.0
+        st.bot_stance[idx] = STANCE_STAND
+        st.bot_sprint[idx] = Int32(0)
+        st.bot_ads[idx] = 0.0
+        st.bot_muzzle_t[idx] = 0.0
+        st.bot_dmg_t[idx] = 10.0
+        st.bot_flinch_t[idx] = 0.0
+        st.bot_vx[idx] = 0.0
+        st.bot_vz[idx] = 0.0
     end
     return nothing
 end
@@ -1830,6 +2744,11 @@ function _recompute_active_bot_count!(st::SnapSimState)::Nothing
             rem_cnt += Int32(1)
         end
         r += Int32(1)
+    end
+    if Int32(1) + rem_cnt > st.mp_human_count
+        st.mp_human_count = Int32(1) + rem_cnt
+    elseif rem_cnt == Int32(0) && st.mp_human_count < Int32(1)
+        st.mp_human_count = Int32(1)
     end
     max_fill = base_bots - rem_cnt
     if max_fill < Int32(0); max_fill = Int32(0); end
@@ -2031,6 +2950,8 @@ function snap_init_map!(st::SnapSimState, map_id::Int32, mode_id::Int32)::Nothin
     st.team_score_b = Int32(0)
     st.dom_score_accum = 0.0
 
+    st.arena_hx = 20.2
+    st.arena_hz = 20.2
     if mid == MAP_CONCOURSE
         _build_concourse_map!(st)
         _build_concourse_waypoints!(st)
@@ -2041,6 +2962,7 @@ function snap_init_map!(st::SnapSimState, map_id::Int32, mode_id::Int32)::Nothin
         _build_yard09_map!(st)
         _build_waypoints!(st)
     end
+    st.uav_sonar_range = sqrt(st.arena_hx * st.arena_hx + st.arena_hz * st.arena_hz) * 1.15
     _compute_nav_paths!(st)
     _assign_bot_teams!(st)
     _recompute_active_bot_count!(st)
@@ -2082,7 +3004,12 @@ function ensure_snap_buffers!(st::SnapSimState)::Nothing
     st.wp_ladder    = zeros(Int32,   nw)
     st.nav_next     = zeros(Int32,   nw * nw)
     st.nav_dist     = zeros(Float64, nw * nw)
-    st.wp_sheltered = zeros(Int32,   nw)
+    st.wp_sheltered       = zeros(Int32,   nw)
+    st.wp_cover_mask      = zeros(Int32,   nw)
+    st.wp_full_cover_mask = zeros(Int32,   nw)
+    st.wp_overlook        = zeros(Float64, nw)
+    st.wp_open_yaw        = zeros(Float64, nw)
+    st.wp_spawn_ok        = ones(Int32,    nw)
 
     nb = Int(SNAP_NUM_BOTS)
     st.bot_x         = zeros(Float64, nb)
@@ -2093,6 +3020,8 @@ function ensure_snap_buffers!(st::SnapSimState)::Nothing
     st.bot_hp        = zeros(Float64, nb)
     st.bot_alive     = zeros(Int32, nb)
     st.bot_respawn   = zeros(Float64, nb)
+    st.bot_streak    = zeros(Int32, nb)
+    st.bot_score     = zeros(Int32, nb)
     st.bot_wp        = zeros(Int32, nb)
     st.bot_fire_cd   = zeros(Float64, nb)
     st.bot_react     = zeros(Float64, nb)
@@ -2119,7 +3048,34 @@ function ensure_snap_buffers!(st::SnapSimState)::Nothing
     st.bot_alert_t   = zeros(Float64, nb)
     st.bot_alert_x   = zeros(Float64, nb)
     st.bot_alert_z   = zeros(Float64, nb)
-    st.bot_goal_wp   = zeros(Int32, nb)
+    st.bot_goal_wp    = zeros(Int32, nb)
+    st.bot_role       = zeros(Int32, nb)
+    st.bot_state      = zeros(Int32, nb)
+    st.bot_state_t    = zeros(Float64, nb)
+    st.bot_lkp_x      = zeros(Float64, nb)
+    st.bot_lkp_y      = zeros(Float64, nb)
+    st.bot_lkp_z      = zeros(Float64, nb)
+    st.bot_lkp_t      = zeros(Float64, nb)
+    st.bot_lkp_conf   = zeros(Float64, nb)
+    st.bot_los_grace  = zeros(Float64, nb)
+    st.bot_cue_delay  = zeros(Float64, nb)
+    st.bot_aim_yaw    = zeros(Float64, nb)
+    st.bot_aim_pitch  = zeros(Float64, nb)
+    st.bot_aim_vyaw   = zeros(Float64, nb)
+    st.bot_aim_vpitch = zeros(Float64, nb)
+    st.bot_recoil_p   = zeros(Float64, nb)
+    st.bot_burst_left = zeros(Int32, nb)
+    st.bot_burst_cd   = zeros(Float64, nb)
+    st.bot_stance     = zeros(Int32, nb)
+    st.bot_sprint     = zeros(Int32, nb)
+    st.bot_ads        = zeros(Float64, nb)
+    st.bot_muzzle_t   = zeros(Float64, nb)
+    st.bot_dmg_t      = zeros(Float64, nb)
+    st.bot_flinch_t   = zeros(Float64, nb)
+    st.bot_vx         = zeros(Float64, nb)
+    st.bot_vz         = zeros(Float64, nb)
+    st.bot_death_t    = zeros(Float64, nb)
+    st.bot_death_yaw  = zeros(Float64, nb)
 
     nr = Int(MAX_REMOTES)
     st.rem_active = zeros(Int32, nr)
@@ -2168,6 +3124,10 @@ function ensure_snap_buffers!(st::SnapSimState)::Nothing
     st.kc_bz        = zeros(Float64, nkc * nb)
     st.kc_bot_alive = zeros(Int32,   nkc)
     st.kc_byaw      = zeros(Float64, nkc * nb)
+    st.kc_bpitch    = zeros(Float64, nkc * nb)
+    st.kc_bads      = zeros(Float64, nkc * nb)
+    st.kc_bstance   = zeros(Int32,   nkc * nb)
+    st.kc_bfire     = zeros(Int32,   nkc)
 
     nkf = Int(SNAP_KF_SLOTS)
     st.ev_kf_killer = zeros(Int32, nkf)
@@ -2219,7 +3179,9 @@ function _push_tracer!(st::SnapSimState, x0::Float64, y0::Float64, z0::Float64, 
 end
 
 function _collides_world(st::SnapSimState, x::Float64, y::Float64, z::Float64, r::Float64, h::Float64)::Bool
-    if x < -ARENA_LIMIT || x > ARENA_LIMIT || z < -ARENA_LIMIT || z > ARENA_LIMIT
+    lim_x = st.arena_hx - 0.8
+    lim_z = st.arena_hz - 0.8
+    if x < -lim_x || x > lim_x || z < -lim_z || z > lim_z
         return true
     end
     n = st.brush_count
@@ -2301,16 +3263,53 @@ end
 
 function _ladder_exit_normal(st::SnapSimState, li::Int32)::Tuple{Float64, Float64}
     @inbounds begin
-        lcx = st.b_cx[li]
-        lcz = st.b_cz[li]
-        lhx = st.b_hx[li]
-        lhz = st.b_hz[li]
+        lcx  = st.b_cx[li]
+        lcy  = st.b_cy[li]
+        lcz  = st.b_cz[li]
+        lhx  = st.b_hx[li]
+        lhy  = st.b_hy[li]
+        lhz  = st.b_hz[li]
     end
+    ltop = lcy + lhy
     if lhx >= lhz
+        f_pos = _floor_height_under(st, lcx, ltop + 0.25, lcz + lhz + 0.65, 0.25, 0.45)
+        f_neg = _floor_height_under(st, lcx, ltop + 0.25, lcz - lhz - 0.65, 0.25, 0.45)
+        d_pos = snap_abs(f_pos - ltop)
+        d_neg = snap_abs(f_neg - ltop)
+        if d_pos + 0.15 < d_neg
+            return (0.0, 1.0)
+        elseif d_neg + 0.15 < d_pos
+            return (0.0, -1.0)
+        end
         return (0.0, lcz >= 0.0 ? -1.0 : 1.0)
     else
+        f_pos = _floor_height_under(st, lcx + lhx + 0.65, ltop + 0.25, lcz, 0.25, 0.45)
+        f_neg = _floor_height_under(st, lcx - lhx - 0.65, ltop + 0.25, lcz, 0.25, 0.45)
+        d_pos = snap_abs(f_pos - ltop)
+        d_neg = snap_abs(f_neg - ltop)
+        if d_pos + 0.15 < d_neg
+            return (1.0, 0.0)
+        elseif d_neg + 0.15 < d_pos
+            return (-1.0, 0.0)
+        end
         return (lcx >= 0.0 ? -1.0 : 1.0, 0.0)
     end
+end
+
+function _find_nth_ladder_brush(st::SnapSimState, nth::Int32)::Int32
+    seen = Int32(0)
+    n = st.brush_count
+    i = Int32(1)
+    while i <= n
+        @inbounds if st.b_mat[i] == MAT_LADDER
+            seen += Int32(1)
+            if seen == nth
+                return i
+            end
+        end
+        i += Int32(1)
+    end
+    return Int32(0)
 end
 
 function _find_top_entry_ladder(st::SnapSimState, x::Float64, y::Float64, z::Float64, r::Float64, wish_vx::Float64, wish_vz::Float64)::Int32
@@ -2419,14 +3418,22 @@ function equip_weapon!(st::SnapSimState, w::Int32)::Nothing
             st.class_secondary = w
         end
         if w != st.weapon
+            prev_w = st.weapon
+            sw_t = weap_swap_time(prev_w, w)
             st.weapon = w
             st.reload_timer = 0.0
-            st.weap_swap_timer = 0.22f0
-            st.switch_timer = 0.22
-            st.ads = 0.0
-            st.fire_cd = 0.16
+            st.reload_stage = Int32(0)
+            st.reload_empty = Int32(0)
+            st.reload_added = Int32(0)
+            st.sniper_bolt_elapsed = 2.0
+            st.sniper_bolt_stage = Int32(4)
+            st.swap_dur = Float32(sw_t)
+            st.weap_swap_timer = Float32(sw_t)
+            st.switch_timer = sw_t
+            st.fire_cd = sw_t * 0.65
             st.sway_yaw = 0.0
             st.sway_pitch = 0.0
+            st.ev_swap = Int32(1)
         end
     end
     return nothing
@@ -2444,14 +3451,22 @@ function snap_swap_weapon!(st::SnapSimState, slot::Int32)::Nothing
         target = (st.weapon == st.class_primary) ? st.class_secondary : st.class_primary
     end
     if target != st.weapon
+        prev_w = st.weapon
+        sw_t = weap_swap_time(prev_w, target)
         st.weapon = target
         st.reload_timer = 0.0
-        st.weap_swap_timer = 0.22f0
-        st.switch_timer = 0.22
-        st.ads = 0.0
-        st.fire_cd = 0.16
+        st.reload_stage = Int32(0)
+        st.reload_empty = Int32(0)
+        st.reload_added = Int32(0)
+        st.sniper_bolt_elapsed = 2.0
+        st.sniper_bolt_stage = Int32(4)
+        st.swap_dur = Float32(sw_t)
+        st.weap_swap_timer = Float32(sw_t)
+        st.switch_timer = sw_t
+        st.fire_cd = sw_t * 0.65
         st.sway_yaw = 0.0
         st.sway_pitch = 0.0
+        st.ev_swap = Int32(1)
     end
     return nothing
 end
@@ -2468,91 +3483,124 @@ function snap_set_loadout!(st::SnapSimState, weapon_id::Int32, perk1::Int32, per
     st.perk1 = perk1 == Int32(1) ? Int32(1) : Int32(0)
     st.perk2 = perk2 == Int32(1) ? Int32(1) : Int32(0)
     st.perk3 = perk3 == Int32(1) ? Int32(1) : Int32(0)
+    st.breath_timer = weap_breath_max(st.perk3)
     return nothing
 end
 
 function _set_initial_map_spawn!(st::SnapSimState)::Nothing
     slot_idx = st.player_slot >= Int32(1) ? st.player_slot : Int32(1)
-    alt_side = (st.mode_id == MODE_TDM || st.mode_id == MODE_DOM) ? (st.player_team == Int32(2)) : ((slot_idx & Int32(1)) == Int32(0))
+    is_team_mode = (st.mode_id == MODE_TDM || st.mode_id == MODE_DOM)
+    alt_side = is_team_mode ? (st.player_team == Int32(2)) : ((slot_idx & Int32(1)) == Int32(0))
     s = ((slot_idx - Int32(1)) & Int32(7)) + Int32(1)
     st.py = 0.0
     if st.map_id == MAP_CONCOURSE
         if alt_side
-            if s == Int32(1);     st.px = 10.5; st.pz = -14.0
-            elseif s == Int32(2); st.px =  6.0; st.pz = -15.5
-            elseif s == Int32(3); st.px =  9.0; st.pz = -12.5
-            elseif s == Int32(4); st.px =  6.0; st.pz = -14.0
-            elseif s == Int32(5); st.px =  7.5; st.pz = -18.5
-            elseif s == Int32(6); st.px = 10.5; st.pz = -18.5
-            elseif s == Int32(7); st.px =  6.0; st.pz = -17.0
-            else;                 st.px =  9.0; st.pz = -17.0
+            if s == Int32(1);  st.px =  39.800; st.pz = -29.800
+            elseif s == Int32(2);  st.px =  36.500; st.pz = -29.800
+            elseif s == Int32(3);  st.px =  33.000; st.pz = -29.800
+            elseif s == Int32(4);  st.px =  29.500; st.pz = -29.800
+            elseif s == Int32(5);  st.px =  27.800; st.pz = -27.400
+            elseif s == Int32(6);  st.px =  37.200; st.pz = -25.800
+            elseif s == Int32(7);  st.px =  33.000; st.pz = -24.800
+            else;                st.px =  27.500; st.pz = -24.500
             end
+            st.yaw = atan(-1.00 - st.px, -(-4.00 - st.pz))
         else
-            if s == Int32(1);     st.px = -10.5; st.pz = 17.5
-            elseif s == Int32(2); st.px = -13.5; st.pz = 16.5
-            elseif s == Int32(3); st.px = -16.5; st.pz = 16.5
-            elseif s == Int32(4); st.px = -13.5; st.pz = 12.0
-            elseif s == Int32(5); st.px = -16.5; st.pz = 12.0
-            elseif s == Int32(6); st.px = -15.0; st.pz = 18.0
-            elseif s == Int32(7); st.px = -18.0; st.pz = 16.5
-            else;                 st.px = -18.0; st.pz = 12.0
+            if s == Int32(1)
+                if is_team_mode
+                    st.px = -39.800; st.pz =  29.800; st.yaw = atan(-1.00 - st.px, -(-4.00 - st.pz))
+                else
+                    st.px = -19.200; st.pz =   4.200; st.yaw = 0.5600
+                end
+            elseif s == Int32(2)
+                st.px = -36.500; st.pz =  29.800; st.yaw = atan(-1.00 - st.px, -(-4.00 - st.pz))
+            elseif s == Int32(3)
+                st.px = -33.000; st.pz =  29.800; st.yaw = atan(-1.00 - st.px, -(-4.00 - st.pz))
+            elseif s == Int32(4)
+                st.px = -29.500; st.pz =  29.800; st.yaw = atan(-1.00 - st.px, -(-4.00 - st.pz))
+            elseif s == Int32(5)
+                st.px = -39.800; st.pz =  25.500; st.yaw = atan(-1.00 - st.px, -(-4.00 - st.pz))
+            elseif s == Int32(6)
+                st.px = -39.800; st.pz =  21.500; st.yaw = atan(-1.00 - st.px, -(-4.00 - st.pz))
+            elseif s == Int32(7)
+                st.px = -29.400; st.pz =  18.600; st.yaw = atan(-1.00 - st.px, -(-4.00 - st.pz))
+            else
+                st.px = -36.500; st.pz =  25.500; st.yaw = atan(-1.00 - st.px, -(-4.00 - st.pz))
             end
         end
-        st.yaw = atan(-3.5 - st.px, -(0.0 - st.pz))
         st.pitch = 0.02
     elseif st.map_id == MAP_BONEYARD
         if alt_side
-            if s == Int32(1);     st.px = 15.8; st.pz = -14.8
-            elseif s == Int32(2); st.px = 14.0; st.pz = -16.5
-            elseif s == Int32(3); st.px = 14.0; st.pz = -13.5
-            elseif s == Int32(4); st.px = 12.5; st.pz = -15.0
-            elseif s == Int32(5); st.px = 12.5; st.pz = -12.5
-            elseif s == Int32(6); st.px = 11.0; st.pz = -17.0
-            elseif s == Int32(7); st.px = 11.0; st.pz = -14.0
-            else;                 st.px = 14.0; st.pz = -18.5
+            if s == Int32(1);  st.px =  33.500; st.pz = -25.500
+            elseif s == Int32(2);  st.px =  30.000; st.pz = -25.500
+            elseif s == Int32(3);  st.px =  26.500; st.pz = -25.500
+            elseif s == Int32(4);  st.px =  23.000; st.pz = -25.500
+            elseif s == Int32(5);  st.px =  23.500; st.pz = -19.200
+            elseif s == Int32(6);  st.px =  33.500; st.pz = -21.500
+            elseif s == Int32(7);  st.px =  28.000; st.pz = -19.500
+            else;                st.px =  19.500; st.pz = -21.000
             end
+            st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
         else
-            if s == Int32(1);     st.px = -17.2; st.pz = 16.8
-            elseif s == Int32(2); st.px = -15.5; st.pz = 15.0
-            elseif s == Int32(3); st.px = -17.5; st.pz = 14.0
-            elseif s == Int32(4); st.px = -14.0; st.pz = 17.0
-            elseif s == Int32(5); st.px = -15.5; st.pz = 12.5
-            elseif s == Int32(6); st.px = -17.5; st.pz = 11.5
-            elseif s == Int32(7); st.px = -12.5; st.pz = 15.5
-            else;                 st.px = -14.0; st.pz = 14.0
+            if s == Int32(1)
+                if is_team_mode
+                    st.px = -33.500; st.pz =  25.500; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+                else
+                    st.px = -13.800; st.pz =   7.600; st.yaw = 0.2800
+                end
+            elseif s == Int32(2)
+                st.px = -30.000; st.pz =  25.500; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+            elseif s == Int32(3)
+                st.px = -26.500; st.pz =  25.500; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+            elseif s == Int32(4)
+                st.px = -23.000; st.pz =  25.500; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+            elseif s == Int32(5)
+                st.px = -23.500; st.pz =  19.200; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+            elseif s == Int32(6)
+                st.px = -33.500; st.pz =  21.500; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+            elseif s == Int32(7)
+                st.px = -28.000; st.pz =  19.500; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+            else
+                st.px = -19.500; st.pz =  21.000; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
             end
         end
-        st.yaw = atan(0.0 - st.px, -(0.0 - st.pz))
         st.pitch = 0.02
     else
         if alt_side
-            # NE Oil Yard spawns verified clear of North Pipeline A-frame pier #47 (x=[12.34,12.86], z=[-13.4,-12.2])
-            if s == Int32(1);     st.px = 10.5; st.pz = -13.0
-            elseif s == Int32(2); st.px = 11.5; st.pz = -15.5
-            elseif s == Int32(3); st.px = 14.5; st.pz = -11.5
-            elseif s == Int32(4); st.px = 10.0; st.pz = -10.5
-            elseif s == Int32(5); st.px = 11.5; st.pz = -17.5
-            elseif s == Int32(6); st.px = 14.5; st.pz = -17.5
-            elseif s == Int32(7); st.px = 16.0; st.pz = -11.5
-            else;                 st.px = 16.5; st.pz =  -9.5
+            if s == Int32(1);  st.px =  22.200; st.pz = -22.400
+            elseif s == Int32(2);  st.px =  19.200; st.pz = -22.400
+            elseif s == Int32(3);  st.px =  16.200; st.pz = -22.400
+            elseif s == Int32(4);  st.px =  22.200; st.pz = -19.700
+            elseif s == Int32(5);  st.px =  19.200; st.pz = -19.700
+            elseif s == Int32(6);  st.px =  16.200; st.pz = -19.700
+            elseif s == Int32(7);  st.px =  22.200; st.pz = -16.800
+            else;                st.px =  15.200; st.pz = -16.800
             end
+            st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
         else
-            # SW Oil Yard spawns preserving iconic single-player slot 1 at (-13.8, 0.0, 12.2)
-            if s == Int32(1);     st.px = -13.8; st.pz = 12.2
-            elseif s == Int32(2); st.px = -11.5; st.pz = 11.0
-            elseif s == Int32(3); st.px = -14.5; st.pz = 10.0
-            elseif s == Int32(4); st.px = -10.0; st.pz = 12.5
-            elseif s == Int32(5); st.px = -12.5; st.pz = 17.0
-            elseif s == Int32(6); st.px = -15.5; st.pz = 17.0
-            elseif s == Int32(7); st.px =  -8.5; st.pz = 14.5
-            else;                 st.px = -10.0; st.pz = 17.0
+            if s == Int32(1)
+                if is_team_mode
+                    st.px = -22.200; st.pz =  22.400; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+                else
+                    st.px = -12.000; st.pz =   6.500; st.yaw = 0.9200
+                end
+            elseif s == Int32(2)
+                st.px = -19.200; st.pz =  22.400; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+            elseif s == Int32(3)
+                st.px = -16.200; st.pz =  22.400; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+            elseif s == Int32(4)
+                st.px = -22.200; st.pz =  19.700; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+            elseif s == Int32(5)
+                st.px = -19.200; st.pz =  19.700; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+            elseif s == Int32(6)
+                st.px = -16.200; st.pz =  19.700; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+            elseif s == Int32(7)
+                st.px = -22.200; st.pz =  16.800; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
+            else
+                st.px = -15.200; st.pz =  16.800; st.yaw = atan(0.00 - st.px, -(0.00 - st.pz))
             end
         end
-        dx = 0.0 - st.px
-        dz = 0.0 - st.pz
-        dy = 3.2 - PLR_STAND_EYE
-        st.yaw = atan(dx, -dz)
-        st.pitch = atan(dy, sqrt(dx * dx + dz * dz))
+        st.pitch = 0.02
     end
     return nothing
 end
@@ -2586,7 +3634,7 @@ function snap_start_match!(st::SnapSimState, weapon_id::Int32)::Nothing
     st.sprinting = Int32(0)
     st.sprint_rem = IW4_SPRINT_TIME
     st.land_slow = 0.0; st.sprint_out = 0.0; st.on_ladder = Int32(0); st.coyote_t = 0.0; st.jump_buf_t = 0.0; st.prev_jump = Int32(0)
-    st.hp = 100.0; st.max_hp = 100.0; st.regen_delay = 0.0; st.hurt_flash = 0.0; st.hurt_dir = 0.0; st.respawn_timer = 0.0
+    st.hp = 100.0; st.max_hp = 100.0; st.regen_delay = 0.0; st.hurt_flash = 0.0; st.hurt_dir = 0.0; st.respawn_timer = 0.0; st.player_spawn_grace = 1.5
     if weapon_id >= WEAP_CARBINE && weapon_id <= WEAP_SMG
         st.class_primary = weapon_id
         st.weapon = weapon_id
@@ -2598,14 +3646,20 @@ function snap_start_match!(st::SnapSimState, weapon_id::Int32)::Nothing
     end
     st.class_secondary = WEAP_DEAGLE
     st.ads = 0.0; st.recoil_pitch = 0.0; st.recoil_yaw = 0.0; st.recoil_kick = 0.0
+    st.recoil_vp = 0.0; st.recoil_vy = 0.0; st.recoil_roll = 0.0; st.recoil_vr = 0.0
     st.flinch_pitch = 0.0; st.flinch_yaw = 0.0
-    st.sway_yaw = 0.0; st.sway_pitch = 0.0; st.breath_timer = IW4_BREATH_MAX; st.breath_cooldown = 0.0; st.fall_punch = 0.0
+    st.flinch_vp = 0.0; st.flinch_vy = 0.0; st.flinch_roll = 0.0; st.flinch_vr = 0.0
+    st.sway_yaw = 0.0; st.sway_pitch = 0.0; st.breath_timer = weap_breath_max(st.perk3); st.breath_cooldown = 0.0; st.fall_punch = 0.0
+    st.prev_breath = Int32(0); st.prev_sprint = Int32(0); st.prone_queued = Int32(0); st.fire_buf_t = 0.0
     st.mantle_t = 0.0; st.mantle_dur = 0.24
     st.mantle_x0 = 0.0; st.mantle_y0 = 0.0; st.mantle_z0 = 0.0
     st.mantle_x1 = 0.0; st.mantle_y1 = 0.0; st.mantle_z1 = 0.0
     st.air_peak_y = 0.0; st.jump_fatigue = 0.0
-    st.fire_cd = 0.0; st.reload_timer = 0.0; st.switch_timer = 0.0; st.weap_swap_timer = 0.0f0; st.muzzle_flash = 0.0
+    st.fire_cd = 0.0; st.reload_timer = 0.0; st.reload_empty = Int32(0); st.reload_added = Int32(0); st.reload_stage = Int32(0)
+    st.sniper_bolt_stage = Int32(4); st.sniper_bolt_elapsed = 2.0
+    st.switch_timer = 0.0; st.weap_swap_timer = 0.0f0; st.swap_dur = 0.22f0; st.muzzle_flash = 0.0
     st.melee_timer = 0.0f0; st.melee_lunge_t = 0.0f0; st.ev_melee = Int32(0); st.prev_extra = Int32(0)
+    st.throw_timer = 0.0f0; st.throw_kind = Int32(0)
     st.frag_active = Int32(0); st.frag_fuse = 0.0; st.ev_frag_boom = Int32(0)
     st.stun_active = Int32(0); st.stun_fuse = 0.0; st.ev_stun_boom = Int32(0); st.player_stun_t = 0.0f0
     st.ev_wallbang = Int32(0)
@@ -2629,6 +3683,16 @@ function snap_start_match!(st::SnapSimState, weapon_id::Int32)::Nothing
     st.kc_play_idx = Int32(1); st.kc_play_idx1 = Int32(1); st.kc_play_frac = 0.0f0
     st.kc_killer = Int32(-1); st.kc_killer_id = Int32(-1); st.kc_victim = Int32(-1); st.kc_weap = Int32(0)
     st.first_blood_done = Int32(0); st.last_kill_time = -99.0; st.multi_kill = Int32(0)
+    st.pending_class = Int32(0)
+    st.last_killer_id = Int32(-1); st.last_killer_weap = Int32(0); st.last_killer_head = Int32(0)
+    st.last_killer_dist = 0.0f0; st.last_killer_hp = Int32(0)
+    st.last_killer_x = 0.0; st.last_killer_y = 0.0; st.last_killer_z = 0.0
+    st.death_elapsed = 0.0; st.death_roll_sign = 1.0f0
+    st.ev_score_delta = Int32(0); st.ev_accolade_mask = Int32(0)
+    st.mp_ev_score_delta = Int32(0); st.mp_ev_accolade_mask = Int32(0)
+    st.flag_contested = Int32(0); st.plr_dom_flag = Int32(0); st.plr_dom_state = Int32(0); st.plr_dom_prog = 0.0f0
+    st.ev_dom_event = Int32(0)
+    st.last_match_killer = Int32(0); st.last_match_victim = Int32(1); st.last_match_weap = st.weapon
     _reset_ammo!(st)
 
     _assign_bot_teams!(st)
@@ -2640,8 +3704,11 @@ function snap_start_match!(st::SnapSimState, weapon_id::Int32)::Nothing
             st.bot_alive[i] = Int32(0)
             st.bot_kills[i] = Int32(0)
             st.bot_deaths[i] = Int32(0)
+            if length(st.bot_streak) >= i; st.bot_streak[i] = Int32(0); end
+            if length(st.bot_score) >= i; st.bot_score[i] = Int32(0); end
             st.bot_fire_ping[i] = 0.0
             st.bot_uav_age[i] = 99.0
+            if length(st.bot_death_t) >= i; st.bot_death_t[i] = 0.0; end
         end
         i += Int32(1)
     end
@@ -2657,21 +3724,38 @@ function _respawn_player!(st::SnapSimState)::Nothing
     best_wp = _pick_safe_spawn_wp(st, Int32(0), false)
     @inbounds begin
         st.px = st.wp_x[best_wp]; st.py = st.wp_y[best_wp]; st.pz = st.wp_z[best_wp]
+        st.yaw = length(st.wp_open_yaw) >= best_wp ? st.wp_open_yaw[best_wp] : atan(0.0 - st.px, -(0.0 - st.pz))
     end
-    st.yaw = atan(0.0 - st.px, -(0.0 - st.pz))
     st.pitch = 0.0
     st.vx = 0.0; st.vy = 0.0; st.vz = 0.0
-    st.grounded = Int32(1); st.on_ladder = Int32(0)
+    st.grounded = Int32(1); st.on_ladder = Int32(0); st.sprinting = Int32(0)
     st.stance = STANCE_STAND; st.eye_h = PLR_STAND_EYE
-    st.sprint_rem = IW4_SPRINT_TIME
-    st.land_slow = 0.0; st.sprint_out = 0.0
+    st.sprint_rem = IW4_SPRINT_TIME; st.player_spawn_grace = 1.5
+    st.land_slow = 0.0; st.sprint_out = 0.0; st.fire_buf_t = 0.0; st.prev_breath = Int32(0); st.prev_sprint = Int32(0)
     st.mantle_t = 0.0; st.air_peak_y = st.py; st.jump_fatigue = 0.0
     st.hp = 100.0; st.max_hp = 100.0; st.regen_delay = 0.0; st.hurt_flash = 0.0; st.hurt_dir = 0.0; st.fall_punch = 0.0
     st.flinch_pitch = 0.0; st.flinch_yaw = 0.0
-    st.reload_timer = 0.0; st.ads = 0.0; st.player_stun_t = 0.0f0
-    st.melee_timer = 0.0f0; st.melee_lunge_t = 0.0f0
+    st.flinch_vp = 0.0; st.flinch_vy = 0.0; st.flinch_roll = 0.0; st.flinch_vr = 0.0
+    st.reload_timer = 0.0; st.reload_empty = Int32(0); st.reload_added = Int32(0); st.reload_stage = Int32(0)
+    st.prone_queued = Int32(0); st.sniper_bolt_stage = Int32(0); st.sniper_bolt_elapsed = 9.0
+    st.ads = 0.0; st.player_stun_t = 0.0f0
+    st.melee_timer = 0.0f0; st.melee_lunge_t = 0.0f0; st.throw_timer = 0.0f0; st.throw_kind = Int32(0); st.swap_dur = 0.22f0
     st.recoil_pitch = 0.0; st.recoil_yaw = 0.0; st.recoil_kick = 0.0
-    st.sway_yaw = 0.0; st.sway_pitch = 0.0; st.breath_timer = IW4_BREATH_MAX; st.breath_cooldown = 0.0
+    st.recoil_vp = 0.0; st.recoil_vy = 0.0; st.recoil_roll = 0.0; st.recoil_vr = 0.0
+    if st.pending_class != Int32(0)
+        pw = st.pending_weapon
+        if pw != WEAP_CARBINE && pw != WEAP_SNIPER && pw != WEAP_SMG
+            pw = WEAP_CARBINE
+        end
+        st.class_primary = pw
+        st.weapon = pw
+        st.perk1 = st.pending_perk1
+        st.perk2 = st.pending_perk2
+        st.perk3 = st.pending_perk3
+        st.pending_class = Int32(0)
+    end
+    st.death_elapsed = 0.0
+    st.sway_yaw = 0.0; st.sway_pitch = 0.0; st.breath_timer = weap_breath_max(st.perk3); st.breath_cooldown = 0.0
     _reset_ammo!(st)
     return nothing
 end
@@ -2693,20 +3777,28 @@ function _record_killcam_frame!(st::SnapSimState)::Nothing
     end
     base = (idx - Int32(1)) * SNAP_NUM_BOTS
     alive_mask = Int32(0)
+    bfire_mask = Int32(0)
     b = Int32(1)
     while b <= SNAP_NUM_BOTS
         @inbounds begin
-            st.kc_bx[base + b]   = st.bot_x[b]
-            st.kc_by[base + b]   = st.bot_y[b]
-            st.kc_bz[base + b]   = st.bot_z[b]
-            st.kc_byaw[base + b] = st.bot_yaw[b]
+            st.kc_bx[base + b]      = st.bot_x[b]
+            st.kc_by[base + b]      = st.bot_y[b]
+            st.kc_bz[base + b]      = st.bot_z[b]
+            st.kc_byaw[base + b]    = st.bot_aim_yaw[b]
+            st.kc_bpitch[base + b]  = st.bot_aim_pitch[b]
+            st.kc_bads[base + b]    = st.bot_ads[b]
+            st.kc_bstance[base + b] = st.bot_stance[b]
             if st.bot_alive[b] == Int32(1)
                 alive_mask |= (Int32(1) << (b - Int32(1)))
+            end
+            if st.bot_muzzle_t[b] > 0.01
+                bfire_mask |= (Int32(1) << (b - Int32(1)))
             end
         end
         b += Int32(1)
     end
     @inbounds st.kc_bot_alive[idx] = alive_mask
+    @inbounds st.kc_bfire[idx]     = bfire_mask
     nxt = idx + Int32(1)
     if nxt > KC_LEN; nxt = Int32(1); end
     st.kc_head = nxt
@@ -2725,6 +3817,8 @@ function _trigger_final_killcam!(st::SnapSimState, killer::Int32, victim::Int32,
     st.kc_active    = Int32(1)
     st.kc_play_t    = 0.0
     st.kc_play_frac = 0.0f0
+    st.hit_timer    = 0.0
+    st.hit_kind     = Int32(0)
     st.kc_killer    = killer
     st.kc_killer_id = killer
     st.kc_victim    = victim
@@ -2736,6 +3830,10 @@ function _trigger_final_killcam!(st::SnapSimState, killer::Int32, victim::Int32,
 end
 
 function _tick_killcam!(st::SnapSimState, dt::Float64)::Nothing
+    if st.hit_timer > 0.0
+        st.hit_timer = st.hit_timer > dt ? st.hit_timer - dt : 0.0
+        if st.hit_timer <= 0.0; st.hit_kind = Int32(0); end
+    end
     st.kc_play_t += dt
     t = st.kc_play_t
     if t >= 3.6
@@ -2773,10 +3871,22 @@ function _tick_killcam!(st::SnapSimState, dt::Float64)::Nothing
         st.pz     = st.kc_pz[f0] + (st.kc_pz[f1] - st.kc_pz[f0]) * sub64
         st.yaw    = snap_wrap_angle(st.kc_yaw[f0] + snap_wrap_angle(st.kc_yaw[f1] - st.kc_yaw[f0]) * sub64)
         st.pitch  = st.kc_pitch[f0] + (st.kc_pitch[f1] - st.kc_pitch[f0]) * sub64
-        st.weapon = st.kc_weap_buf[f0]
-        st.ads    = st.kc_ads[f0] + (st.kc_ads[f1] - st.kc_ads[f0]) * sub64
-        if st.kc_fire[f0] == Int32(1)
-            st.muzzle_flash = 0.05
+        if st.kc_killer_id >= Int32(1) && st.kc_killer_id <= SNAP_NUM_BOTS
+            kb_0 = (f0 - Int32(1)) * SNAP_NUM_BOTS + st.kc_killer_id
+            kb_1 = (f1 - Int32(1)) * SNAP_NUM_BOTS + st.kc_killer_id
+            st.weapon = st.kc_weap
+            ba0 = length(st.kc_bads) >= kb_0 ? st.kc_bads[kb_0] : 0.0
+            ba1 = length(st.kc_bads) >= kb_1 ? st.kc_bads[kb_1] : 0.0
+            st.ads = ba0 + (ba1 - ba0) * sub64
+            if length(st.kc_bfire) >= f0 && (st.kc_bfire[f0] & (Int32(1) << (st.kc_killer_id - Int32(1)))) != Int32(0)
+                st.muzzle_flash = 0.055
+            end
+        else
+            st.weapon = st.kc_weap_buf[f0]
+            st.ads    = st.kc_ads[f0] + (st.kc_ads[f1] - st.kc_ads[f0]) * sub64
+            if st.kc_fire[f0] == Int32(1)
+                st.muzzle_flash = 0.05
+            end
         end
         amask = st.kc_bot_alive[f0]
     end
@@ -2807,6 +3917,7 @@ function _damage_player!(
     killer_id::Int32,
     killer_weap::Int32,
     apply_flinch::Bool,
+    is_head::Bool = false,
 )::Nothing
     if st.mode != Int32(1) || st.hp <= 0.0 || st.respawn_timer > 0.0 || st.kc_active == Int32(1)
         return nothing
@@ -2819,24 +3930,50 @@ function _damage_player!(
 
     if apply_flinch
         u, nr = snap_rand01(st.rng); st.rng = nr
-        kick = (st.weapon == WEAP_SNIPER && st.ads > 0.5) ? 0.052 : 0.032
-        st.flinch_pitch = snap_clamp(st.flinch_pitch + kick, -0.18, 0.18)
-        st.flinch_yaw   = snap_clamp(st.flinch_yaw + (u - 0.5) * kick * 0.9, -0.14, 0.14)
+        kick = (st.weapon == WEAP_SNIPER && st.ads > 0.5) ? 0.056 : 0.034
+        # Inject velocity impulse into 2nd-order flinch spring + directional camera roll jolt
+        st.flinch_vp = snap_clamp(st.flinch_vp + kick * 24.0, -3.5, 3.5)
+        st.flinch_vy = snap_clamp(st.flinch_vy + (u - 0.5) * kick * 20.0, -2.8, 2.8)
+        st.flinch_vr = snap_clamp(st.flinch_vr + sin(st.hurt_dir) * kick * 24.0, -3.2, 3.2)
     end
 
     if st.hp <= 0.0
         st.hp = 0.0
         st.deaths += Int32(1)
         st.streak = Int32(0)
-        st.respawn_timer = 1.8
+        st.respawn_timer = 2.4
+        st.death_elapsed = 0.0
+        st.death_roll_sign = sin(st.hurt_dir) >= 0.0 ? 1.0f0 : -1.0f0
+        st.last_killer_id = killer_id
+        st.last_killer_weap = killer_weap
+        st.last_killer_head = is_head ? Int32(1) : Int32(0)
+        ddx = from_x - st.px
+        ddz = from_z - st.pz
+        st.last_killer_dist = Float32(sqrt(ddx * ddx + ddz * ddz))
+        st.last_killer_x = from_x
+        st.last_killer_y = st.py + 1.4
+        st.last_killer_z = from_z
+        st.last_killer_hp = Int32(0)
+        st.reload_timer = 0.0; st.reload_stage = Int32(0); st.reload_empty = Int32(0); st.reload_added = Int32(0)
+        st.sniper_bolt_elapsed = 2.0; st.sniper_bolt_stage = Int32(4)
+        st.vx = 0.0; st.vz = 0.0; st.sprinting = Int32(0); st.on_ladder = Int32(0); st.mantle_t = 0.0
         st.ev_player_died = Int32(1)
-        _push_killfeed!(st, killer_id, Int32(0), killer_weap, Int32(0))
+        _push_killfeed!(st, killer_id, Int32(0), killer_weap, is_head ? Int32(1) : Int32(0))
         if killer_id >= Int32(1) && killer_id <= SNAP_NUM_BOTS
             @inbounds begin
                 st.bot_kills[killer_id] += Int32(1)
+                if length(st.bot_streak) >= killer_id; st.bot_streak[killer_id] += Int32(1); end
+                if length(st.bot_score) >= killer_id; st.bot_score[killer_id] += is_head ? Int32(100) : Int32(50); end
                 bkills = st.bot_kills[killer_id]
                 bteam = st.bot_team[killer_id]
+                st.last_killer_x = st.bot_x[killer_id]
+                st.last_killer_y = st.bot_y[killer_id] + 1.4
+                st.last_killer_z = st.bot_z[killer_id]
+                st.last_killer_hp = unsafe_trunc(Int32, snap_clamp(st.bot_hp[killer_id], 0.0, 100.0))
             end
+            st.last_match_killer = killer_id
+            st.last_match_victim = Int32(0)
+            st.last_match_weap = killer_weap
             st.bot_kill_killer = killer_id
             st.bot_kill_victim = Int32(0)
             if st.mode_id == MODE_TDM
@@ -2855,15 +3992,28 @@ function _damage_player!(
 end
 
 function _alert_bot_from_damage!(st::SnapSimState, b::Int32, sx::Float64, sz::Float64)::Nothing
+    u1, r1 = snap_rand01(st.rng); u2, r2 = snap_rand01(r1); st.rng = r2
     @inbounds begin
-        st.bot_alert_t[b] = 2.6
-        st.bot_alert_x[b] = sx
-        st.bot_alert_z[b] = sz
-        # Instant damage-direction reaction snap toward attacker
-        dx = sx - st.bot_x[b]
-        dz = sz - st.bot_z[b]
-        if (dx * dx + dz * dz) > 0.04
-            st.bot_yaw[b] = atan(dx, -dz)
+        bx = st.bot_x[b]; by = st.bot_y[b]; bz = st.bot_z[b]
+        dx = sx - bx; dz = sz - bz
+        d = sqrt(dx * dx + dz * dz)
+        # Human damage bearing has +/-22 deg uncertainty and 80-180ms reaction cue delay (no instant 180 snap!)
+        jitter = (u1 - 0.5) * 0.76
+        ang = (d > 0.2 ? atan(dx, -dz) : st.bot_yaw[b]) + jitter
+        est_d = d > 1.5 ? d : 6.0
+        st.bot_lkp_x[b] = bx + sin(ang) * est_d
+        st.bot_lkp_y[b] = by
+        st.bot_lkp_z[b] = bz - cos(ang) * est_d
+        st.bot_lkp_t[b] = 4.2
+        st.bot_lkp_conf[b] = 0.62
+        st.bot_alert_t[b] = 3.2
+        st.bot_alert_x[b] = st.bot_lkp_x[b]
+        st.bot_alert_z[b] = st.bot_lkp_z[b]
+        st.bot_dmg_t[b] = 0.0
+        st.bot_flinch_t[b] = 0.14
+        st.bot_aim_vpitch[b] += 1.6
+        if st.bot_cue_delay[b] <= 0.0
+            st.bot_cue_delay[b] = 0.08 + u2 * 0.10
         end
     end
     return nothing
@@ -2875,7 +4025,33 @@ function _award_player_kill!(st::SnapSimState, bot_idx::Int32, headshot::Bool, k
     if st.streak > st.best_streak; st.best_streak = st.streak; end
 
     # Exact MW2 scoring (+50 per kill, +100 headshot; TDM adds +1 team score)
-    st.score += headshot ? Int32(100) : Int32(50)
+    k_pts = headshot ? Int32(100) : Int32(50)
+    st.score += k_pts
+    st.ev_score_delta += k_pts
+    st.last_match_killer = Int32(0)
+    st.last_match_victim = bot_idx
+    st.last_match_weap = kill_weap
+    acc = Int32(0)
+    if headshot; acc |= Int32(1); end
+    if st.ev_wallbang != Int32(0); acc |= Int32(128); end
+    @inbounds begin
+        kdx = st.bot_x[bot_idx] - st.px
+        kdy = st.bot_y[bot_idx] - st.py
+        kdz = st.bot_z[bot_idx] - st.pz
+        if (kdx * kdx + kdy * kdy + kdz * kdz) >= 784.0
+            acc |= Int32(2) # LONGSHOT (>= 28m)
+        end
+        if length(st.bot_streak) >= bot_idx
+            if st.bot_streak[bot_idx] >= Int32(2)
+                acc |= Int32(8) # BUZZKILL
+            end
+            st.bot_streak[bot_idx] = Int32(0)
+        end
+    end
+    if st.last_killer_id == bot_idx
+        acc |= Int32(4) # PAYBACK
+        st.last_killer_id = Int32(-1)
+    end
     if st.mode_id == MODE_TDM
         if st.player_team == Int32(1)
             st.team_score_a += Int32(1)
@@ -2891,10 +4067,11 @@ function _award_player_kill!(st::SnapSimState, bot_idx::Int32, headshot::Bool, k
     st.ev_kill_bot = bot_idx - Int32(1)
     _push_killfeed!(st, Int32(0), bot_idx, kill_weap, headshot ? Int32(1) : Int32(0))
 
-    # Medals
+    # Medals & XP Accolades
     if st.first_blood_done == Int32(0)
         st.first_blood_done = Int32(1)
         st.ev_medal = Int32(1) # FIRST BLOOD
+        acc |= Int32(16)
     elseif (st.sim_time - st.last_kill_time) < 3.5
         st.multi_kill += Int32(1)
         st.ev_medal = st.multi_kill >= Int32(2) ? Int32(4) : Int32(3) # DOUBLE / MULTI KILL
@@ -2902,14 +4079,18 @@ function _award_player_kill!(st::SnapSimState, bot_idx::Int32, headshot::Bool, k
         st.multi_kill = Int32(0)
         if kill_weap == WEAP_SNIPER && st.ads > 0.7 && (st.sim_time - st.ads_just_time) < 0.55
             st.ev_medal = Int32(5) # QUICKSCOPE
+            acc |= Int32(64)
         elseif headshot
             st.ev_medal = Int32(2) # HEADSHOT
         end
     end
+    st.ev_accolade_mask |= acc
     st.last_kill_time = st.sim_time
 
     @inbounds begin
         st.bot_alive[bot_idx] = Int32(0)
+        st.bot_death_t[bot_idx] = 1.65
+        st.bot_death_yaw[bot_idx] = st.bot_yaw[bot_idx]
         st.bot_respawn[bot_idx] = 2.6
         st.bot_deaths[bot_idx] += Int32(1)
         st.bot_on_ladder[bot_idx] = Int32(0)
@@ -2974,7 +4155,31 @@ function snap_mp_credit_kill!(
     end
 
     # MW2 scoring (+50 kill, +100 headshot; TDM adds +1 team score)
-    st.score += head ? Int32(100) : Int32(50)
+    mp_pts = head ? Int32(100) : Int32(50)
+    st.score += mp_pts
+    st.ev_score_delta += mp_pts
+    st.mp_ev_score_delta += mp_pts
+    st.last_match_killer = Int32(0)
+    st.last_match_victim = Int32(100) + target_slot
+    st.last_match_weap = weap
+    mp_acc = Int32(0)
+    if head; mp_acc |= Int32(1); end
+    if is_wallbang != Int32(0); mp_acc |= Int32(128); end
+    r_tgt = snap_find_remote_slot(st, target_slot)
+    if r_tgt > Int32(0)
+        @inbounds begin
+            rkdx = st.rem_x[r_tgt] - st.px
+            rkdy = st.rem_y[r_tgt] - st.py
+            rkdz = st.rem_z[r_tgt] - st.pz
+            if (rkdx * rkdx + rkdy * rkdy + rkdz * rkdz) >= 784.0
+                mp_acc |= Int32(2) # LONGSHOT
+            end
+        end
+    end
+    if st.last_killer_id == Int32(100) + target_slot
+        mp_acc |= Int32(4) # PAYBACK
+        st.last_killer_id = Int32(-1)
+    end
     if st.mode_id == MODE_TDM
         if st.player_team == Int32(1)
             st.team_score_a += Int32(1)
@@ -3012,6 +4217,10 @@ function snap_mp_credit_kill!(
         end
     end
     st.last_kill_time = st.sim_time
+    if medal == Int32(1); mp_acc |= Int32(16); end
+    if medal == Int32(5); mp_acc |= Int32(64); end
+    st.ev_accolade_mask |= mp_acc
+    st.mp_ev_accolade_mask |= mp_acc
     if medal > Int32(0)
         st.ev_medal    = medal
         st.mp_ev_medal = medal
@@ -3071,17 +4280,45 @@ function snap_mp_apply_dmg!(
 
     u, nr = snap_rand01(st.rng); st.rng = nr
     kick = (st.weapon == WEAP_SNIPER && st.ads > 0.5) ? 0.052 : 0.032
-    st.flinch_pitch = snap_clamp(st.flinch_pitch + kick, -0.18, 0.18)
-    st.flinch_yaw   = snap_clamp(st.flinch_yaw + (u - 0.5) * kick * 0.9, -0.14, 0.14)
+    st.flinch_vp = snap_clamp(st.flinch_vp + kick * 24.0, -3.5, 3.5)
+    st.flinch_vy = snap_clamp(st.flinch_vy + (u - 0.5) * kick * 20.0, -2.8, 2.8)
+    st.flinch_vr = snap_clamp(st.flinch_vr + sin(st.hurt_dir) * kick * 24.0, -3.2, 3.2)
 
-    if killed != Int32(0) || st.hp <= 0.0
+    is_killed = (killed & Int32(1)) != Int32(0)
+    is_head   = (killed & Int32(2)) != Int32(0) ? Int32(1) : Int32(0)
+    if is_killed || st.hp <= 0.0
         st.hp = 0.0
         st.deaths += Int32(1)
         st.streak = Int32(0)
-        st.respawn_timer = 1.8
+        st.respawn_timer = 2.4
+        st.death_elapsed = 0.0
+        st.death_roll_sign = sin(st.hurt_dir) >= 0.0 ? 1.0f0 : -1.0f0
+        st.last_killer_id = Int32(100) + shooter_slot
+        st.last_killer_weap = weap
+        st.last_killer_head = is_head
+        if r > Int32(0)
+            @inbounds begin
+                st.last_killer_x = st.rem_x[r]
+                st.last_killer_y = st.rem_y[r] + 1.4
+                st.last_killer_z = st.rem_z[r]
+                rdx = st.rem_x[r] - st.px
+                rdz = st.rem_z[r] - st.pz
+                st.last_killer_dist = Float32(sqrt(rdx * rdx + rdz * rdz))
+                st.last_killer_hp = unsafe_trunc(Int32, snap_clamp(st.rem_hp[r], 0.0, 100.0))
+            end
+        else
+            st.last_killer_dist = 0.0f0
+            st.last_killer_hp = Int32(100)
+        end
+        st.last_match_killer = Int32(100) + shooter_slot
+        st.last_match_victim = Int32(0)
+        st.last_match_weap = weap
+        st.reload_timer = 0.0; st.reload_stage = Int32(0); st.reload_empty = Int32(0); st.reload_added = Int32(0)
+        st.sniper_bolt_elapsed = 2.0; st.sniper_bolt_stage = Int32(4)
+        st.vx = 0.0; st.vz = 0.0; st.sprinting = Int32(0); st.on_ladder = Int32(0); st.mantle_t = 0.0
         st.ev_player_died = Int32(1)
         st.mp_ev_died = Int32(1)
-        _push_mp_killfeed!(st, Int32(100) + shooter_slot, Int32(0), weap, Int32(0))
+        _push_mp_killfeed!(st, Int32(100) + shooter_slot, Int32(0), weap, is_head)
     end
     return nothing
 end
@@ -3103,19 +4340,21 @@ function _raycast_enemies(
     while b <= st.active_bot_count
         @inbounds if st.bot_alive[b] == Int32(1) && _is_hostile_teams(st.mode_id, st.player_team, st.bot_team[b])
             bx = st.bot_x[b]; by = st.bot_y[b]; bz = st.bot_z[b]
-            th = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 1.57, bz, 0.22, 0.17, 0.22, best_t)
+            bst = st.bot_stance[b]
+            hscale = bst == STANCE_PRONE ? 0.34 : (bst == STANCE_CROUCH ? 0.72 : 1.0)
+            th = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 1.57 * hscale, bz, 0.22, 0.17 * hscale + 0.03, 0.22, best_t)
             if th >= min_t && th < best_t
                 best_t = th; hit_kind = Int32(1); hit_idx = b; hit_zone = Int32(3)
             end
-            tc = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 1.21, bz, 0.34, 0.19, 0.28, best_t)
+            tc = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 1.21 * hscale, bz, 0.34, 0.19 * hscale + 0.03, 0.28, best_t)
             if tc >= min_t && tc < best_t
                 best_t = tc; hit_kind = Int32(1); hit_idx = b; hit_zone = Int32(2)
             end
-            ts = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 0.87, bz, 0.30, 0.15, 0.24, best_t)
+            ts = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 0.87 * hscale, bz, 0.30, 0.15 * hscale + 0.02, 0.24, best_t)
             if ts >= min_t && ts < best_t
                 best_t = ts; hit_kind = Int32(1); hit_idx = b; hit_zone = Int32(1)
             end
-            tl = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 0.36, bz, 0.28, 0.36, 0.24, best_t)
+            tl = ray_aabb_t(ox, oy, oz, dx, dy, dz, bx, by + 0.36 * hscale, bz, 0.28, 0.36 * hscale, 0.24, best_t)
             if tl >= min_t && tl < best_t
                 best_t = tl; hit_kind = Int32(1); hit_idx = b; hit_zone = Int32(0)
             end
@@ -3177,6 +4416,33 @@ function _enqueue_remote_hit!(
     return nothing
 end
 
+function _alert_bots_from_gunshot!(st::SnapSimState, sx::Float64, sy::Float64, sz::Float64, shooter_team::Int32, radius::Float64, ignore_bot::Int32)::Nothing
+    r2 = radius * radius
+    k = Int32(1)
+    while k <= st.active_bot_count
+        if k != ignore_bot
+            @inbounds if st.bot_alive[k] == Int32(1) && _is_hostile_teams(st.mode_id, st.bot_team[k], shooter_team)
+                gdx = sx - st.bot_x[k]; gdz = sz - st.bot_z[k]
+                if (gdx * gdx + gdz * gdz) < r2
+                    u1, r1 = snap_rand01(st.rng); u2, r2s = snap_rand01(r1); u3, r3 = snap_rand01(r2s); st.rng = r3
+                    if st.bot_lkp_conf[k] < 0.70 || st.bot_lkp_t[k] < 1.2
+                        st.bot_lkp_x[k] = sx + (u1 - 0.5) * 5.5
+                        st.bot_lkp_y[k] = sy
+                        st.bot_lkp_z[k] = sz + (u2 - 0.5) * 5.5
+                        st.bot_lkp_t[k] = 4.0
+                        st.bot_lkp_conf[k] = 0.50
+                        if st.bot_cue_delay[k] <= 0.0
+                            st.bot_cue_delay[k] = 0.14 + u3 * 0.20
+                        end
+                    end
+                end
+            end
+        end
+        k += Int32(1)
+    end
+    return nothing
+end
+
 function _fire_player_weapon!(st::SnapSimState)::Nothing
     w = st.weapon
     widx = Int(w) + 1
@@ -3184,7 +4450,10 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
     if mag <= Int32(0)
         @inbounds res_ammo = st.ammo_res[widx]
         if res_ammo > Int32(0) && st.reload_timer <= 0.0
-            st.reload_dur = weap_reload_time(w, st.perk1)
+            st.reload_empty = Int32(1)
+            st.reload_added = Int32(0)
+            st.reload_stage = Int32(0)
+            st.reload_dur = weap_reload_time(w, st.perk1, true)
             st.reload_timer = st.reload_dur
             st.ev_reload = Int32(1)
         else
@@ -3195,20 +4464,52 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
     end
     @inbounds st.ammo_mag[widx] = mag - Int32(1)
     st.fire_cd = weap_fire_interval(w)
-    st.muzzle_flash = 0.065
+    st.muzzle_flash = 0.026
     st.ev_shot = w + Int32(1)
+    st.player_spawn_grace = 0.0
+    # Immediately alert nearby hostile bots (fixes dead tick-order gunshot hearing!)
+    _alert_bots_from_gunshot!(st, st.px, st.py, st.pz, st.player_team, w == WEAP_SNIPER ? 36.0 : 26.0, Int32(0))
+    if w == WEAP_SNIPER && (mag - Int32(1)) > Int32(0)
+        st.sniper_bolt_elapsed = 0.0
+        st.sniper_bolt_stage = Int32(0)
+    else
+        st.sniper_bolt_elapsed = 2.0
+        st.sniper_bolt_stage = Int32(4)
+    end
 
     ox = st.px; oy = st.py + st.eye_h; oz = st.pz
-    # Unified sightline includes recoil + sway + incoming hit flinch BEFORE post-shot viewkick!
-    eff_pitch = snap_clamp(st.pitch + st.recoil_pitch + st.sway_pitch + st.flinch_pitch, -IW4_PITCH_MAX, IW4_PITCH_MAX)
+    # Unified sightline synced 1:1 with SnapScene camera orientation (including fall_punch!)
+    eff_pitch = snap_clamp(st.pitch + st.recoil_pitch + st.sway_pitch + st.flinch_pitch - st.fall_punch * 0.45, -IW4_PITCH_MAX, IW4_PITCH_MAX)
     eff_yaw   = snap_wrap_angle(st.yaw + st.recoil_yaw + st.sway_yaw + st.flinch_yaw)
 
-    uk, r_k1 = snap_rand01(st.rng); uy, r_k2 = snap_rand01(r_k1); st.rng = r_k2
-    kick_p = w == WEAP_SNIPER ? (0.046 + uk * 0.048) : (w == WEAP_DEAGLE ? (0.046 + uk * 0.016) : (w == WEAP_SMG ? (0.006 + uk * 0.024) : (0.005 + uk * 0.019)))
-    kick_y = w == WEAP_SNIPER ? ((uy - 0.5) * 0.030) : (w == WEAP_DEAGLE ? ((uy - 0.5) * 0.022) : (w == WEAP_SMG ? ((uy - 0.5) * 0.026) : ((uy - 0.5) * 0.017)))
-    st.recoil_pitch = snap_clamp(st.recoil_pitch + kick_p, -0.35, 0.35)
-    st.recoil_yaw   = snap_clamp(st.recoil_yaw + kick_y, -0.25, 0.25)
-    st.recoil_kick  = (w == WEAP_SNIPER || w == WEAP_DEAGLE) ? 1.0 : 0.65
+    uk, r_k1 = snap_rand01(st.rng); uy, r_k2 = snap_rand01(r_k1); ur, r_k3 = snap_rand01(r_k2); st.rng = r_k3
+    ads_mul = 1.0 - 0.22 * st.ads
+    wn_k = w == WEAP_SNIPER ? 11.0 : (w == WEAP_SMG ? 24.0 : (w == WEAP_DEAGLE ? 19.0 : 22.0))
+    # Authentic MW2 per-weapon recoil personalities injected as 2nd-order velocity impulses!
+    kick_p = if w == WEAP_SNIPER
+        (0.068 + uk * 0.022)
+    elseif w == WEAP_DEAGLE
+        (0.052 + uk * 0.018)
+    elseif w == WEAP_SMG
+        (0.015 + uk * 0.009)
+    else
+        (0.011 + uk * 0.007)
+    end
+    kick_y = if w == WEAP_SNIPER
+        (0.010 + (uy - 0.5) * 0.020)
+    elseif w == WEAP_DEAGLE
+        ((uy - 0.5) * 0.024)
+    elseif w == WEAP_SMG
+        ((uy - 0.5) * 0.024)
+    else
+        (0.002 + (uy - 0.5) * 0.012)
+    end
+    stance_rec = st.stance == STANCE_PRONE ? 0.72 : (st.stance == STANCE_CROUCH ? 0.85 : 1.0)
+    roll_imp = w == WEAP_SNIPER ? 0.34 : (w == WEAP_DEAGLE ? 0.28 : (w == WEAP_SMG ? 0.14 : 0.10))
+    st.recoil_vp = snap_clamp(st.recoil_vp + kick_p * wn_k * 2.15 * ads_mul * stance_rec, -8.0, 8.0)
+    st.recoil_vy = snap_clamp(st.recoil_vy + kick_y * wn_k * 2.10 * ads_mul * stance_rec, -6.0, 6.0)
+    st.recoil_vr = snap_clamp(st.recoil_vr + (ur - 0.5) * 2.0 * roll_imp * wn_k * 0.45 * ads_mul * stance_rec, -4.0, 4.0)
+    st.recoil_kick = snap_clamp(st.recoil_kick + ((w == WEAP_SNIPER || w == WEAP_DEAGLE) ? 0.95 : 0.48), 0.0, 1.35)
 
     # Exact hipfire spread + jump_spreadAdd + Steady Aim (0.65x) + stance reduction
     hip_spread = w == WEAP_SNIPER ? 0.052 : (w == WEAP_SMG ? 0.019 : (w == WEAP_DEAGLE ? 0.022 : 0.025))
@@ -3240,7 +4541,7 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
     cp = cos(spitch)
     dx = sin(syaw) * cp; dy = sin(spitch); dz = -cos(syaw) * cp
 
-    wall_t1, wall_t2, did_pen = world_raycast_pen(st, ox, oy, oz, dx, dy, dz, 110.0)
+    wall_t1, wall_t2, did_pen = world_raycast_pen(st, ox, oy, oz, dx, dy, dz, 150.0)
 
     # First pass: direct unobstructed hits up to wall_t1
     hit_kind, hit_idx, hit_zone, best_t = _raycast_enemies(st, ox, oy, oz, dx, dy, dz, 0.0, wall_t1)
@@ -3265,13 +4566,13 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
         st,
         ox + rx * m_off_r + dx * 0.65, oy + m_off_y + dy * 0.65, oz + rz * m_off_r + dz * 0.65,
         ox + dx * best_t, oy + dy * best_t, oz + dz * best_t,
-        w == WEAP_SNIPER ? 0.22 : 0.09, Int32(1),
+        w == WEAP_SNIPER ? 0.22 : 0.09, w == WEAP_SNIPER ? Int32(4) : Int32(1),
     )
 
     if hit_kind != Int32(0)
         dmg = weap_damage_zone(w, best_t, hit_zone, st.perk2)
         if is_wallbang
-            dmg *= 0.58
+            dmg *= weap_penetration_scale(w)
             st.ev_wallbang = Int32(1)
         end
         if hit_kind == Int32(1)
@@ -3308,7 +4609,10 @@ function _fire_player_weapon!(st::SnapSimState)::Nothing
     end
 
     @inbounds if st.ammo_mag[widx] == Int32(0) && st.ammo_res[widx] > Int32(0)
-        st.reload_dur = weap_reload_time(w, st.perk1)
+        st.reload_empty = Int32(1)
+        st.reload_added = Int32(0)
+        st.reload_stage = Int32(0)
+        st.reload_dur = weap_reload_time(w, st.perk1, true)
         st.reload_timer = st.reload_dur
         st.ev_reload = Int32(1)
     end
@@ -3322,6 +4626,11 @@ function _do_player_melee!(st::SnapSimState)::Nothing
     st.melee_timer = 0.42f0
     st.ev_melee = Int32(1)
     st.reload_timer = 0.0
+    st.reload_stage = Int32(0)
+    st.reload_empty = Int32(0)
+    st.reload_added = Int32(0)
+    st.sniper_bolt_elapsed = 2.0
+    st.sniper_bolt_stage = Int32(4)
     if st.fire_cd < 0.36; st.fire_cd = 0.36; end
 
     ox = st.px; oy = st.py + st.eye_h; oz = st.pz
@@ -3339,11 +4648,13 @@ function _do_player_melee!(st::SnapSimState)::Nothing
     b = Int32(1)
     while b <= st.active_bot_count
         @inbounds if st.bot_alive[b] == Int32(1) && _is_hostile_teams(st.mode_id, st.player_team, st.bot_team[b])
-            tx = st.bot_x[b] - ox; ty = (st.bot_y[b] + 1.15) - oy; tz = st.bot_z[b] - oz
+            bst_ml = length(st.bot_stance) >= b ? st.bot_stance[b] : Int32(0)
+            ty_off_ml = bst_ml == STANCE_PRONE ? 0.36 : (bst_ml == STANCE_CROUCH ? 0.82 : 1.15)
+            tx = st.bot_x[b] - ox; ty = (st.bot_y[b] + ty_off_ml) - oy; tz = st.bot_z[b] - oz
             d = sqrt(tx * tx + ty * ty + tz * tz)
             if d > 0.05 && d <= 2.3 && d < best_d
                 dot_v = (fx * tx + fy * ty + fz * tz) / d
-                if dot_v >= cone_cos && _has_los(st, ox, oy, oz, st.bot_x[b], st.bot_y[b] + 1.15, st.bot_z[b])
+                if dot_v >= cone_cos && _has_los(st, ox, oy, oz, st.bot_x[b], st.bot_y[b] + ty_off_ml, st.bot_z[b])
                     best_d = d; best_kind = Int32(1); best_idx = b
                     best_tx = tx; best_tz = tz
                 end
@@ -3355,11 +4666,13 @@ function _do_player_melee!(st::SnapSimState)::Nothing
     r = Int32(1)
     while r <= MAX_REMOTES
         @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && (st.rem_flags[r] & Int32(16)) == Int32(0) && _is_hostile_teams(st.mode_id, st.player_team, st.rem_team[r])
-            tx = st.rem_x[r] - ox; ty = (st.rem_y[r] + 1.15) - oy; tz = st.rem_z[r] - oz
+            rfl_ml = st.rem_flags[r]
+            ry_off_ml = (rfl_ml & Int32(8)) != Int32(0) ? 0.36 : ((rfl_ml & Int32(4)) != Int32(0) ? 0.82 : 1.15)
+            tx = st.rem_x[r] - ox; ty = (st.rem_y[r] + ry_off_ml) - oy; tz = st.rem_z[r] - oz
             d = sqrt(tx * tx + ty * ty + tz * tz)
             if d > 0.05 && d <= 2.3 && d < best_d
                 dot_v = (fx * tx + fy * ty + fz * tz) / d
-                if dot_v >= cone_cos && _has_los(st, ox, oy, oz, st.rem_x[r], st.rem_y[r] + 1.15, st.rem_z[r])
+                if dot_v >= cone_cos && _has_los(st, ox, oy, oz, st.rem_x[r], st.rem_y[r] + ry_off_ml, st.rem_z[r])
                     best_d = d; best_kind = Int32(2); best_idx = r
                     best_tx = tx; best_tz = tz
                 end
@@ -3443,6 +4756,8 @@ function _throw_frag!(st::SnapSimState)::Nothing
     end
     st.frag_ammo -= Int32(1)
     st.frag_active = Int32(1)
+    st.throw_timer = 0.52f0
+    st.throw_kind = Int32(1)
     st.frag_fuse = 2.6
     cp = cos(st.pitch)
     fx = sin(st.yaw) * cp; fy = sin(st.pitch); fz = -cos(st.yaw) * cp
@@ -3461,6 +4776,8 @@ function _throw_stun!(st::SnapSimState)::Nothing
     end
     st.stun_ammo -= Int32(1)
     st.stun_active = Int32(1)
+    st.throw_timer = 0.52f0
+    st.throw_kind = Int32(2)
     st.stun_fuse = 1.1
     cp = cos(st.pitch)
     fx = sin(st.yaw) * cp; fy = sin(st.pitch); fz = -cos(st.yaw) * cp
@@ -3478,6 +4795,7 @@ function _detonate_frag!(st::SnapSimState)::Nothing
     st.frag_active = Int32(0)
     st.ev_frag_boom = Int32(1)
     st.frag_boom_x = fx; st.frag_boom_y = fy; st.frag_boom_z = fz
+    _alert_bots_from_gunshot!(st, fx, fy, fz, st.player_team, 34.0, Int32(0))
 
     b = Int32(1)
     while b <= st.active_bot_count
@@ -3534,6 +4852,7 @@ function _detonate_stun!(st::SnapSimState)::Nothing
     st.stun_active = Int32(0)
     st.ev_stun_boom = Int32(1)
     st.stun_boom_x = sx; st.stun_boom_y = sy; st.stun_boom_z = sz
+    _alert_bots_from_gunshot!(st, sx, sy, sz, st.player_team, 22.0, Int32(0))
 
     b = Int32(1)
     while b <= st.active_bot_count
@@ -3832,7 +5151,7 @@ function _tick_uav_radar!(st::SnapSimState, dt::Float64)::Nothing
             st.bot_uav_age[b] = st.bot_uav_age[b] < 99.0 ? st.bot_uav_age[b] + dt : 99.0
             if uav_active && b <= st.active_bot_count && st.bot_alive[b] == Int32(1)
                 dist_xz = sqrt((st.bot_x[b] - px) * (st.bot_x[b] - px) + (st.bot_z[b] - pz) * (st.bot_z[b] - pz))
-                r_norm = snap_clamp(dist_xz / IW4_UAV_SONAR_RANGE, 0.0, 0.9999)
+                r_norm = snap_clamp(dist_xz / (st.uav_sonar_range > 1.0 ? st.uav_sonar_range : IW4_UAV_SONAR_RANGE), 0.0, 0.9999)
                 crossed = wrapped ? (r_norm >= prev_phase || r_norm <= st.uav_sweep_phase) : (r_norm >= prev_phase && r_norm <= st.uav_sweep_phase)
                 if crossed
                     st.bot_uav_x[b] = st.bot_x[b]
@@ -3851,6 +5170,10 @@ end
 # DOMINATION FLAGS (3 FLAGS A/B/C, CAPTURE PROGRESS -1..+1, +1 SCORE PER 2.5s)
 # =============================================================================
 function _tick_domination!(st::SnapSimState, dt::Float64)::Nothing
+    st.flag_contested = Int32(0)
+    st.plr_dom_flag = Int32(0)
+    st.plr_dom_state = Int32(0)
+    st.plr_dom_prog = 0.0f0
     if st.mode_id != MODE_DOM || st.mode != Int32(1) || st.kc_active == Int32(1)
         return nothing
     end
@@ -3862,12 +5185,15 @@ function _tick_domination!(st::SnapSimState, dt::Float64)::Nothing
             owner = st.flag_owner[f]
             prog  = st.flag_prog[f]
         end
+        prev_owner = owner
         cnt_a = Int32(0)
         cnt_b = Int32(0)
+        plr_on = false
 
         if st.hp > 0.0 && st.respawn_timer <= 0.0
             d2 = (st.px - fx) * (st.px - fx) + (st.pz - fz) * (st.pz - fz)
-            if d2 <= 10.24 && snap_abs(st.py - fy) < 2.2
+            if d2 <= 10.24 && snap_abs(st.py - fy) < 1.05
+                plr_on = true
                 if st.player_team == Int32(1); cnt_a += Int32(1); else; cnt_b += Int32(1); end
             end
         end
@@ -3876,7 +5202,7 @@ function _tick_domination!(st::SnapSimState, dt::Float64)::Nothing
         while b <= st.active_bot_count
             @inbounds if st.bot_alive[b] == Int32(1)
                 d2 = (st.bot_x[b] - fx) * (st.bot_x[b] - fx) + (st.bot_z[b] - fz) * (st.bot_z[b] - fz)
-                if d2 <= 10.24 && snap_abs(st.bot_y[b] - fy) < 2.2
+                if d2 <= 10.24 && snap_abs(st.bot_y[b] - fy) < 1.05
                     if st.bot_team[b] == Int32(1); cnt_a += Int32(1); else; cnt_b += Int32(1); end
                 end
             end
@@ -3887,7 +5213,7 @@ function _tick_domination!(st::SnapSimState, dt::Float64)::Nothing
         while r <= MAX_REMOTES
             @inbounds if st.rem_active[r] == Int32(1) && st.rem_hp[r] > 0.0 && (st.rem_flags[r] & Int32(16)) == Int32(0)
                 d2 = (st.rem_x[r] - fx) * (st.rem_x[r] - fx) + (st.rem_z[r] - fz) * (st.rem_z[r] - fz)
-                if d2 <= 10.24 && snap_abs(st.rem_y[r] - fy) < 2.2
+                if d2 <= 10.24 && snap_abs(st.rem_y[r] - fy) < 1.05
                     if st.rem_team[r] == Int32(1); cnt_a += Int32(1); else; cnt_b += Int32(1); end
                 end
             end
@@ -3923,6 +5249,40 @@ function _tick_domination!(st::SnapSimState, dt::Float64)::Nothing
             end
         end
 
+        if cnt_a > Int32(0) && cnt_b > Int32(0)
+            st.flag_contested |= (Int32(1) << (f - Int32(1)))
+        end
+        if owner != prev_owner
+            if owner == st.player_team
+                if plr_on
+                    st.score += Int32(150)
+                    st.ev_score_delta += Int32(150)
+                    st.ev_accolade_mask |= Int32(32)
+                    st.ev_dom_event = Int32(20) + f
+                else
+                    st.ev_dom_event = f
+                end
+            elseif owner != Int32(0)
+                st.ev_dom_event = Int32(10) + f
+            end
+        end
+        if plr_on
+            st.plr_dom_flag = f
+            p_sgn = st.player_team == Int32(1) ? 1.0f0 : -1.0f0
+            if cnt_a > Int32(0) && cnt_b > Int32(0)
+                st.plr_dom_state = Int32(3) # CONTESTED
+                st.plr_dom_prog = Float32(snap_clamp(Float64((prog * p_sgn + 1.0f0) * 0.5f0), 0.0, 1.0))
+            elseif owner != st.player_team
+                if owner != Int32(0)
+                    st.plr_dom_state = Int32(2) # NEUTRALIZING
+                    st.plr_dom_prog = Float32(snap_clamp(1.0 - snap_abs(Float64(prog)), 0.0, 1.0))
+                else
+                    st.plr_dom_state = Int32(1) # CAPTURING
+                    st.plr_dom_prog = Float32(snap_clamp(Float64(prog * p_sgn), 0.0, 1.0))
+                end
+            end
+        end
+
         @inbounds begin
             st.flag_owner[f] = owner
             st.flag_prog[f]  = prog
@@ -3944,7 +5304,7 @@ function _tick_domination!(st::SnapSimState, dt::Float64)::Nothing
             fi += Int32(1)
         end
         if st.team_score_a >= st.score_limit || st.team_score_b >= st.score_limit
-            _trigger_final_killcam!(st, Int32(0), Int32(1), st.weapon)
+            _trigger_final_killcam!(st, st.last_match_killer, st.last_match_victim, st.last_match_weap)
             break
         end
     end
@@ -3952,14 +5312,79 @@ function _tick_domination!(st::SnapSimState, dt::Float64)::Nothing
 end
 
 # =============================================================================
-# SMART TACTICAL BOT AI (FLOYD-WARSHALL, 125-DEG FOV, HEARING, LOADOUTS, SHELTER)
+# HUMAN-LIKE MW2 BOT AI (ARCHETYPES, HONEST FOV/SOUND LKP, PD-SPRING AIM, COVER, REGEN)
 # =============================================================================
+function _pick_role_waypoint(st::SnapSimState, cur_wp::Int32, prev_wp::Int32, role::Int32)::Int32
+    @inbounds deg = st.wp_deg[cur_wp]
+    if deg <= Int32(0)
+        return cur_wp
+    end
+    base = (cur_wp - Int32(1)) * SNAP_WP_MAX_DEG
+    best_wp = Int32(0)
+    best_sc = -1.0e9
+    k = Int32(1)
+    while k <= deg
+        @inbounds cand = st.wp_adj[base + k]
+        if cand >= Int32(1) && cand <= SNAP_NUM_WPS
+            u, nr = snap_rand01(st.rng); st.rng = nr
+            @inbounds ov = st.wp_overlook[cand]
+            @inbounds has_cov = st.wp_cover_mask[cand] != Int32(0) ? 1.0 : 0.0
+            sc = u * 1.1
+            if cand == prev_wp
+                sc -= 1.35
+            end
+            if role == Int32(2)
+                # Marksman seeks high overlook power positions
+                sc += ov * 1.4 + has_cov * 0.4
+            elseif role == Int32(1)
+                # Rusher prefers low-exposure flanking routes
+                sc += (1.2 - ov) * 0.9
+            else
+                # Anchor favors cover-rich mid lanes
+                sc += has_cov * 0.85 + ov * 0.35
+            end
+            if sc > best_sc
+                best_sc = sc
+                best_wp = cand
+            end
+        end
+        k += Int32(1)
+    end
+    return best_wp >= Int32(1) ? best_wp : _pick_next_nav_wp(st, cur_wp, prev_wp)
+end
+
+function _find_cover_wp(st::SnapSimState, bx::Float64, by::Float64, bz::Float64, tx::Float64, ty::Float64, tz::Float64)::Int32
+    best_w = Int32(0)
+    best_sc = 1.0e9
+    w = Int32(1)
+    while w <= SNAP_NUM_WPS
+        @inbounds begin
+            wx = st.wp_x[w]; wy = st.wp_y[w]; wz = st.wp_z[w]
+            fc = st.wp_full_cover_mask[w]
+        end
+        dx = wx - bx; dy = wy - by; dz = wz - bz
+        d = sqrt(dx * dx + dy * dy * 2.2 + dz * dz)
+        if d > 1.2 && d < 22.0
+            # Check if waypoint breaks LOS from threat at standing/crouch height
+            if !_has_los(st, wx, wy + 1.05, wz, tx, ty + 1.35, tz)
+                sc = d - (fc != Int32(0) ? 2.5 : 0.0)
+                if sc < best_sc
+                    best_sc = sc
+                    best_w = w
+                end
+            end
+        end
+        w += Int32(1)
+    end
+    return best_w
+end
+
 function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
     can_shoot_player = (st.mode == Int32(1) && st.hp > 0.0 && st.respawn_timer <= 0.0)
     plr_col_h = st.stance == STANCE_PRONE ? PLR_PRONE_H : (st.stance == STANCE_CROUCH ? PLR_CROUCH_H : PLR_STAND_H)
     plr_hspd = sqrt(st.vx * st.vx + st.vz * st.vz)
-    plr_audible = can_shoot_player && st.grounded == Int32(1) && st.perk3 != Int32(1) && plr_hspd > 1.2
-    plr_hear_r = st.sprinting == Int32(1) ? 9.5 : 5.5
+    plr_audible = can_shoot_player && st.grounded == Int32(1) && st.perk3 != Int32(1) && st.stance != STANCE_PRONE && plr_hspd > 1.35
+    plr_hear_r = st.sprinting == Int32(1) ? 9.0 : (st.stance == STANCE_CROUCH ? 1.6 : 4.5)
     strike_active = (st.strike_timer > 0.0 || st.strike_blasts_left > Int32(0))
 
     b = Int32(1)
@@ -3967,8 +5392,15 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
         @inbounds alive = st.bot_alive[b]
         if alive == Int32(0)
             @inbounds begin
+                if st.bot_hit_flash[b] > 0.0
+                    st.bot_hit_flash[b] = st.bot_hit_flash[b] > dt ? st.bot_hit_flash[b] - dt : 0.0
+                end
+                if st.bot_death_t[b] > 0.0
+                    st.bot_death_t[b] = st.bot_death_t[b] > dt ? st.bot_death_t[b] - dt : 0.0
+                end
                 st.bot_respawn[b] -= dt
                 if st.bot_respawn[b] <= 0.0
+                    st.bot_death_t[b] = 0.0
                     _spawn_bot_at_best_wp!(st, b)
                 end
             end
@@ -3980,10 +5412,26 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
             bx = st.bot_x[b]; by = st.bot_y[b]; bz = st.bot_z[b]
             bteam = st.bot_team[b]
             bw = st.bot_weap[b]
+            brole = st.bot_role[b]
             st.bot_hit_flash[b] = st.bot_hit_flash[b] > dt ? st.bot_hit_flash[b] - dt : 0.0
             st.bot_fire_cd[b] = st.bot_fire_cd[b] > dt ? st.bot_fire_cd[b] - dt : 0.0
             st.bot_stun_t[b] = st.bot_stun_t[b] > dt ? st.bot_stun_t[b] - dt : 0.0
             st.bot_alert_t[b] = st.bot_alert_t[b] > dt ? st.bot_alert_t[b] - dt : 0.0
+            st.bot_lkp_t[b] = st.bot_lkp_t[b] > dt ? st.bot_lkp_t[b] - dt : 0.0
+            st.bot_los_grace[b] = st.bot_los_grace[b] > dt ? st.bot_los_grace[b] - dt : 0.0
+            st.bot_cue_delay[b] = st.bot_cue_delay[b] > dt ? st.bot_cue_delay[b] - dt : 0.0
+            st.bot_burst_cd[b] = st.bot_burst_cd[b] > dt ? st.bot_burst_cd[b] - dt : 0.0
+            st.bot_muzzle_t[b] = st.bot_muzzle_t[b] > dt ? st.bot_muzzle_t[b] - dt : 0.0
+            st.bot_flinch_t[b] = st.bot_flinch_t[b] > dt ? st.bot_flinch_t[b] - dt : 0.0
+            st.bot_state_t[b] = st.bot_state_t[b] > dt ? st.bot_state_t[b] - dt : 0.0
+            st.bot_dmg_t[b] += dt
+            st.bot_recoil_p[b] *= exp(-9.5 * dt)
+
+            # Authentic MW2 5.0s health regeneration for surviving bots
+            if st.bot_hp[b] < 100.0 && st.bot_dmg_t[b] > 5.0
+                st.bot_hp[b] = snap_clamp(st.bot_hp[b] + 35.0 * dt, 0.0, 100.0)
+            end
+
             if st.bot_reload_t[b] > 0.0
                 st.bot_reload_t[b] -= dt
                 if st.bot_reload_t[b] <= 0.0
@@ -3991,55 +5439,98 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                     st.bot_ammo[b] = _bot_weapon_mag(bw)
                 end
             end
+
             st.bot_strafe_t[b] -= dt
             if st.bot_strafe_t[b] <= 0.0
-                u, nr = snap_rand01(st.rng); st.rng = nr
-                st.bot_strafe[b] = u > 0.5 ? 1.0 : -1.0
-                st.bot_strafe_t[b] = 0.7 + u * 1.1
+                u, nr = snap_rand01(st.rng); u2, nr2 = snap_rand01(nr); st.rng = nr2
+                # Anchors occasionally pause strafing briefly to steady aim
+                if brole == Int32(0) && u2 < 0.24
+                    st.bot_strafe[b] = 0.0
+                    st.bot_strafe_t[b] = 0.20 + u * 0.25
+                else
+                    st.bot_strafe[b] = u > 0.5 ? 1.0 : -1.0
+                    st.bot_strafe_t[b] = (brole == Int32(1) ? 0.55 : 0.85) + u * 0.95
+                end
             end
             prev_tgt = st.bot_target[b]
             cur_yaw = st.bot_yaw[b]
             stunned = st.bot_stun_t[b] > 0.0
+            bstance = st.bot_stance[b]
         end
 
-        # Footstep hearing check (disabled if player has Ninja perk3 == 1!)
+        eye_off = bstance == STANCE_PRONE ? 0.34 : (bstance == STANCE_CROUCH ? 1.02 : 1.44)
+
+        # Honest height-aware footstep hearing with positional uncertainty (no X-ray pinpointing!)
         if plr_audible && _is_hostile_teams(st.mode_id, bteam, st.player_team)
-            hdx = st.px - bx; hdz = st.pz - bz
-            if (hdx * hdx + hdz * hdz) <= (plr_hear_r * plr_hear_r)
-                @inbounds begin
-                    st.bot_alert_t[b] = 1.6
-                    st.bot_alert_x[b] = st.px
-                    st.bot_alert_z[b] = st.pz
+            hdx = st.px - bx; hdy = snap_abs(st.py - by); hdz = st.pz - bz
+            if hdy < 2.2 && (hdx * hdx + hdz * hdz) <= (plr_hear_r * plr_hear_r)
+                u1, r1 = snap_rand01(st.rng); u2, r2 = snap_rand01(r1); st.rng = r2
+                @inbounds if st.bot_lkp_conf[b] < 0.45 || st.bot_lkp_t[b] < 0.8
+                    st.bot_lkp_x[b] = st.px + (u1 - 0.5) * 2.2
+                    st.bot_lkp_y[b] = st.py
+                    st.bot_lkp_z[b] = st.pz + (u2 - 0.5) * 2.2
+                    st.bot_lkp_t[b] = 2.6
+                    st.bot_lkp_conf[b] = 0.38
+                    st.bot_alert_t[b] = 2.0
+                    st.bot_alert_x[b] = st.bot_lkp_x[b]
+                    st.bot_alert_z[b] = st.bot_lkp_z[b]
+                    if st.bot_cue_delay[b] <= 0.0
+                        st.bot_cue_delay[b] = 0.14 + u1 * 0.14
+                    end
                 end
             end
         end
 
-        # Evaluate hostile targets within 125-degree forward FOV cone (dot > 0.45) OR already engaged/alerted/very close
+        # Hostile sprinting bot footstep awareness (7.5m, height-aware, staggered)
+        kb_h = Int32(1)
+        while kb_h <= st.active_bot_count
+            if kb_h != b
+                @inbounds if st.bot_alive[kb_h] == Int32(1) && st.bot_sprint[kb_h] == Int32(1) && _is_hostile_teams(st.mode_id, bteam, st.bot_team[kb_h])
+                    hdx = st.bot_x[kb_h] - bx; hdy = snap_abs(st.bot_y[kb_h] - by); hdz = st.bot_z[kb_h] - bz
+                    if hdy < 2.2 && (hdx * hdx + hdz * hdz) < 56.25
+                        if st.bot_lkp_conf[b] < 0.42 || st.bot_lkp_t[b] < 0.8
+                            u1, r1 = snap_rand01(st.rng); u2, r2 = snap_rand01(r1); st.rng = r2
+                            st.bot_lkp_x[b] = st.bot_x[kb_h] + (u1 - 0.5) * 2.2
+                            st.bot_lkp_y[b] = st.bot_y[kb_h]
+                            st.bot_lkp_z[b] = st.bot_z[kb_h] + (u2 - 0.5) * 2.2
+                            st.bot_lkp_t[b] = 2.4
+                            st.bot_lkp_conf[b] = 0.36
+                            if st.bot_cue_delay[b] <= 0.0; st.bot_cue_delay[b] = 0.16 + u1 * 0.14; end
+                        end
+                    end
+                end
+            end
+            kb_h += Int32(1)
+        end
+
+        # Honest forward vision cone (130 deg primary fdot > 0.42, peripheral > 0.0 adds +0.16s reaction; NO alerted X-ray!)
         bfwd_x = sin(cur_yaw); bfwd_z = -cos(cur_yaw)
-        @inbounds alerted = st.bot_alert_t[b] > 0.0
         best_tgt = Int32(-1)
         best_score = 1.0e9
         best_tx = 0.0; best_ty = 0.0; best_tz = 0.0
         best_dist = 999.0
+        best_periph = false
 
-        # Candidate 0: Player
+        # Candidate 0: Local Player
         if can_shoot_player && _is_hostile_teams(st.mode_id, bteam, st.player_team)
             to_x = st.px - bx
-            to_y = (st.py + st.eye_h - 0.14) - (by + 1.44)
+            to_y = (st.py + st.eye_h - 0.16) - (by + eye_off)
             to_z = st.pz - bz
             d = sqrt(to_x * to_x + to_y * to_y + to_z * to_z)
-            if d > 0.25 && d < 36.0
+            max_vis = brole == Int32(2) ? 72.0 : (brole == Int32(1) ? 52.0 : 42.0)
+            if d > 0.25 && d < max_vis
                 hd = sqrt(to_x * to_x + to_z * to_z)
                 fdot = hd > 0.01 ? ((bfwd_x * to_x + bfwd_z * to_z) / hd) : 1.0
-                in_fov = (fdot > 0.45) || (prev_tgt == Int32(0)) || (d < 2.2) || alerted
+                in_fov = (fdot > 0.42) || (fdot > 0.0 && d < 16.0) || (prev_tgt == Int32(0) && fdot > -0.15) || (d < 2.0)
                 if in_fov
                     invd = 1.0 / d
-                    tw = world_raycast(st, bx, by + 1.44, bz, to_x * invd, to_y * invd, to_z * invd, d)
+                    tw = world_raycast(st, bx, by + eye_off, bz, to_x * invd, to_y * invd, to_z * invd, d)
                     if tw >= d - 0.45
-                        sc = prev_tgt == Int32(0) ? (d - 2.0) : d
+                        sc = prev_tgt == Int32(0) ? (d - 2.5) : d
                         if sc < best_score
                             best_score = sc; best_tgt = Int32(0)
                             best_tx = to_x; best_ty = to_y; best_tz = to_z; best_dist = d
+                            best_periph = (fdot <= 0.42)
                         end
                     end
                 end
@@ -4051,23 +5542,24 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
         while k <= st.active_bot_count
             if k != b
                 @inbounds if st.bot_alive[k] == Int32(1) && _is_hostile_teams(st.mode_id, bteam, st.bot_team[k])
+                    @inbounds k_ey = st.bot_stance[k] == STANCE_PRONE ? 0.30 : (st.bot_stance[k] == STANCE_CROUCH ? 0.90 : 1.22)
                     to_x = st.bot_x[k] - bx
-                    to_y = (st.bot_y[k] + 1.22) - (by + 1.44)
+                    to_y = (st.bot_y[k] + k_ey) - (by + eye_off)
                     to_z = st.bot_z[k] - bz
                     d = sqrt(to_x * to_x + to_y * to_y + to_z * to_z)
                     if d > 0.25 && d < 36.0
                         hd = sqrt(to_x * to_x + to_z * to_z)
                         fdot = hd > 0.01 ? ((bfwd_x * to_x + bfwd_z * to_z) / hd) : 1.0
-                        @inbounds fired_recently = st.bot_fire_ping[k] > 0.5
-                        in_fov = (fdot > 0.45) || (prev_tgt == k) || (d < 3.0) || fired_recently
+                        in_fov = (fdot > 0.42) || (fdot > 0.0 && d < 14.0) || (prev_tgt == k && fdot > -0.15) || (d < 2.2)
                         if in_fov
                             invd = 1.0 / d
-                            tw = world_raycast(st, bx, by + 1.44, bz, to_x * invd, to_y * invd, to_z * invd, d)
+                            tw = world_raycast(st, bx, by + eye_off, bz, to_x * invd, to_y * invd, to_z * invd, d)
                             if tw >= d - 0.45
-                                sc = prev_tgt == k ? (d - 2.0) : d
+                                sc = prev_tgt == k ? (d - 2.5) : d
                                 if sc < best_score
                                     best_score = sc; best_tgt = k
                                     best_tx = to_x; best_ty = to_y; best_tz = to_z; best_dist = d
+                                    best_periph = (fdot <= 0.42)
                                 end
                             end
                         end
@@ -4081,22 +5573,25 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
         rr = Int32(1)
         while rr <= MAX_REMOTES
             @inbounds if st.rem_active[rr] == Int32(1) && st.rem_hp[rr] > 0.0 && (st.rem_flags[rr] & Int32(16)) == Int32(0) && _is_hostile_teams(st.mode_id, bteam, st.rem_team[rr])
+                @inbounds rf = st.rem_flags[rr]
+                r_ey = (rf & Int32(8)) != Int32(0) ? 0.30 : ((rf & Int32(4)) != Int32(0) ? 0.90 : 1.22)
                 to_x = st.rem_x[rr] - bx
-                to_y = (st.rem_y[rr] + 1.22) - (by + 1.44)
+                to_y = (st.rem_y[rr] + r_ey) - (by + eye_off)
                 to_z = st.rem_z[rr] - bz
                 d = sqrt(to_x * to_x + to_y * to_y + to_z * to_z)
                 if d > 0.25 && d < 36.0
                     hd = sqrt(to_x * to_x + to_z * to_z)
                     fdot = hd > 0.01 ? ((bfwd_x * to_x + bfwd_z * to_z) / hd) : 1.0
-                    in_fov = (fdot > 0.45) || (prev_tgt == Int32(100) + rr) || (d < 3.5) || (st.rem_fire_t[rr] > 0.0)
+                    in_fov = (fdot > 0.42) || (fdot > 0.0 && d < 14.0) || (prev_tgt == Int32(100) + rr && fdot > -0.15) || (d < 2.2)
                     if in_fov
                         invd = 1.0 / d
-                        tw = world_raycast(st, bx, by + 1.44, bz, to_x * invd, to_y * invd, to_z * invd, d)
+                        tw = world_raycast(st, bx, by + eye_off, bz, to_x * invd, to_y * invd, to_z * invd, d)
                         if tw >= d - 0.45
-                            sc = prev_tgt == Int32(100) + rr ? (d - 2.0) : d
+                            sc = prev_tgt == Int32(100) + rr ? (d - 2.5) : d
                             if sc < best_score
                                 best_score = sc; best_tgt = Int32(100) + rr
                                 best_tx = to_x; best_ty = to_y; best_tz = to_z; best_dist = d
+                                best_periph = (fdot <= 0.42)
                             end
                         end
                     end
@@ -4107,8 +5602,124 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
 
         @inbounds st.bot_target[b] = best_tgt
 
-        # Tactical Goal Selection via Floyd-Warshall shortest paths:
-        # Priority 1: Seek indoor airstrike shelter when airstrike is inbound!
+        # Fresh visual acquisition: capture prior LKP BEFORE updating! + human triangular reaction + spawn grace
+        if best_tgt >= Int32(0)
+            @inbounds begin
+                had_prior_lkp = st.bot_lkp_t[b] > 0.2
+                was_blind = (prev_tgt != best_tgt && st.bot_los_grace[b] <= 0.0)
+                st.bot_los_grace[b] = 0.45
+                st.bot_lkp_x[b] = bx + best_tx
+                st.bot_lkp_y[b] = by + best_ty
+                st.bot_lkp_z[b] = bz + best_tz
+                st.bot_lkp_t[b] = 4.5
+                st.bot_lkp_conf[b] = 1.0
+            end
+            if was_blind
+                u1, r1 = snap_rand01(st.rng); u2, r2 = snap_rand01(r1); st.rng = r2
+                tri = (u1 + u2) * 0.5
+                r_base = brole == Int32(1) ? 0.18 : (brole == Int32(2) ? 0.32 : 0.21)
+                r_span = brole == Int32(1) ? 0.11 : (brole == Int32(2) ? 0.18 : 0.13)
+                react_t = r_base + tri * r_span
+                if best_periph; react_t += 0.16; end
+                @inbounds if st.bot_sprint[b] == Int32(1); react_t += 0.18; end
+                if best_tgt == Int32(0) && st.player_spawn_grace > 0.0
+                    react_t += 0.35
+                end
+                if had_prior_lkp
+                    ty_chk = atan(best_tx, -best_tz)
+                    if snap_abs(snap_wrap_angle(ty_chk - cur_yaw)) < 0.44
+                        react_t = react_t > 0.12 ? react_t - 0.07 : react_t
+                    end
+                end
+                @inbounds st.bot_react[b] = react_t
+            end
+        end
+
+        # Tactical reload out of combat or while safely in cover (never stroll into next duel with 2 bullets!)
+        @inbounds if st.bot_reload_t[b] <= 0.0 && ((best_tgt < Int32(0) && st.bot_lkp_t[b] < 0.8) || st.bot_state[b] == Int32(5))
+            mag_cap_b = _bot_weapon_mag(bw)
+            low_thresh = bw == WEAP_SNIPER ? Int32(2) : Int32(div(mag_cap_b * 4, 10))
+            if st.bot_ammo[b] < low_thresh
+                base_rt = bw == WEAP_SNIPER ? 3.2 : (bw == WEAP_SMG ? 2.5 : 2.2)
+                st.bot_reload_t[b] = base_rt * 0.82
+            end
+        end
+
+        # Live hostile frag grenade evasion (< 7.0m danger radius with LOS/clink check!)
+        frag_danger = false
+        frag_flee_open = false
+        if st.frag_active == Int32(1) && st.bot_on_ladder[b] == Int32(0) && _is_hostile_teams(st.mode_id, bteam, st.player_team)
+            fdx = st.frag_x - bx; fdz = st.frag_z - bz
+            fd2_f = fdx * fdx + fdz * fdz
+            if fd2_f < 49.0 && snap_abs(st.frag_y - by) < 2.5
+                if fd2_f < 20.25 || _has_los(st, st.frag_x, st.frag_y + 0.25, st.frag_z, bx, by + 0.95, bz)
+                    frag_danger = true
+                end
+            end
+        end
+
+        # Determine tactical FSM state: RETREAT_COVER (decoupled from 4.5s LKP cap so 5.0s regen actually completes!)
+        @inbounds begin
+            reloading = st.bot_reload_t[b] > 0.0
+            in_cover_now = (st.bot_state[b] == Int32(5))
+            gwp_c = st.bot_goal_wp[b]
+            at_cover_node = in_cover_now && gwp_c >= Int32(1) && ((st.wp_x[gwp_c] - bx)^2 + (st.wp_z[gwp_c] - bz)^2) < 2.25
+            flanked_in_cover = at_cover_node && best_tgt >= Int32(0) && !reloading && !frag_danger
+            need_regen = (st.bot_hp[b] < 42.0 || (in_cover_now && st.bot_hp[b] < 76.0)) && st.bot_dmg_t[b] < 7.5 && brole != Int32(1)
+            cqc_duel = (best_tgt >= Int32(0) && best_dist < 6.5 && !reloading)
+            want_cover = frag_danger || (!cqc_duel && !flanked_in_cover && (reloading || need_regen) && (st.bot_lkp_t[b] > 0.1 || in_cover_now))
+            has_lkp = st.bot_lkp_t[b] > 0.1 && st.bot_cue_delay[b] <= 0.0
+        end
+
+        if want_cover && st.bot_on_ladder[b] == Int32(0)
+            @inbounds begin
+                need_new_frag_wp = false
+                if frag_danger
+                    if st.bot_state[b] != Int32(5)
+                        need_new_frag_wp = true
+                    elseif gwp_c >= Int32(1)
+                        gfd2 = (st.wp_x[gwp_c] - st.frag_x)^2 + (st.wp_z[gwp_c] - st.frag_z)^2
+                        if gfd2 < 46.24 && _has_los(st, st.frag_x, st.frag_y + 0.25, st.frag_z, st.wp_x[gwp_c], st.wp_y[gwp_c] + 0.95, st.wp_z[gwp_c])
+                            need_new_frag_wp = true
+                        end
+                    else
+                        need_new_frag_wp = true
+                    end
+                end
+                if st.bot_state[b] != Int32(5) || need_new_frag_wp
+                    tx_c = frag_danger ? st.frag_x : st.bot_lkp_x[b]
+                    ty_c = frag_danger ? st.frag_y : st.bot_lkp_y[b]
+                    tz_c = frag_danger ? st.frag_z : st.bot_lkp_z[b]
+                    cw = _find_cover_wp(st, bx, by, bz, tx_c, ty_c, tz_c)
+                    if cw >= Int32(1)
+                        cur_w = _nearest_wp(st, bx, by, bz)
+                        st.bot_goal_wp[b] = cw
+                        st.bot_wp[b] = nav_next_hop(st, cur_w, cw)
+                        st.bot_state[b] = Int32(5)
+                    elseif frag_danger
+                        frag_flee_open = true
+                        st.bot_goal_wp[b] = Int32(0)
+                        st.bot_state[b] = Int32(5)
+                    elseif reloading
+                        st.bot_state[b] = Int32(5)
+                    end
+                end
+            end
+        elseif best_tgt >= Int32(0)
+            @inbounds st.bot_state[b] = Int32(3)
+        elseif has_lkp && st.bot_on_ladder[b] == Int32(0)
+            @inbounds if st.bot_state[b] != Int32(4)
+                cur_w = _nearest_wp(st, bx, by, bz)
+                gw = _nearest_wp(st, st.bot_lkp_x[b], st.bot_lkp_y[b], st.bot_lkp_z[b])
+                st.bot_goal_wp[b] = gw
+                st.bot_wp[b] = nav_next_hop(st, cur_w, gw)
+                st.bot_state[b] = Int32(4)
+            end
+        elseif st.bot_state[b] == Int32(3) || st.bot_state[b] == Int32(4) || st.bot_state[b] == Int32(5)
+            @inbounds st.bot_state[b] = Int32(0)
+        end
+
+        # High-priority airstrike shelter & Domination objective pathing
         if strike_active && st.bot_on_ladder[b] == Int32(0)
             t_sky_b = world_raycast(st, bx, by + 1.55, bz, 0.0, 1.0, 0.0, 26.0)
             if t_sky_b >= 25.5
@@ -4121,22 +5732,7 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                     end
                 end
             end
-        elseif st.ev_shot > Int32(0) && best_tgt < Int32(0) && st.bot_on_ladder[b] == Int32(0) && _is_hostile_teams(st.mode_id, bteam, st.player_team)
-            # Priority 2: Gunfire awareness via Floyd-Warshall multi-hop path
-            pdx = st.px - bx; pdz = st.pz - bz
-            if (pdx * pdx + pdz * pdz) < 676.0
-                cur_w = _nearest_wp(st, bx, by, bz)
-                goal_w = _nearest_wp(st, st.px, st.py, st.pz)
-                @inbounds begin
-                    st.bot_goal_wp[b] = goal_w
-                    st.bot_wp[b] = nav_next_hop(st, cur_w, goal_w)
-                    st.bot_alert_t[b] = 2.0
-                    st.bot_alert_x[b] = st.px
-                    st.bot_alert_z[b] = st.pz
-                end
-            end
-        elseif st.mode_id == MODE_DOM && best_tgt < Int32(0) && st.bot_on_ladder[b] == Int32(0)
-            # Priority 3: Domination objective capture pathing via Floyd-Warshall
+        elseif st.mode_id == MODE_DOM && best_tgt < Int32(0) && !want_cover && st.bot_state[b] != Int32(4) && st.bot_on_ladder[b] == Int32(0)
             @inbounds cur_goal = st.bot_goal_wp[b]
             best_f = Int32(0); best_fd2 = 1.0e12
             fi = Int32(1)
@@ -4165,15 +5761,22 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
         @inbounds begin
             wtx = st.wp_x[wp]; wty = st.wp_y[wp]; wtz = st.wp_z[wp]
             wlad = st.wp_ladder[wp]
+            bstate = st.bot_state[b]
         end
 
-        # Ladder navigation for bots climbing up/down central tower (Oil Yard)
+        # Ladder navigation for bots climbing up/down central tower
         need_ladder = (wlad > Int32(0) && snap_abs(wty - by) > 1.2)
         if need_ladder || st.bot_on_ladder[b] == Int32(1)
-            lad_x = wlad == Int32(2) ? 3.56 : 0.0
-            lad_z = wlad == Int32(2) ? 1.60 : 3.56
+            lbi = _find_nth_ladder_brush(st, wlad > Int32(0) ? wlad : Int32(1))
+            lad_x = lbi > Int32(0) ? (@inbounds st.b_cx[lbi]) : 0.0
+            lad_z = lbi > Int32(0) ? (@inbounds st.b_cz[lbi]) : 0.0
             ldx = lad_x - bx; ldz = lad_z - bz
             ld = sqrt(ldx * ldx + ldz * ldz)
+            @inbounds begin
+                st.bot_stance[b] = STANCE_STAND
+                st.bot_sprint[b] = Int32(0)
+                st.bot_ads[b] = 0.0
+            end
             if st.bot_on_ladder[b] == Int32(0) && ld > 0.65
                 invl = 1.0 / ld
                 spd = IW4_G_SPEED * (stunned ? 0.30 : 0.90)
@@ -4185,6 +5788,7 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                     if ny <= fl; ny = fl; st.bot_vy[b] = 0.0; end
                     st.bot_x[b] = nx; st.bot_y[b] = ny; st.bot_z[b] = nz
                     st.bot_yaw[b] = atan(ldx, -ldz)
+                    st.bot_aim_yaw[b] = st.bot_yaw[b]
                     st.bot_anim[b] += spd * dt * 3.1
                 end
             else
@@ -4206,7 +5810,7 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                         if gwp >= Int32(1) && gwp != wp
                             st.bot_wp[b] = nav_next_hop(st, wp, gwp)
                         else
-                            nwp = _pick_next_nav_wp(st, wp, prev_w)
+                            nwp = _pick_role_waypoint(st, wp, prev_w, brole)
                             st.bot_wp[b] = nwp
                             st.bot_goal_wp[b] = nwp
                         end
@@ -4222,50 +5826,145 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
             continue
         end
 
-        move_dx = 0.0; move_dz = 0.0
+        des_vx = 0.0; des_vz = 0.0
         spd_mult = stunned ? 0.30 : 1.0
-        turn_mult = stunned ? 0.25 : 1.0
+        turn_mult = (stunned ? 0.25 : 1.0) * (st.bot_flinch_t[b] > 0.0 ? 0.55 : 1.0)
+        want_stance = STANCE_STAND
+        want_sprint = Int32(0)
+        want_ads = 0.0
 
-        if best_tgt >= Int32(0)
+        if bstate == Int32(3) && best_tgt >= Int32(0)
+            # ENGAGE: PD-spring aim tracking + weapon-authentic stance/strafe + burst fire!
             target_yaw = atan(best_tx, -best_tz)
-            dyaw_b = snap_wrap_angle(target_yaw - cur_yaw)
-            max_turn = 9.5 * turn_mult * dt
-            @inbounds st.bot_yaw[b] = cur_yaw + snap_clamp(dyaw_b, -max_turn, max_turn)
-            @inbounds sdir = st.bot_strafe[b]
-            rx = cos(target_yaw); rz = sin(target_yaw)
-            fx = sin(target_yaw); fz = -cos(target_yaw)
-            push_f = best_dist > 15.0 ? 0.58 : (best_dist < 6.5 ? -0.48 : 0.0)
-            spd = IW4_G_SPEED * 0.80 * spd_mult
-            move_dx = (rx * sdir * 0.88 + fx * push_f) * spd * dt
-            move_dz = (rz * sdir * 0.88 + fz * push_f) * spd * dt
+            hd_t = sqrt(best_tx * best_tx + best_tz * best_tz)
+            target_pitch = snap_clamp(atan(best_ty, hd_t > 0.1 ? hd_t : 0.1), -0.95, 0.95)
 
-            @inbounds st.bot_react[b] -= dt
-            @inbounds if st.bot_react[b] <= 0.0 && st.bot_fire_cd[b] <= 0.0 && st.bot_reload_t[b] <= 0.0
-                # Distinct bot loadout fire rate, damage, accuracy & magazine reload!
-                fire_cd_w = bw == WEAP_SNIPER ? 1.15 : (bw == WEAP_SMG ? 0.21 : 0.24)
-                if stunned; fire_cd_w *= 1.8; end
-                st.bot_fire_cd[b] = fire_cd_w
-                st.bot_fire_ping[b] = 1.8
-                st.ev_bot_shot = b
-                st.bot_ammo[b] -= Int32(1)
-                if st.bot_ammo[b] <= Int32(0)
-                    st.bot_reload_t[b] = bw == WEAP_SNIPER ? 2.8 : (bw == WEAP_SMG ? 2.2 : 2.0)
+            # Turn body yaw smoothly toward target
+            dyaw_b = snap_wrap_angle(target_yaw - cur_yaw)
+            max_turn = (brole == Int32(1) ? 9.2 : (brole == Int32(2) ? 6.8 : 7.8)) * turn_mult * dt
+            @inbounds st.bot_yaw[b] = snap_wrap_angle(cur_yaw + snap_clamp(dyaw_b, -max_turn, max_turn))
+
+            # PD-spring weapon aim tracking (lags behind fast strafers, slight realistic overshoot)
+            kp = (brole == Int32(1) ? 125.0 : (brole == Int32(2) ? 92.0 : 108.0)) * turn_mult
+            kd = (brole == Int32(1) ? 16.5 : (brole == Int32(2) ? 14.5 : 15.5))
+            @inbounds begin
+                err_y = snap_wrap_angle(target_yaw - st.bot_aim_yaw[b])
+                err_p = target_pitch - st.bot_aim_pitch[b]
+                st.bot_aim_vyaw[b]   += (kp * err_y - kd * st.bot_aim_vyaw[b]) * dt
+                st.bot_aim_vpitch[b] += (kp * err_p - kd * st.bot_aim_vpitch[b]) * dt
+                st.bot_aim_yaw[b]    = snap_wrap_angle(st.bot_aim_yaw[b] + st.bot_aim_vyaw[b] * dt)
+                st.bot_aim_pitch[b]  = snap_clamp(st.bot_aim_pitch[b] + st.bot_aim_vpitch[b] * dt, -1.0, 1.0)
+                aim_err_y = snap_abs(snap_wrap_angle(target_yaw - st.bot_aim_yaw[b]))
+                aim_err_p = snap_abs(target_pitch - st.bot_aim_pitch[b])
+            end
+
+            # Stance & movement by archetype
+            want_ads = (bw == WEAP_SNIPER || best_dist > 7.5 || brole == Int32(0)) ? 1.0 : 0.4
+            if brole == Int32(2)
+                # Marksman crouches and holds steady while scoping, backs off if rushed
+                want_stance = STANCE_CROUCH
+                fx = sin(target_yaw); fz = -cos(target_yaw)
+                if best_dist < 8.5
+                    spd = IW4_G_SPEED * 0.65 * spd_mult
+                    des_vx = -fx * spd; des_vz = -fz * spd
+                    want_stance = STANCE_STAND
+                end
+            elseif brole == Int32(1)
+                # Rusher: aggressive juke-strafe, dropshot when hurt at close range!
+                @inbounds if st.bot_hp[b] < 55.0 && best_dist < 7.5
+                    want_stance = STANCE_PRONE
+                elseif best_dist < 4.5
+                    want_stance = STANCE_CROUCH
+                end
+                @inbounds sdir = st.bot_strafe[b]
+                rx = cos(target_yaw); rz = sin(target_yaw)
+                fx = sin(target_yaw); fz = -cos(target_yaw)
+                push_f = best_dist > 9.0 ? 0.68 : (best_dist < 3.5 ? -0.35 : 0.15)
+                spd = IW4_G_SPEED * (want_stance == STANCE_PRONE ? 0.15 : 0.88) * spd_mult
+                des_vx = (rx * sdir * 0.85 + fx * push_f) * spd
+                des_vz = (rz * sdir * 0.85 + fz * push_f) * spd
+            else
+                # Anchor: tactical crouch behind low cover or controlled mid-range strafe
+                cur_w = _nearest_wp(st, bx, by, bz)
+                @inbounds if st.wp_cover_mask[cur_w] != Int32(0) && best_dist > 8.0
+                    want_stance = STANCE_CROUCH
+                end
+                @inbounds sdir = st.bot_strafe[b]
+                rx = cos(target_yaw); rz = sin(target_yaw)
+                fx = sin(target_yaw); fz = -cos(target_yaw)
+                push_f = best_dist > 18.0 ? 0.45 : (best_dist < 8.0 ? -0.45 : 0.0)
+                spd = IW4_G_SPEED * (want_stance == STANCE_CROUCH ? 0.55 : 0.72) * spd_mult
+                des_vx = (rx * sdir * 0.78 + fx * push_f) * spd
+                des_vz = (rz * sdir * 0.78 + fz * push_f) * spd
+            end
+
+            # Smooth ADS blend (marksman scope-in windup gives ~580ms readable sniper glint counterplay!)
+            ads_spd = bw == WEAP_SNIPER ? 1.9 : 5.2
+            @inbounds st.bot_ads[b] = snap_clamp(st.bot_ads[b] + (want_ads - st.bot_ads[b]) * min(1.0, ads_spd * dt), 0.0, 1.0)
+            @inbounds st.bot_react[b] = st.bot_react[b] > dt ? st.bot_react[b] - dt : 0.0
+
+            # STRICT FIRING-ANGLE GATE + BURST CADENCE (never shoots out of back!)
+            gate_ang = bw == WEAP_SNIPER ? 0.055 : 0.17
+            ads_ready = (bw != WEAP_SNIPER) || (@inbounds st.bot_ads[b] >= 0.86)
+            @inbounds can_fire_now = (
+                st.bot_react[b] <= 0.0 &&
+                st.bot_fire_cd[b] <= 0.0 &&
+                st.bot_burst_cd[b] <= 0.0 &&
+                st.bot_reload_t[b] <= 0.0 &&
+                aim_err_y < gate_ang &&
+                aim_err_p < gate_ang &&
+                ads_ready
+            )
+
+            if can_fire_now
+                # Start a fresh human burst if burst counter depleted
+                @inbounds if st.bot_burst_left[b] <= Int32(0)
+                    ub, rb = snap_rand01(st.rng); st.rng = rb
+                    st.bot_burst_left[b] = bw == WEAP_SNIPER ? Int32(1) : (bw == WEAP_SMG ? (Int32(5) + Int32(floor(ub * 4.0))) : (Int32(3) + Int32(floor(ub * 3.0))))
                 end
 
-                u1, r1 = snap_rand01(st.rng); u2, r2 = snap_rand01(r1); u3, r3 = snap_rand01(r2); st.rng = r3
-                inacc = (bw == WEAP_SNIPER ? 0.028 : (bw == WEAP_SMG ? 0.062 : 0.052)) * (stunned ? 2.6 : 1.0)
-                invd = 1.0 / best_dist
-                raw_x = best_tx * invd + (u1 - 0.5) * inacc
-                raw_y = best_ty * invd + (u2 - 0.5) * inacc * 0.65
-                raw_z = best_tz * invd + (u3 - 0.5) * inacc
-                rlen = sqrt(raw_x * raw_x + raw_y * raw_y + raw_z * raw_z)
-                bdx = raw_x / rlen; bdy = raw_y / rlen; bdz = raw_z / rlen
+                # Authentic MW2 burst cyclic ROF + pause between bursts to recenter recoil
+                fire_cd_w = bw == WEAP_SNIPER ? 1.25 : (bw == WEAP_SMG ? 0.095 : 0.105)
+                if stunned; fire_cd_w *= 1.8; end
+                @inbounds begin
+                    st.bot_fire_cd[b] = fire_cd_w
+                    st.bot_fire_ping[b] = 1.8
+                    st.bot_muzzle_t[b] = 0.055
+                    st.ev_bot_shot = b
+                    st.bot_ammo[b] -= Int32(1)
+                    st.bot_burst_left[b] -= Int32(1)
+                    if st.bot_burst_left[b] <= Int32(0) && bw != WEAP_SNIPER
+                        up, rp = snap_rand01(st.rng); st.rng = rp
+                        st.bot_burst_cd[b] = (bw == WEAP_SMG ? 0.22 : 0.26) + up * 0.16
+                    end
+                    if st.bot_ammo[b] <= Int32(0)
+                        st.bot_reload_t[b] = bw == WEAP_SNIPER ? 3.2 : (bw == WEAP_SMG ? 2.5 : 2.2)
+                    end
+                end
 
-                @inbounds byaw_s = st.bot_yaw[b]
-                ox = bx + sin(byaw_s) * 0.48 + cos(byaw_s) * 0.20
-                oy = by + 1.24
-                oz = bz - cos(byaw_s) * 0.48 + sin(byaw_s) * 0.20
-                wall_t = world_raycast(st, ox, oy, oz, bdx, bdy, bdz, 60.0)
+                # Alert other hostile bots to this bot's gunshot (live reactive FFA/TDM lobby!)
+                _alert_bots_from_gunshot!(st, bx, by, bz, bteam, bw == WEAP_SNIPER ? 28.0 : 20.0, b)
+
+                # Fire strictly along bot's actual (bot_aim_yaw, bot_aim_pitch + bot_recoil_p) + weapon spread!
+                u1, r1 = snap_rand01(st.rng); u2, r2 = snap_rand01(r1); st.rng = r2
+                inacc = (bw == WEAP_SNIPER ? 0.024 : (bw == WEAP_SMG ? 0.054 : 0.042)) * (stunned ? 2.6 : 1.0)
+                if want_stance == STANCE_CROUCH; inacc *= 0.84; end
+                if best_tgt == Int32(0)
+                    inacc += snap_clamp(plr_hspd * 0.0032, 0.0, 0.022)
+                    if st.player_spawn_grace > 0.0; inacc *= 1.5; end
+                end
+                @inbounds begin
+                    fyaw = st.bot_aim_yaw[b] + (u1 - 0.5) * inacc
+                    fpit = snap_clamp(st.bot_aim_pitch[b] + st.bot_recoil_p[b] + (u2 - 0.5) * inacc * 0.72, -1.2, 1.2)
+                    st.bot_recoil_p[b] = snap_clamp(st.bot_recoil_p[b] + (bw == WEAP_SNIPER ? 0.06 : 0.011), 0.0, 0.12)
+                end
+                cpf = cos(fpit)
+                bdx = sin(fyaw) * cpf; bdy = sin(fpit); bdz = -cos(fyaw) * cpf
+
+                ox = bx + sin(fyaw) * 0.48 + cos(fyaw) * 0.18
+                oy = by + (eye_off - 0.18)
+                oz = bz - cos(fyaw) * 0.48 + sin(fyaw) * 0.18
+                wall_t = world_raycast(st, ox, oy, oz, bdx, bdy, bdz, 110.0)
                 hit_t = wall_t
                 hit_ent = Int32(-1)
 
@@ -4280,7 +5979,8 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                 while v <= st.active_bot_count
                     if v != b
                         @inbounds if st.bot_alive[v] == Int32(1) && _is_hostile_teams(st.mode_id, bteam, st.bot_team[v])
-                            tb = ray_aabb_t(ox, oy, oz, bdx, bdy, bdz, st.bot_x[v], st.bot_y[v] + 0.88, st.bot_z[v], 0.38, 0.88, 0.38, hit_t)
+                            @inbounds vh = st.bot_stance[v] == STANCE_PRONE ? 0.36 : (st.bot_stance[v] == STANCE_CROUCH ? 0.64 : 0.88)
+                            tb = ray_aabb_t(ox, oy, oz, bdx, bdy, bdz, st.bot_x[v], st.bot_y[v] + vh, st.bot_z[v], 0.38, vh, 0.38, hit_t)
                             if tb >= 0.0 && tb < hit_t
                                 hit_t = tb; hit_ent = v
                             end
@@ -4289,13 +5989,31 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                     v += Int32(1)
                 end
 
-                _push_tracer!(st, ox, oy, oz, ox + bdx * hit_t, oy + bdy * hit_t, oz + bdz * hit_t, 0.11, Int32(2))
+                # Also check hostile remote players with stance-scaled hitboxes
+                rm = Int32(1)
+                while rm <= MAX_REMOTES
+                    @inbounds if st.rem_active[rm] == Int32(1) && st.rem_hp[rm] > 0.0 && (st.rem_flags[rm] & Int32(16)) == Int32(0) && _is_hostile_teams(st.mode_id, bteam, st.rem_team[rm])
+                        rf_h = st.rem_flags[rm]
+                        rh = (rf_h & Int32(8)) != Int32(0) ? 0.36 : ((rf_h & Int32(4)) != Int32(0) ? 0.64 : 0.88)
+                        tr_m = ray_aabb_t(ox, oy, oz, bdx, bdy, bdz, st.rem_x[rm], st.rem_y[rm] + rh, st.rem_z[rm], 0.38, rh, 0.38, hit_t)
+                        if tr_m >= 0.0 && tr_m < hit_t
+                            hit_t = tr_m; hit_ent = Int32(100) + rm
+                        end
+                    end
+                    rm += Int32(1)
+                end
 
+                _push_tracer!(st, ox, oy, oz, ox + bdx * hit_t, oy + bdy * hit_t, oz + bdz * hit_t, 0.10, Int32(2))
+
+                hit_y_w = oy + bdy * hit_t
+                falloff = bw == WEAP_SNIPER ? 1.0 : snap_clamp(1.0 - max(0.0, hit_t - 12.0) / 36.0, 0.68, 1.0)
                 if hit_ent == Int32(0)
-                    pdmg = bw == WEAP_SNIPER ? 52.0 : (bw == WEAP_SMG ? 17.0 : 15.0)
-                    _damage_player!(st, pdmg, bx, bz, b, bw, true)
-                elseif hit_ent >= Int32(1)
-                    bdmg = bw == WEAP_SNIPER ? 75.0 : (bw == WEAP_SMG ? 26.0 : 24.0)
+                    pdmg = (bw == WEAP_SNIPER ? 52.0 : (bw == WEAP_SMG ? 16.0 : 15.0)) * falloff
+                    is_p_head = (hit_y_w > st.py + st.eye_h - 0.14)
+                    if is_p_head; pdmg *= 1.30; end
+                    _damage_player!(st, pdmg, bx, bz, b, bw, true, is_p_head)
+                elseif hit_ent >= Int32(1) && hit_ent <= SNAP_NUM_BOTS
+                    bdmg = (bw == WEAP_SNIPER ? 75.0 : (bw == WEAP_SMG ? 25.0 : 23.0)) * falloff
                     @inbounds begin
                         st.bot_hp[hit_ent] -= bdmg
                         st.bot_hit_flash[hit_ent] = 0.16
@@ -4304,13 +6022,21 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                     if rem_hp <= 0.0
                         @inbounds begin
                             st.bot_alive[hit_ent] = Int32(0)
+                            st.bot_death_t[hit_ent] = 1.65
+                            st.bot_death_yaw[hit_ent] = st.bot_yaw[hit_ent]
                             st.bot_respawn[hit_ent] = 2.6
                             st.bot_deaths[hit_ent] += Int32(1)
+                            if length(st.bot_streak) >= hit_ent; st.bot_streak[hit_ent] = Int32(0); end
                             st.bot_on_ladder[hit_ent] = Int32(0)
                             st.bot_stun_t[hit_ent] = 0.0
                             st.bot_kills[b] += Int32(1)
+                            if length(st.bot_streak) >= b; st.bot_streak[b] += Int32(1); end
+                            if length(st.bot_score) >= b; st.bot_score[b] += Int32(50); end
                             bkills = st.bot_kills[b]
                         end
+                        st.last_match_killer = b
+                        st.last_match_victim = hit_ent
+                        st.last_match_weap = bw
                         st.bot_kill_killer = b
                         st.bot_kill_victim = hit_ent
                         _push_killfeed!(st, b, hit_ent, bw, Int32(0))
@@ -4330,56 +6056,149 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                 end
             end
         else
-            @inbounds st.bot_react[b] = 0.24
+            # Non-engaged states: RETREAT_COVER (5), HUNT_LKP (4), HOLD_ANGLE (2), PATROL/SPRINT_ROTATE (0/1)
+            did_nonengage_ads = false
             dx = wtx - bx; dz = wtz - bz
             dist = sqrt(dx * dx + dz * dz)
-            if dist < 1.35 && snap_abs(wty - by) < 1.0
+
+            if frag_flee_open
+                # Open-area frag escape when no cover node breaks LOS: sprint directly away from grenade!
+                ax_f = bx - st.frag_x; az_f = bz - st.frag_z
+                ad_f = sqrt(ax_f * ax_f + az_f * az_f)
+                if ad_f < 0.05; ax_f = 1.0; az_f = 0.0; ad_f = 1.0; end
+                spd_f = IW4_G_SPEED * 1.32 * spd_mult
+                des_vx = (ax_f / ad_f) * spd_f
+                des_vz = (az_f / ad_f) * spd_f
+                want_sprint = Int32(1)
+                wy_f = atan(ax_f, -az_f)
                 @inbounds begin
-                    prev_w = st.bot_prev_wp[b]
-                    gwp = st.bot_goal_wp[b]
-                    st.bot_prev_wp[b] = wp
-                    st.bot_stuck_t[b] = 0.0
+                    st.bot_yaw[b] = snap_wrap_angle(cur_yaw + snap_clamp(snap_wrap_angle(wy_f - cur_yaw), -8.5 * dt, 8.5 * dt))
+                    st.bot_aim_yaw[b] = st.bot_yaw[b]
                 end
-                if gwp >= Int32(1) && gwp != wp
-                    nwp = nav_next_hop(st, wp, gwp)
-                    @inbounds st.bot_wp[b] = nwp
-                else
-                    nwp = _pick_next_nav_wp(st, wp, prev_w)
-                    @inbounds begin
-                        st.bot_wp[b] = nwp
-                        st.bot_goal_wp[b] = nwp
+            elseif bstate == Int32(2) && st.bot_state_t[b] > 0.0
+                # HOLD_ANGLE: crouch behind cover & scan angle slowly (preserves sniper scope glint!)
+                want_stance = STANCE_CROUCH
+                want_ads = brole == Int32(2) ? 0.85 : 0.45
+                @inbounds st.bot_ads[b] = snap_clamp(st.bot_ads[b] + (want_ads - st.bot_ads[b]) * min(1.0, 4.0 * dt), 0.0, 1.0)
+                did_nonengage_ads = true
+                @inbounds base_scan = st.bot_lkp_t[b] > 0.1 ? atan(st.bot_lkp_x[b] - bx, -(st.bot_lkp_z[b] - bz)) : st.wp_open_yaw[wp]
+                scan_yaw = base_scan + sin(st.sim_time * 1.1 + Float64(b) * 1.7) * 0.48
+                dy_h = snap_wrap_angle(scan_yaw - cur_yaw)
+                @inbounds begin
+                    st.bot_yaw[b] = snap_wrap_angle(cur_yaw + snap_clamp(dy_h, -4.0 * dt, 4.0 * dt))
+                    st.bot_aim_yaw[b] = st.bot_yaw[b]
+                    st.bot_aim_pitch[b] *= exp(-6.0 * dt)
+                end
+            elseif dist < 1.35 && snap_abs(wty - by) < 1.0
+                if bstate == Int32(5)
+                    # Reached cover! Crouch down safely while reloading / regenerating
+                    want_stance = STANCE_CROUCH
+                    @inbounds if st.bot_lkp_t[b] > 0.1
+                        wy_c = atan(st.bot_lkp_x[b] - bx, -(st.bot_lkp_z[b] - bz))
+                        st.bot_yaw[b] = snap_wrap_angle(cur_yaw + snap_clamp(snap_wrap_angle(wy_c - cur_yaw), -6.5 * dt, 6.5 * dt))
+                        st.bot_aim_yaw[b] = st.bot_yaw[b]
                     end
+                else
+                    @inbounds begin
+                        prev_w = st.bot_prev_wp[b]
+                        gwp = st.bot_goal_wp[b]
+                        st.bot_prev_wp[b] = wp
+                        st.bot_stuck_t[b] = 0.0
+                    end
+                    # Anchors & Marksmen occasionally hold cover/overlook angles for 1.8-3.6s!
+                    u_h, r_h = snap_rand01(st.rng); st.rng = r_h
+                    @inbounds good_hold = (brole == Int32(2) && st.wp_overlook[wp] > 0.75) || (brole == Int32(0) && st.wp_cover_mask[wp] != Int32(0))
+                    if bstate != Int32(4) && good_hold && u_h < (brole == Int32(2) ? 0.55 : 0.35)
+                        @inbounds begin
+                            st.bot_state[b] = Int32(2)
+                            st.bot_state_t[b] = 1.8 + u_h * 2.0
+                        end
+                    elseif gwp >= Int32(1) && gwp != wp
+                        nwp = nav_next_hop(st, wp, gwp)
+                        @inbounds st.bot_wp[b] = nwp
+                    elseif bstate == Int32(4)
+                        # Reached LKP! Clear stale LKP and sweep corner cleanly (fixes 60 Hz HUNT_LKP oscillation!)
+                        @inbounds begin
+                            st.bot_lkp_t[b] = 0.0
+                            st.bot_lkp_conf[b] = 0.0
+                            st.bot_state[b] = Int32(2)
+                            st.bot_state_t[b] = 1.25
+                        end
+                    else
+                        nwp = _pick_role_waypoint(st, wp, prev_w, brole)
+                        @inbounds begin
+                            st.bot_wp[b] = nwp
+                            st.bot_goal_wp[b] = nwp
+                            st.bot_state[b] = (brole == Int32(1) && u_h > 0.35) ? Int32(1) : Int32(0)
+                        end
+                    end
+                end
+            elseif dist < 1.35
+                # Wrong elevation below/above an elevated non-ladder waypoint: re-route immediately (prevents permanent deadlock!)
+                @inbounds begin
+                    st.bot_stuck_t[b] = 0.0
+                    cur_w_el = _nearest_wp(st, bx, by, bz)
+                    goal_el = _pick_role_waypoint(st, cur_w_el, wp, brole)
+                    st.bot_goal_wp[b] = goal_el
+                    st.bot_wp[b] = nav_next_hop(st, cur_w_el, goal_el)
                 end
             elseif dist > 0.01
                 invd = 1.0 / dist
-                spd = IW4_G_SPEED * 0.90 * spd_mult
-                move_dx = dx * invd * spd * dt
-                move_dz = dz * invd * spd * dt
-                if alerted
-                    @inbounds want_y = atan(st.bot_alert_x[b] - bx, -(st.bot_alert_z[b] - bz))
-                    @inbounds st.bot_yaw[b] = cur_yaw + snap_clamp(snap_wrap_angle(want_y - cur_yaw), -11.0 * turn_mult * dt, 11.0 * turn_mult * dt)
+                # Tactical sprinting across open rotations (rushers & retreating bots)
+                is_sprint = !stunned && (bstate == Int32(1) || bstate == Int32(5) || (brole == Int32(1) && bstate == Int32(0) && dist > 4.0))
+                want_sprint = is_sprint ? Int32(1) : Int32(0)
+                spd = IW4_G_SPEED * (is_sprint ? 1.32 : 0.90) * spd_mult
+                des_vx = dx * invd * spd
+                des_vz = dz * invd * spd
+                # Pie corners with pre-ADS when approaching LKP, otherwise look along corridor path
+                @inbounds if has_lkp && bstate == Int32(4)
+                    lkp_d2 = (st.bot_lkp_x[b] - bx)^2 + (st.bot_lkp_z[b] - bz)^2
+                    if lkp_d2 < 100.0 || wp == st.bot_goal_wp[b]
+                        want_y = atan(st.bot_lkp_x[b] - bx, -(st.bot_lkp_z[b] - bz))
+                        st.bot_ads[b] = snap_clamp(st.bot_ads[b] + (0.65 - st.bot_ads[b]) * min(1.0, 4.5 * dt), 0.0, 1.0)
+                        did_nonengage_ads = true
+                    else
+                        want_y = atan(dx, -dz)
+                    end
                 else
                     want_y = atan(dx, -dz)
-                    @inbounds st.bot_yaw[b] = cur_yaw + snap_clamp(snap_wrap_angle(want_y - cur_yaw), -7.5 * turn_mult * dt, 7.5 * turn_mult * dt)
                 end
-            elseif alerted
-                @inbounds want_y = atan(st.bot_alert_x[b] - bx, -(st.bot_alert_z[b] - bz))
-                @inbounds st.bot_yaw[b] = cur_yaw + snap_clamp(snap_wrap_angle(want_y - cur_yaw), -11.0 * turn_mult * dt, 11.0 * turn_mult * dt)
+                @inbounds begin
+                    st.bot_yaw[b] = snap_wrap_angle(cur_yaw + snap_clamp(snap_wrap_angle(want_y - cur_yaw), -7.5 * turn_mult * dt, 7.5 * turn_mult * dt))
+                    st.bot_aim_yaw[b] = st.bot_yaw[b]
+                    st.bot_aim_pitch[b] *= exp(-6.0 * dt)
+                    st.bot_aim_vyaw[b] *= exp(-8.0 * dt)
+                    st.bot_aim_vpitch[b] *= exp(-8.0 * dt)
+                end
+            end
+            if !did_nonengage_ads
+                @inbounds st.bot_ads[b] = snap_clamp(st.bot_ads[b] - 4.0 * dt, 0.0, 1.0)
             end
         end
 
-        # Bot-to-bot separation steering
+        @inbounds begin
+            st.bot_stance[b] = want_stance
+            st.bot_sprint[b] = want_sprint
+            # Smooth horizontal velocity acceleration (prevents instant robotic strafe snapping!)
+            acc_a = min(1.0, 15.0 * dt)
+            st.bot_vx[b] += (des_vx - st.bot_vx[b]) * acc_a
+            st.bot_vz[b] += (des_vz - st.bot_vz[b]) * acc_a
+            move_dx = st.bot_vx[b] * dt
+            move_dz = st.bot_vz[b] * dt
+        end
+
+        # Soft bot-to-bot cylinder separation
         sep_x = 0.0; sep_z = 0.0
         s = Int32(1)
         while s <= st.active_bot_count
             if s != b
-                @inbounds if st.bot_alive[s] == Int32(1) && snap_abs(st.bot_y[s] - by) < 1.5
+                @inbounds if st.bot_alive[s] == Int32(1) && snap_abs(st.bot_y[s] - by) < 1.6
                     sdx = bx - st.bot_x[s]; sdz = bz - st.bot_z[s]
                     sd2 = sdx * sdx + sdz * sdz
-                    if sd2 < 2.7225
-                        if sd2 > 1.0e-5
+                    if sd2 < 0.7225
+                        if sd2 > 1.0e-6
                             sd = sqrt(sd2)
-                            push = ((1.65 - sd) / 1.65) * 2.6 * dt
+                            push = (0.85 - sd) * 3.5 * dt
                             sep_x += (sdx / sd) * push
                             sep_z += (sdz / sd) * push
                         else
@@ -4395,20 +6214,47 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
         move_dx += sep_x
         move_dz += sep_z
 
-        nx, ny, nz = _move_horizontal_step(st, bx, by, bz, move_dx, move_dz, PLR_RADIUS, PLR_STAND_H)
-        moved2 = (nx - bx) * (nx - bx) + (nz - bz) * (nz - bz)
-        if best_tgt < Int32(0) && !stunned && moved2 < 1.0e-5
-            @inbounds st.bot_stuck_t[b] += dt
-            @inbounds if st.bot_stuck_t[b] > 0.35
-                st.bot_stuck_t[b] = 0.0
-                nwp = _pick_next_nav_wp(st, wp, Int32(0))
-                if nwp == wp
-                    u, nr = snap_rand01(st.rng); st.rng = nr
-                    nwp = Int32(1) + Int32(floor(u * 16.0))
-                    if nwp > Int32(16); nwp = Int32(16); end
+        # High-ground ledge-fall guard: fixed 0.48m lookahead, prevents railing freeze double-flip!
+        ledge_blocked = false
+        mv_d2 = move_dx * move_dx + move_dz * move_dz
+        if best_tgt >= Int32(0) && by > 0.8 && mv_d2 > 1.0e-7
+            mv_inv = 0.48 / sqrt(mv_d2)
+            fl_probe = _floor_height_under(st, bx + move_dx * mv_inv, by, bz + move_dz * mv_inv, PLR_RADIUS, IW4_STEP_SIZE)
+            if fl_probe < by - 1.0
+                @inbounds begin
+                    st.bot_strafe[b] = -st.bot_strafe[b]
+                    st.bot_strafe_t[b] = 0.85
+                    st.bot_vx[b] *= -0.4
+                    st.bot_vz[b] *= -0.4
                 end
-                st.bot_wp[b] = nwp
-                st.bot_goal_wp[b] = nwp
+                move_dx = 0.0; move_dz = 0.0
+                ledge_blocked = true
+            end
+        end
+        bot_col_h = want_stance == STANCE_PRONE ? PLR_PRONE_H : (want_stance == STANCE_CROUCH ? PLR_CROUCH_H : PLR_STAND_H)
+        nx, ny, nz = _move_horizontal_step(st, bx, by, bz, move_dx, move_dz, PLR_RADIUS, bot_col_h)
+        moved2 = (nx - bx) * (nx - bx) + (nz - bz) * (nz - bz)
+        des_spd2 = (des_vx * des_vx + des_vz * des_vz) * dt * dt
+
+        # Real unstuck detector: flips combat strafe immediately on crate collision (no double-flip on ledge guard!)
+        if !ledge_blocked && !stunned && des_spd2 > 1.0e-4 && moved2 < des_spd2 * 0.08
+            if best_tgt >= Int32(0)
+                @inbounds begin
+                    st.bot_strafe[b] = -st.bot_strafe[b]
+                    st.bot_strafe_t[b] = 0.75
+                    st.bot_vx[b] *= -0.35
+                    st.bot_vz[b] *= -0.35
+                end
+            else
+                @inbounds st.bot_stuck_t[b] += dt
+                @inbounds if st.bot_stuck_t[b] > 0.40
+                    st.bot_stuck_t[b] = 0.0
+                    cur_w_u = _nearest_wp(st, bx, by, bz)
+                    goal_u = _pick_role_waypoint(st, cur_w_u, wp, brole)
+                    st.bot_goal_wp[b] = goal_u
+                    st.bot_wp[b] = nav_next_hop(st, cur_w_u, goal_u)
+                    st.bot_state[b] = Int32(0)
+                end
             end
         else
             @inbounds st.bot_stuck_t[b] = 0.0
@@ -4424,7 +6270,11 @@ function _tick_bots!(st::SnapSimState, dt::Float64)::Nothing
                 if ny <= fl; ny = fl; st.bot_vy[b] = 0.0; end
             end
             st.bot_x[b] = nx; st.bot_y[b] = ny; st.bot_z[b] = nz
-            st.bot_anim[b] += sqrt(moved2) * 3.1
+            # Weight leg animation by movement alignment so sideways strafing uses compact tactical steps
+            mv = sqrt(moved2)
+            by_now = st.bot_yaw[b]
+            fwd_dot = mv > 1.0e-5 ? snap_abs(((nx - bx) * sin(by_now) + (nz - bz) * (-cos(by_now))) / mv) : 0.0
+            st.bot_anim[b] += mv * (1.55 + 1.55 * fwd_dot)
         end
         b += Int32(1)
     end
@@ -4458,12 +6308,20 @@ function snap_tick!(
 
     # Reset per-tick one-shot events
     st.ev_shot = Int32(0); st.ev_dry_fire = Int32(0); st.ev_hit = Int32(0); st.ev_reload = Int32(0)
+    st.ev_land_vy = 0.0; st.ev_reload_sfx = Int32(0); st.ev_breath = Int32(0); st.ev_swap = Int32(0)
+    if st.player_spawn_grace > 0.0
+        st.player_spawn_grace = st.player_spawn_grace > dt ? st.player_spawn_grace - dt : 0.0
+    end
+    if st.fire_buf_t > 0.0
+        st.fire_buf_t = st.fire_buf_t > dt ? st.fire_buf_t - dt : 0.0
+    end
     st.ev_hurt = Int32(0); st.ev_streak = Int32(0); st.ev_kill_bot = Int32(-1)
     st.ev_player_died = Int32(0); st.ev_footstep = Int32(0); st.ev_medal = Int32(0)
     st.ev_strike_launch = Int32(0); st.ev_strike_impact = Int32(0)
     st.ev_bot_shot = Int32(0); st.bot_kill_killer = Int32(-1); st.bot_kill_victim = Int32(-1)
     st.ev_melee = Int32(0); st.ev_frag_boom = Int32(0); st.ev_stun_boom = Int32(0)
     st.ev_wallbang = Int32(0); st.ev_harrier_shot = Int32(0); st.ev_kill = Int32(0)
+    st.ev_score_delta = Int32(0); st.ev_accolade_mask = Int32(0); st.ev_dom_event = Int32(0)
     st.ev_kf_count = Int32(0)
     st.ev_hit_remote_idx = Int32(-1); st.ev_hit_remote_dmg = 0.0; st.ev_hit_remote_head = Int32(0); st.ev_hit_remote_weap = Int32(0)
     if st.rem_hit_q_cnt > Int32(0)
@@ -4500,6 +6358,8 @@ function snap_tick!(
     if st.mp_ev_hurt != Int32(0);     st.ev_hurt = st.mp_ev_hurt;         st.mp_ev_hurt = Int32(0); end
     if st.mp_ev_died != Int32(0);     st.ev_player_died = st.mp_ev_died;  st.mp_ev_died = Int32(0); end
     if st.mp_ev_wallbang != Int32(0); st.ev_wallbang = st.mp_ev_wallbang; st.mp_ev_wallbang = Int32(0); end
+    if st.mp_ev_score_delta != Int32(0); st.ev_score_delta += st.mp_ev_score_delta; st.mp_ev_score_delta = Int32(0); end
+    if st.mp_ev_accolade_mask != Int32(0); st.ev_accolade_mask |= st.mp_ev_accolade_mask; st.mp_ev_accolade_mask = Int32(0); end
 
     # Final Killcam playback takes over smoothly before Victory screen
     if st.kc_active == Int32(1)
@@ -4517,15 +6377,54 @@ function snap_tick!(
     st.melee_lunge_t   = st.melee_lunge_t   > dt32 ? st.melee_lunge_t   - dt32 : 0.0f0
     st.player_stun_t   = st.player_stun_t   > dt32 ? st.player_stun_t   - dt32 : 0.0f0
     st.weap_swap_timer = st.weap_swap_timer > dt32 ? st.weap_swap_timer - dt32 : 0.0f0
+    if st.throw_timer > 0.0f0
+        st.throw_timer = st.throw_timer > dt32 ? st.throw_timer - dt32 : 0.0f0
+        if st.throw_timer <= 0.0f0
+            st.throw_kind = Int32(0)
+        end
+    end
 
-    rec_decay = exp(-weap_centerspeed(st.weapon) * dt)
-    st.recoil_pitch = st.recoil_pitch * rec_decay
-    st.recoil_yaw   = st.recoil_yaw   * rec_decay
-    st.recoil_kick  = st.recoil_kick  * exp(-18.0 * dt)
-    st.fall_punch   = st.fall_punch   * exp(-10.0 * dt)
-    flinch_dec = exp(-18.0 * dt)
-    st.flinch_pitch = st.flinch_pitch * flinch_dec
-    st.flinch_yaw   = st.flinch_yaw   * flinch_dec
+    # IW4 unconditionally stable semi-implicit 2nd-order recoil & flinch springs
+    # Exact IW4 perk_fastSnipeScale = 2.0 doubles sniper viewkick recovery with Sleight of Hand Pro!
+    sniper_wn = st.perk1 == Int32(0) ? (11.0 * IW4_FAST_SNIPE_SCALE) : 11.0
+    wn_r = st.weapon == WEAP_SNIPER ? sniper_wn : (st.weapon == WEAP_SMG ? 24.0 : (st.weapon == WEAP_DEAGLE ? 13.5 : 22.0))
+    wn_r2 = wn_r * wn_r
+    c_r = 2.0 * 0.84 * wn_r
+    den_r = 1.0 + c_r * dt + wn_r2 * dt * dt
+    st.recoil_vp = (st.recoil_vp - wn_r2 * st.recoil_pitch * dt) / den_r
+    st.recoil_pitch = snap_clamp(st.recoil_pitch + st.recoil_vp * dt, -0.35, 0.35)
+    st.recoil_vy = (st.recoil_vy - wn_r2 * st.recoil_yaw * dt) / den_r
+    st.recoil_yaw = snap_clamp(st.recoil_yaw + st.recoil_vy * dt, -0.25, 0.25)
+    wn_rr = wn_r * 1.15; wn_rr2 = wn_rr * wn_rr; c_rr = 2.0 * 0.80 * wn_rr
+    den_rr = 1.0 + c_rr * dt + wn_rr2 * dt * dt
+    st.recoil_vr = (st.recoil_vr - wn_rr2 * st.recoil_roll * dt) / den_rr
+    st.recoil_roll = snap_clamp(st.recoil_roll + st.recoil_vr * dt, -0.14, 0.14)
+    st.recoil_kick = st.recoil_kick * exp(-18.0 * dt)
+    st.fall_punch  = st.fall_punch  * exp(-10.5 * dt)
+
+    wn_f2 = 676.0; c_f = 2.0 * 0.78 * 26.0
+    den_f = 1.0 + c_f * dt + wn_f2 * dt * dt
+    st.flinch_vp = (st.flinch_vp - wn_f2 * st.flinch_pitch * dt) / den_f
+    st.flinch_pitch = snap_clamp(st.flinch_pitch + st.flinch_vp * dt, -0.18, 0.18)
+    st.flinch_vy = (st.flinch_vy - wn_f2 * st.flinch_yaw * dt) / den_f
+    st.flinch_yaw = snap_clamp(st.flinch_yaw + st.flinch_vy * dt, -0.14, 0.14)
+    st.flinch_vr = (st.flinch_vr - wn_f2 * st.flinch_roll * dt) / den_f
+    st.flinch_roll = snap_clamp(st.flinch_roll + st.flinch_vr * dt, -0.14, 0.14)
+
+    # Delayed 4-beat Intervention post-shot bolt-cycle foley synced 1:1 with SnapScene (0.18, 0.34, 0.52, 0.72s)
+    if st.mode == Int32(1) && st.respawn_timer <= 0.0 && st.weapon == WEAP_SNIPER && st.sniper_bolt_elapsed < 1.2 && st.reload_timer <= 0.0 && st.on_ladder == Int32(0) && st.mantle_t <= 0.0
+        st.sniper_bolt_elapsed += dt
+        be = st.sniper_bolt_elapsed
+        if st.sniper_bolt_stage == Int32(0) && be >= 0.18
+            st.sniper_bolt_stage = Int32(1); st.ev_reload_sfx = Int32(11)
+        elseif st.sniper_bolt_stage == Int32(1) && be >= 0.34
+            st.sniper_bolt_stage = Int32(2); st.ev_reload_sfx = Int32(12)
+        elseif st.sniper_bolt_stage == Int32(2) && be >= 0.52
+            st.sniper_bolt_stage = Int32(3); st.ev_reload_sfx = Int32(13)
+        elseif st.sniper_bolt_stage == Int32(3) && be >= 0.72
+            st.sniper_bolt_stage = Int32(4); st.ev_reload_sfx = Int32(14)
+        end
+    end
 
     # Smooth 100ms remote interpolation (0.055s blend window) + decay visual flash timers
     ri = Int32(1)
@@ -4594,12 +6493,13 @@ function snap_tick!(
 
     if st.mode != Int32(1)
         ang = st.sim_time * 0.18
-        st.px = sin(ang) * 18.6
-        st.py = 7.4
-        st.pz = cos(ang) * 18.6
+        orbit_s = st.map_id == MAP_CONCOURSE ? 0.96 : (st.map_id == MAP_BONEYARD ? 0.92 : 0.86)
+        st.px = sin(ang) * (st.arena_hx * orbit_s)
+        st.py = st.map_id == MAP_CONCOURSE ? 18.5 : (st.map_id == MAP_BONEYARD ? 15.5 : 11.5)
+        st.pz = cos(ang) * (st.arena_hz * orbit_s)
         st.eye_h = 0.0
         st.yaw = atan(0.0 - st.px, -(0.0 - st.pz))
-        st.pitch = -0.26
+        st.pitch = st.map_id == MAP_CONCOURSE ? -0.34 : -0.30
         st.ads = 0.0
         return nothing
     end
@@ -4612,16 +6512,37 @@ function snap_tick!(
 
     if st.respawn_timer > 0.0
         st.respawn_timer -= dt
+        st.death_elapsed += dt
         st.ads = 0.0
+        # Authentic MW2 skip-to-respawn after 0.65s death drop on edge of Space/Fire
+        skip_edge = (btn_jump != Int32(0) && st.prev_jump == Int32(0)) || (btn_fire != Int32(0) && st.prev_fire == Int32(0))
+        st.prev_jump = btn_jump
+        st.prev_fire = btn_fire
+        if st.death_elapsed >= 0.65 && skip_edge
+            st.respawn_timer = 0.0
+        end
         if st.respawn_timer <= 0.0
             _respawn_player!(st)
+        end
+        if st.mode == Int32(1) && st.kc_active == Int32(0)
+            _record_killcam_frame!(st)
         end
         return nothing
     end
 
-    # Look update (clamped to exact IW4 player_view_pitch_up/down = 85 deg)
+    # Look update (clamped to exact IW4 player_view_pitch_up/down = 85 deg, smooth pull into prone pitch bounds)
     st.yaw = snap_wrap_angle(st.yaw + look_dyaw)
-    st.pitch = snap_clamp(st.pitch + look_dpitch, -IW4_PITCH_MAX, IW4_PITCH_MAX)
+    p_min = st.stance == STANCE_PRONE ? -0.65 : -IW4_PITCH_MAX
+    p_max = st.stance == STANCE_PRONE ? 0.85 : IW4_PITCH_MAX
+    if st.pitch < p_min
+        p_t = st.pitch + (look_dpitch > 0.0 ? look_dpitch : 0.0)
+        st.pitch = p_t < p_min ? (p_t + (p_min - p_t) * (1.0 - exp(-18.0 * dt))) : snap_clamp(p_t, p_min, p_max)
+    elseif st.pitch > p_max
+        p_t = st.pitch + (look_dpitch < 0.0 ? look_dpitch : 0.0)
+        st.pitch = p_t > p_max ? (p_t + (p_max - p_t) * (1.0 - exp(-18.0 * dt))) : snap_clamp(p_t, p_min, p_max)
+    else
+        st.pitch = snap_clamp(st.pitch + look_dpitch, p_min, p_max)
+    end
 
     # Classic MW2 health regeneration (5.0s delay)
     if st.hp < st.max_hp
@@ -4668,45 +6589,65 @@ function snap_tick!(
         _throw_stun!(st)
     end
 
-    # Stance & Overhead Clearance resolution
+    # Stance & Overhead Clearance resolution (preserve prone over low curbs; queue dropshot if airborne!)
     want_stance = btn_stance
+    if st.grounded == Int32(0) && want_stance == STANCE_PRONE && st.stance != STANCE_PRONE
+        st.prone_queued = Int32(1)
+        want_stance = STANCE_CROUCH
+    elseif st.grounded == Int32(1) && st.prone_queued == Int32(1) && btn_stance == STANCE_PRONE
+        st.prone_queued = Int32(0)
+        want_stance = STANCE_PRONE
+    elseif btn_stance != STANCE_PRONE
+        st.prone_queued = Int32(0)
+    end
     if want_stance == STANCE_STAND && _has_overhead_ceiling(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
         want_stance = _has_overhead_ceiling(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_CROUCH_H) ? STANCE_PRONE : STANCE_CROUCH
     elseif want_stance == STANCE_CROUCH && _has_overhead_ceiling(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_CROUCH_H)
         want_stance = STANCE_PRONE
     end
+    prev_stance_tick = st.stance
     st.stance = want_stance
 
-    want_ads = (btn_ads == Int32(1) && st.reload_timer <= 0.0 && st.switch_timer <= 0.0 && st.weap_swap_timer <= 0.0f0 && st.mantle_t <= 0.0)
     can_start_sprint = (st.perk1 == Int32(1)) || (st.sprinting == Int32(1) ? st.sprint_rem > 0.0 : st.sprint_rem >= IW4_SPRINT_MIN_TIME)
     can_stand_here = !_has_overhead_ceiling(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
-    want_sprint = (btn_sprint == Int32(1) && move_f > 0.35 && !want_ads && btn_fire == Int32(0) && can_start_sprint && can_stand_here && st.mantle_t <= 0.0 && (st.grounded == Int32(1) || st.sprinting == Int32(1)))
+    sprint_pressed = (btn_sprint == Int32(1) && st.prev_sprint == Int32(0))
+    st.prev_sprint = btn_sprint
+    # Authentic MW2 edge-triggered sprint-tap reload-cancel (requires real sprint eligibility; holding Shift while pressing R never cancels!)
+    if sprint_pressed && btn_reload == Int32(0) && btn_ads == Int32(0) && btn_stance == STANCE_STAND && can_start_sprint && can_stand_here && st.melee_timer <= 0.0f0 && move_f > 0.35 && st.reload_timer > 0.0 && st.reload_timer < (st.reload_dur - 0.12) && st.mantle_t <= 0.0 && st.grounded == Int32(1)
+        st.reload_timer = 0.0
+        st.reload_stage = Int32(0)
+        st.reload_empty = Int32(0)
+        st.reload_added = Int32(0)
+    end
+
+    want_ads = (btn_ads == Int32(1) && st.reload_timer <= 0.0 && st.switch_timer <= 0.0 && st.weap_swap_timer <= 0.0f0 && st.mantle_t <= 0.0 && st.on_ladder == Int32(0))
+    # Require grounded, stand stance, not reloading/meleeing, and sprint_out == 0 to enter sprint
+    want_sprint = (btn_sprint == Int32(1) && move_f > 0.35 && btn_stance == STANCE_STAND && !want_ads && btn_fire == Int32(0) && st.reload_timer <= 0.0 && btn_reload == Int32(0) && st.melee_timer <= 0.0f0 && st.sprint_out <= 0.0 && can_start_sprint && can_stand_here && st.mantle_t <= 0.0 && st.grounded == Int32(1))
     if want_sprint
         st.stance = STANCE_STAND
         st.sprinting = Int32(1)
-        # Authentic MW2 sprint-cancels-reload!
-        if st.reload_timer > 0.0
-            st.reload_timer = 0.0
-        end
+        st.player_spawn_grace = 0.0
         if st.perk1 != Int32(1)
             st.sprint_rem = st.sprint_rem > dt ? st.sprint_rem - dt : 0.0
         end
     else
         if st.sprinting == Int32(1)
-            st.sprint_out = weap_sprint_out_time(st.perk2)
+            s_out = weap_sprint_out_time(st.weapon, st.perk2)
+            st.sprint_out = st.grounded == Int32(1) ? s_out : (s_out * 0.5)
         end
         st.sprinting = Int32(0)
         st.sprint_rem = snap_clamp(st.sprint_rem + dt * 0.95, 0.0, IW4_SPRINT_TIME)
     end
 
-    # ADS interpolation
+    # Exact IW4 asymmetric ADS In (adsTransInTime / perk_quickDrawSpeedScale) vs ADS Out (adsTransOutTime, e.g. 0.60s Intervention!)
     prev_ads = st.ads
-    ads_rate = 1.0 / weap_ads_time(st.weapon, st.perk1)
+    ads_in_rate  = 1.0 / weap_ads_time(st.weapon, st.perk1)
+    ads_out_rate = (st.switch_timer > 0.0 || st.weap_swap_timer > 0.0f0) ? (ads_in_rate * 3.2) : (1.0 / weap_ads_out_time(st.weapon))
     if want_ads
         if prev_ads < 0.05; st.ads_just_time = st.sim_time; end
-        st.ads = snap_clamp(st.ads + ads_rate * dt, 0.0, 1.0)
+        st.ads = snap_clamp(st.ads + ads_in_rate * dt, 0.0, 1.0)
     else
-        st.ads = snap_clamp(st.ads - ads_rate * 1.15 * dt, 0.0, 1.0)
+        st.ads = snap_clamp(st.ads - ads_out_rate * dt, 0.0, 1.0)
     end
 
     # Authoritative IW4 Sniper Figure-8 Idle Sway & Hold Breath
@@ -4715,23 +6656,28 @@ function snap_tick!(
     end
     holding_breath = (st.weapon == WEAP_SNIPER && st.ads > 0.5 && btn_sprint != Int32(0) && st.breath_cooldown <= 0.0 && st.breath_timer > 0.0)
     if holding_breath
+        if st.prev_breath == Int32(0); st.ev_breath = Int32(1); end
         st.breath_timer -= dt
         if st.breath_timer <= 0.0
             st.breath_timer = 0.0
-            st.breath_cooldown = 2.4
+            st.breath_cooldown = 1.0
+            st.ev_breath = Int32(2)
         end
     else
+        bmax = weap_breath_max(st.perk3)
         regen_rate = st.breath_cooldown > 0.0 ? 0.65 : 1.15
-        st.breath_timer = snap_clamp(st.breath_timer + regen_rate * dt, 0.0, IW4_BREATH_MAX)
+        st.breath_timer = snap_clamp(st.breath_timer + regen_rate * dt, 0.0, bmax)
     end
+    st.prev_breath = holding_breath ? Int32(1) : Int32(0)
 
     if st.weapon == WEAP_SNIPER && st.ads > 0.1
         t_s = st.sim_time
-        gasp_mult = st.breath_cooldown > 0.0 ? (1.0 + 0.95 * (st.breath_cooldown / 2.4)) : 1.0
-        breath_mult = holding_breath ? 0.05 : gasp_mult
+        stance_sw = st.stance == STANCE_PRONE ? 0.35 : (st.stance == STANCE_CROUCH ? 0.65 : 1.0)
+        gasp_mult = st.breath_cooldown > 0.0 ? (1.0 + 3.5 * snap_clamp(st.breath_cooldown / 1.0, 0.0, 1.0)) : 1.0
+        breath_mult = holding_breath ? 0.0 : (gasp_mult * stance_sw)
         ads_fac = snap_clamp((st.ads - 0.1) / 0.9, 0.0, 1.0)
-        tgt_sy = sin(t_s * 1.45) * 0.0052 * ads_fac * breath_mult
-        tgt_sp = sin(t_s * 2.90) * 0.0036 * ads_fac * breath_mult
+        tgt_sy = (sin(t_s * 1.45) + 0.25 * sin(t_s * 0.73)) * 0.0082 * ads_fac * breath_mult
+        tgt_sp = (sin(t_s * 2.90) + 0.20 * cos(t_s * 1.15)) * 0.0054 * ads_fac * breath_mult
         sway_a = 1.0 - exp(-12.0 * dt)
         st.sway_yaw   = snap_lerp(st.sway_yaw, tgt_sy, sway_a)
         st.sway_pitch = snap_lerp(st.sway_pitch, tgt_sp, sway_a)
@@ -4741,19 +6687,31 @@ function snap_tick!(
         st.sway_pitch *= sway_dec
     end
 
-    # Eye height & collision height
+    # Smooth exponential ease-out IW4 stance eye height (crisp dropshot settle, weighty stand-up!)
     target_eye = st.stance == STANCE_PRONE ? PLR_PRONE_EYE : (st.stance == STANCE_CROUCH ? PLR_CROUCH_EYE : PLR_STAND_EYE)
-    st.eye_h = snap_lerp(st.eye_h, target_eye, 1.0 - exp(-16.0 * dt))
-    col_h = st.stance == STANCE_PRONE ? PLR_PRONE_H : (st.stance == STANCE_CROUCH ? PLR_CROUCH_H : PLR_STAND_H)
+    st_exp = target_eye < st.eye_h ? (st.stance == STANCE_PRONE ? 10.5 : 9.5) : (st.eye_h < PLR_CROUCH_EYE ? 6.2 : 8.0)
+    st.eye_h += (target_eye - st.eye_h) * (1.0 - exp(-st_exp * dt))
+    if snap_abs(target_eye - st.eye_h) < 0.002; st.eye_h = target_eye; end
+    col_h = if st.eye_h <= PLR_CROUCH_EYE
+        f_ch = snap_clamp((st.eye_h - PLR_PRONE_EYE) / (PLR_CROUCH_EYE - PLR_PRONE_EYE), 0.0, 1.0)
+        PLR_PRONE_H + (PLR_CROUCH_H - PLR_PRONE_H) * f_ch
+    else
+        f_ch = snap_clamp((st.eye_h - PLR_CROUCH_EYE) / (PLR_STAND_EYE - PLR_CROUCH_EYE), 0.0, 1.0)
+        PLR_CROUCH_H + (PLR_STAND_H - PLR_CROUCH_H) * f_ch
+    end
 
-    # Exact IW4 directional speed scaling
+    # Exact IW4 directional speed scaling: scale axes FIRST, then clamp diagonal magnitude <= 1.0 (zero 10% W+A/D slowdown!)
     mf = snap_clamp(move_f, -1.0, 1.0)
     mr = snap_clamp(move_r, -1.0, 1.0)
-    in_len = sqrt(mf * mf + mr * mr)
-    if in_len > 1.0; mf /= in_len; mr /= in_len; end
-
     dir_f = mf < 0.0 ? mf * IW4_BACK_SCALE : mf
     dir_r = mr * (st.sprinting == Int32(1) ? IW4_SPRINT_STRAFE_SCALE : IW4_STRAFE_SCALE)
+    dir_len = sqrt(dir_f * dir_f + dir_r * dir_r)
+    max_dir = mf < 0.0 ? IW4_STRAFE_SCALE : 1.0
+    if dir_len > max_dir && dir_len > 1.0e-6
+        sc_d = max_dir / dir_len
+        dir_f *= sc_d
+        dir_r *= sc_d
+    end
 
     base_spd = IW4_G_SPEED * weap_mobility(st.weapon)
     if st.perk2 == Int32(1); base_spd *= 1.07; end
@@ -4768,7 +6726,7 @@ function snap_tick!(
         base_spd *= snap_lerp(1.0, weap_ads_move_scale(st.weapon), st.ads)
     end
     if st.land_slow > 0.0
-        base_spd *= 0.80
+        base_spd *= (1.0 - 0.45 * snap_clamp(st.land_slow / 0.60, 0.0, 1.0))
     end
     if st.player_stun_t > 0.0f0
         base_spd *= 0.45
@@ -4779,12 +6737,10 @@ function snap_tick!(
     wish_vx = (fx * dir_f + rx * dir_r) * base_spd
     wish_vz = (fz * dir_f + rz * dir_r) * base_spd
 
-    # 110ms jump input buffer
+    # Authentic MW2 110ms fresh-press jump buffer (no hold-space auto-pogostick!)
     jump_pressed = (btn_jump == Int32(1) && st.prev_jump == Int32(0))
     if jump_pressed
         st.jump_buf_t = 0.11
-    elseif btn_jump == Int32(1) && st.grounded == Int32(1)
-        st.jump_buf_t = 0.05
     else
         st.jump_buf_t = st.jump_buf_t > dt ? st.jump_buf_t - dt : 0.0
     end
@@ -4809,16 +6765,20 @@ function snap_tick!(
             nx = st.mantle_x1; ny = st.mantle_y1; nz = st.mantle_z1
             st.grounded = Int32(1)
             st.air_peak_y = ny
+            if mf > 0.15
+                st.vx = fx * base_spd * 0.72
+                st.vz = fz * base_spd * 0.72
+            end
         else
             st.grounded = Int32(0)
         end
     else
-        # Fluid IW4 / Quake PM_Friction + PM_Accelerate (skipped during active knife lunge burst)
+        # Fluid IW4 / Quake PM_Friction + PM_Accelerate (ground=9.0, air=1.15)
         if st.melee_lunge_t <= 0.0f0
             if st.grounded == Int32(1)
                 st.coyote_t = 0.11
                 st.air_peak_y = st.py
-                st.jump_fatigue = st.jump_fatigue > (dt / 0.8) ? st.jump_fatigue - (dt / 0.8) : 0.0
+                st.jump_fatigue = st.jump_fatigue > (dt / 1.85) ? st.jump_fatigue - (dt / 1.85) : 0.0
                 spd = sqrt(st.vx * st.vx + st.vz * st.vz)
                 if spd > 1.0e-5
                     control = spd < IW4_STOPSPEED ? IW4_STOPSPEED : spd
@@ -4834,7 +6794,7 @@ function snap_tick!(
                     cur_spd = st.vx * wx + st.vz * wz
                     add_spd = wish_spd - cur_spd
                     if add_spd > 0.0
-                        acc_spd = 12.5 * dt * wish_spd
+                        acc_spd = 9.0 * dt * wish_spd
                         if acc_spd > add_spd; acc_spd = add_spd; end
                         st.vx += acc_spd * wx; st.vz += acc_spd * wz
                     end
@@ -4848,7 +6808,7 @@ function snap_tick!(
                     cur_spd = st.vx * wx + st.vz * wz
                     add_spd = wish_spd - cur_spd
                     if add_spd > 0.0
-                        acc_spd = 2.8 * dt * wish_spd
+                        acc_spd = 1.15 * dt * wish_spd
                         if acc_spd > add_spd; acc_spd = add_spd; end
                         st.vx += acc_spd * wx; st.vz += acc_spd * wz
                     end
@@ -4857,16 +6817,17 @@ function snap_tick!(
         end
 
         was_grounded = st.grounded
-        prev_px = st.px; prev_pz = st.pz
+        prev_px = st.px; prev_py = st.py; prev_pz = st.pz
         if st.on_ladder == Int32(1)
             nx, ny, nz = _move_horizontal_step(st, st.px, st.py, st.pz, rx * mr * 1.45 * dt, rz * mr * 1.45 * dt, PLR_RADIUS, col_h)
         else
             req_dx = st.vx * dt; req_dz = st.vz * dt
             nx, ny, nz = _move_horizontal_step(st, st.px, st.py, st.pz, req_dx, req_dz, PLR_RADIUS, col_h)
-            if snap_abs(req_dx) > 1.0e-5 && snap_abs(nx - prev_px) < snap_abs(req_dx) * 0.25
+            stepped_up = snap_abs(ny - prev_py) > 0.005
+            if !stepped_up && snap_abs(req_dx) > 1.0e-5 && snap_abs(nx - prev_px) < snap_abs(req_dx) * 0.08
                 st.vx = 0.0
             end
-            if snap_abs(req_dz) > 1.0e-5 && snap_abs(nz - prev_pz) < snap_abs(req_dz) * 0.25
+            if !stepped_up && snap_abs(req_dz) > 1.0e-5 && snap_abs(nz - prev_pz) < snap_abs(req_dz) * 0.08
                 st.vz = 0.0
             end
         end
@@ -4943,6 +6904,8 @@ function snap_tick!(
             st.on_ladder = Int32(1)
             st.grounded = Int32(0)
             st.sprinting = Int32(0)
+            st.reload_timer = 0.0; st.reload_stage = Int32(0); st.reload_empty = Int32(0); st.reload_added = Int32(0)
+            st.sniper_bolt_elapsed = 2.0; st.sniper_bolt_stage = Int32(4)
             st.vx = 0.0; st.vz = 0.0; st.vy = -1.5
             st.air_peak_y = ny
         end
@@ -4958,11 +6921,13 @@ function snap_tick!(
             st.on_ladder = Int32(1)
             st.stance = STANCE_STAND
             st.sprinting = Int32(0)
+            st.reload_timer = 0.0; st.reload_stage = Int32(0); st.reload_empty = Int32(0); st.reload_added = Int32(0)
+            st.sniper_bolt_elapsed = 2.0; st.sniper_bolt_stage = Int32(4)
             st.vx = 0.0; st.vz = 0.0
 
             facing_out = (fx * enx + fz * enz) < -0.35
             climb_sign = (facing_out || st.pitch < -0.35) ? -1.0 : 1.0
-            climb_v = mf * 3.85 * climb_sign
+            climb_v = mf * (st.perk1 == Int32(1) ? (3.85 * 1.45) : 3.85) * climb_sign
             st.vy = climb_v
             ny += climb_v * dt
             st.air_peak_y = ny
@@ -5009,7 +6974,8 @@ function snap_tick!(
             st.on_ladder = Int32(0)
 
             started_mantle = false
-            if (btn_jump == Int32(1) || st.jump_buf_t > 0.0) && st.stance != STANCE_PRONE && mf > 0.15 && st.vy > -3.5
+            want_mantle = (jump_pressed || (btn_jump == Int32(1) && st.grounded == Int32(0) && st.vy <= 0.8))
+            if want_mantle && st.stance != STANCE_PRONE && mf > 0.15 && st.vy > -3.5
                 pi = Int32(0)
                 while pi < Int32(2) && !started_mantle
                     pdist = pi == Int32(0) ? 0.64 : 0.90
@@ -5017,13 +6983,19 @@ function snap_tick!(
                     probe_z = nz + fz * pdist
                     ledge_y = _floor_height_under(st, probe_x, ny, probe_z, PLR_RADIUS * 0.85, 1.38)
                     dh = ledge_y - ny
-                    if dh >= 0.45 && dh <= 1.35 && !_collides_world(st, probe_x, ledge_y, probe_z, PLR_RADIUS, PLR_STAND_H)
-                        st.mantle_dur = 0.24
-                        st.mantle_t = 0.24
+                    clr_lo = world_raycast(st, nx, ledge_y + 0.35, nz, fx, 0.0, fz, pdist)
+                    clr_hi = world_raycast(st, nx, ledge_y + 1.35, nz, fx, 0.0, fz, pdist)
+                    mantle_h_chk = PLR_STAND_H > (dh + PLR_STAND_EYE) ? PLR_STAND_H : (dh + PLR_STAND_EYE)
+                    if dh >= 0.45 && dh <= 1.35 && clr_lo >= pdist - 0.12 && clr_hi >= pdist - 0.12 && !_has_overhead_ceiling(st, nx, ny, nz, PLR_RADIUS, mantle_h_chk) && !_collides_world(st, probe_x, ledge_y, probe_z, PLR_RADIUS, PLR_STAND_H)
+                        mdur = snap_clamp(0.16 + dh * 0.22, 0.24, 0.44) * (st.perk1 == Int32(1) ? 0.60 : 1.0)
+                        st.mantle_dur = mdur
+                        st.mantle_t = mdur
                         st.mantle_x0 = nx; st.mantle_y0 = ny; st.mantle_z0 = nz
                         st.mantle_x1 = probe_x; st.mantle_y1 = ledge_y; st.mantle_z1 = probe_z
                         st.vx = 0.0; st.vy = 0.0; st.vz = 0.0
                         st.grounded = Int32(0); st.sprinting = Int32(0); st.stance = STANCE_STAND
+                        st.reload_timer = 0.0; st.reload_stage = Int32(0); st.reload_empty = Int32(0); st.reload_added = Int32(0)
+                        st.sniper_bolt_elapsed = 2.0; st.sniper_bolt_stage = Int32(4)
                         st.jump_buf_t = 0.0; st.air_peak_y = ledge_y
                         started_mantle = true
                     end
@@ -5033,11 +7005,11 @@ function snap_tick!(
 
             if !started_mantle
                 did_jump = false
-                if st.jump_buf_t > 0.0 && (st.grounded == Int32(1) || st.coyote_t > 0.0 || lad_i > Int32(0) || was_on_ladder == Int32(1)) && st.stance != STANCE_PRONE
+                if st.jump_buf_t > 0.0 && (st.grounded == Int32(1) || st.coyote_t > 0.0 || was_on_ladder == Int32(1)) && st.stance != STANCE_PRONE && prev_stance_tick != STANCE_PRONE && !_has_overhead_ceiling(st, nx, ny, nz, PLR_RADIUS, PLR_STAND_H)
                     st.stance = STANCE_STAND
-                    fatigue_mult = 1.0 - 0.32 * st.jump_fatigue
+                    fatigue_mult = 1.0 - 0.42 * st.jump_fatigue
                     st.vy = IW4_JUMP_VEL * fatigue_mult
-                    st.jump_fatigue = snap_clamp(st.jump_fatigue + 0.50, 0.0, 1.0)
+                    st.jump_fatigue = snap_clamp(st.jump_fatigue + 0.62, 0.0, 1.0)
                     st.grounded = Int32(0)
                     st.coyote_t = 0.0
                     st.jump_buf_t = 0.0
@@ -5061,8 +7033,13 @@ function snap_tick!(
                 elseif ny <= fl
                     if was_grounded == Int32(0)
                         drop = st.air_peak_y - fl
-                        if st.vy < -3.2
-                            st.land_slow = 0.18
+                        if st.vy < -1.2
+                            st.ev_land_vy = -st.vy
+                        end
+                        if st.vy < -2.6
+                            im_mul = snap_clamp(1.0 + st.vy * 0.042, 0.62, 0.92)
+                            st.vx *= im_mul; st.vz *= im_mul
+                            st.land_slow = 0.55 + 0.25 * st.jump_fatigue
                         end
                         if drop > 1.8
                             lp = snap_clamp((drop - 1.8) * 0.045, 0.0, 0.22)
@@ -5093,13 +7070,19 @@ function snap_tick!(
     end
 
     hspd = sqrt(st.vx * st.vx + st.vz * st.vz)
-    if st.grounded == Int32(1) && hspd > 0.6
-        bob_freq = st.sprinting == Int32(1) ? 12.6 : 8.8
-        st.bob_phase += bob_freq * dt
-        st.step_accum += hspd * dt
-        step_dist = st.sprinting == Int32(1) ? 2.0 : 1.7
-        if st.step_accum >= step_dist
-            st.step_accum = 0.0
+    if st.on_ladder == Int32(1) && snap_abs(st.vy) > 0.25
+        prev_step = floor(st.bob_phase / 3.141592653589793)
+        st.bob_phase += (snap_abs(st.vy) * dt) * (3.141592653589793 / 0.58)
+        if floor(st.bob_phase / 3.141592653589793) > prev_step
+            if st.perk3 != Int32(1)
+                st.ev_footstep = Int32(2)
+            end
+        end
+    elseif st.grounded == Int32(1) && st.mantle_t <= 0.0 && hspd > 0.25
+        step_dist = st.sprinting == Int32(1) ? 2.05 : (st.stance == STANCE_CROUCH ? 1.25 : (st.stance == STANCE_PRONE ? 0.65 : 1.68))
+        prev_step = floor(st.bob_phase / 3.141592653589793)
+        st.bob_phase += (hspd * dt) * (3.141592653589793 / step_dist)
+        if floor(st.bob_phase / 3.141592653589793) > prev_step
             if st.perk3 != Int32(1)
                 st.ev_footstep = Int32(1)
             end
@@ -5108,24 +7091,73 @@ function snap_tick!(
 
     st.px = nx; st.py = ny; st.pz = nz
 
-    # Reload (can be cancelled by sprinting!)
+    # Staged Tactical vs Empty Reload with authentic IW4 add_time reload-cancel & discrete stage foley!
     widx = Int(st.weapon) + 1
     if st.reload_timer > 0.0
         st.reload_timer -= dt
-        if st.reload_timer <= 0.0
-            st.reload_timer = 0.0
-            cap = weap_mag_cap(st.weapon)
-            @inbounds begin
-                need = cap - st.ammo_mag[widx]
-                take = need < st.ammo_res[widx] ? need : st.ammo_res[widx]
-                st.ammo_mag[widx] += take
-                st.ammo_res[widx] -= take
+        rtot = st.reload_dur > 0.05 ? st.reload_dur : 2.0
+        u_rel = snap_clamp(1.0 - (st.reload_timer / rtot), 0.0, 1.0)
+        is_emp = (st.reload_empty == Int32(1))
+        add_f = weap_reload_add_frac(st.weapon, is_emp)
+
+        # Stage foley events synced 1:1 with exact add_f keyframes (sequential checks never skip stages on lag frames!)
+        if st.reload_stage == Int32(0) && u_rel >= 0.16
+            st.reload_stage = Int32(1)
+            st.ev_reload_sfx = Int32(1)  # mag release click
+        end
+        if st.reload_stage == Int32(1) && u_rel >= 0.24
+            st.reload_stage = Int32(2)
+            st.ev_reload_sfx = Int32(2)  # mag pull out slide
+        end
+        if st.reload_stage == Int32(2) && u_rel >= 0.54
+            st.reload_stage = Int32(3)
+            st.ev_reload_sfx = Int32(3)  # fresh mag guide scrape
+        end
+        if st.reload_stage == Int32(3) && u_rel >= add_f
+            st.reload_stage = Int32(4)
+            st.ev_reload_sfx = Int32(4)  # mag seat THUD + latch snap!
+            if st.reload_added == Int32(0)
+                st.reload_added = Int32(1)
+                cap = weap_mag_cap(st.weapon)
+                @inbounds begin
+                    need = cap - st.ammo_mag[widx]
+                    take = need < st.ammo_res[widx] ? need : st.ammo_res[widx]
+                    st.ammo_mag[widx] += take
+                    st.ammo_res[widx] -= take
+                end
             end
         end
-    elseif btn_reload == Int32(1) && st.sprinting == Int32(0)
+        if st.reload_stage == Int32(4) && is_emp && u_rel >= (add_f + 0.05)
+            st.reload_stage = Int32(5)
+            # Empty-only chambering cue: 5=M4 bolt slap, 6=UMP HK slap, 7=Deagle slide snap, 8=Int bolt rack
+            st.ev_reload_sfx = st.weapon == WEAP_SMG ? Int32(6) : (st.weapon == WEAP_DEAGLE ? Int32(7) : (st.weapon == WEAP_SNIPER ? Int32(8) : Int32(5)))
+        end
+
+        if st.reload_timer <= 0.0
+            st.reload_timer = 0.0
+            st.reload_stage = Int32(0)
+            if st.reload_added == Int32(0)
+                st.reload_added = Int32(1)
+                cap = weap_mag_cap(st.weapon)
+                @inbounds begin
+                    need = cap - st.ammo_mag[widx]
+                    take = need < st.ammo_res[widx] ? need : st.ammo_res[widx]
+                    st.ammo_mag[widx] += take
+                    st.ammo_res[widx] -= take
+                end
+            end
+        end
+    elseif btn_reload == Int32(1) && st.on_ladder == Int32(0) && st.mantle_t <= 0.0
         cap = weap_mag_cap(st.weapon)
         @inbounds if st.ammo_mag[widx] < cap && st.ammo_res[widx] > Int32(0)
-            st.reload_dur = weap_reload_time(st.weapon, st.perk1)
+            st.sprinting = Int32(0)
+            is_emp = (st.ammo_mag[widx] == Int32(0))
+            st.reload_empty = is_emp ? Int32(1) : Int32(0)
+            st.reload_added = Int32(0)
+            st.reload_stage = Int32(0)
+            st.sniper_bolt_elapsed = 2.0
+            st.sniper_bolt_stage = Int32(4)
+            st.reload_dur = weap_reload_time(st.weapon, st.perk1, is_emp)
             st.reload_timer = st.reload_dur
             st.ev_reload = Int32(1)
         end
@@ -5134,11 +7166,13 @@ function snap_tick!(
     if st.fire_cd > 0.0
         st.fire_cd = st.fire_cd > dt ? st.fire_cd - dt : 0.0
     end
-    can_fire = (st.fire_cd <= 0.0 && st.reload_timer <= 0.0 && st.switch_timer <= 0.0 && st.weap_swap_timer <= 0.0f0 && st.sprint_out <= 0.0 && st.on_ladder == Int32(0) && st.mantle_t <= 0.0)
-    if btn_fire == Int32(1) && can_fire
-        if weap_is_auto(st.weapon) || st.prev_fire == Int32(0)
-            _fire_player_weapon!(st)
-        end
+    if btn_fire == Int32(1) && st.prev_fire == Int32(0)
+        st.fire_buf_t = 0.095
+    end
+    can_fire = (st.fire_cd <= 0.0 && st.reload_timer <= 0.0 && st.switch_timer <= 0.0 && st.weap_swap_timer <= 0.0f0 && st.sprint_out <= 0.0 && st.sprinting == Int32(0) && st.on_ladder == Int32(0) && st.mantle_t <= 0.0)
+    if can_fire && ((btn_fire == Int32(1) && weap_is_auto(st.weapon)) || (!weap_is_auto(st.weapon) && st.fire_buf_t > 0.0))
+        st.fire_buf_t = 0.0
+        _fire_player_weapon!(st)
     end
     st.prev_fire = btn_fire
 
@@ -5182,7 +7216,9 @@ function snap_aim_assist_pull(st::SnapSimState, strength::Float64)::Tuple{Float6
     b = Int32(1)
     while b <= st.active_bot_count
         @inbounds if st.bot_alive[b] == Int32(1) && _is_hostile_teams(st.mode_id, st.player_team, st.bot_team[b])
-            tx = st.bot_x[b] - ox; ty = (st.bot_y[b] + 1.15) - oy; tz = st.bot_z[b] - oz
+            bst_aa = length(st.bot_stance) >= b ? st.bot_stance[b] : Int32(0)
+            ty_off_aa = bst_aa == STANCE_PRONE ? 0.36 : (bst_aa == STANCE_CROUCH ? 0.82 : 1.15)
+            tx = st.bot_x[b] - ox; ty = (st.bot_y[b] + ty_off_aa) - oy; tz = st.bot_z[b] - oz
             d = sqrt(tx * tx + ty * ty + tz * tz)
             if d > 0.5 && d < 35.0
                 tyaw = atan(tx, -tz)

@@ -79,6 +79,11 @@ class SnapMeshBuilder:
         self.parts = []
         self.world_ao_mode = world_ao_mode
 
+    def copy_from(self, other):
+        """Append deep-copied BMesh parts from another builder (for combined fallback export)."""
+        for bm, col, mat_id, smooth_deg, is_terrain in other.parts:
+            self.parts.append((bm.copy(), col, mat_id, smooth_deg, is_terrain))
+
     def _finalize_bm(self, bm, color, mat_id, smooth_deg=35.0, skip_recalc=False, is_terrain=False):
         if not skip_recalc:
             bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -377,6 +382,9 @@ class SnapMeshBuilder:
         ao_strength=None,
         verify_inner_terrain=False,
         verify_exterior_terrain=False,
+        inner_hx=19.6,
+        inner_hz=19.6,
+        inner_y_range=(-0.25, 0.45),
     ):
         t0 = time.perf_counter()
         if not self.parts:
@@ -547,7 +555,27 @@ class SnapMeshBuilder:
                         h_t = (v.co.y - min_y) / span_y
                         up_ao = 0.84 + 0.18 * (n.y * 0.5 + 0.5)
                         w_n = noise.noise(v.co * 8.5 + Vector((2.3, 1.1, 4.7)))
-                        ao = min(1.08, max(0.34, ray_ao * (0.88 + 0.14 * h_t) * up_ao * (0.96 + 0.06 * w_n)))
+                        ao = min(1.08, max(0.32, ray_ao * (0.88 + 0.14 * h_t) * up_ao * (0.96 + 0.06 * w_n)))
+                        # Baked convex metallic edge-wear highlights on exposed gunmetal/steel bevels
+                        if (int(round(mat_id)) in (10, 12)) and ray_ao > 0.72 and len(v.link_edges) >= 2:
+                            max_conv = 0.0
+                            for ed in v.link_edges:
+                                if len(ed.link_faces) == 2:
+                                    f0, f1 = ed.link_faces[0], ed.link_faces[1]
+                                    ang_dot = f0.normal.dot(f1.normal)
+                                    if ang_dot < 0.94:
+                                        # Confirm convex ridge (face centroids sit behind vertex plane)
+                                        c_mid = (f0.calc_center_median() + f1.calc_center_median()) * 0.5
+                                        if (v.co - c_mid).dot(n) > 0.0001:
+                                            conv = min(1.0, (0.94 - ang_dot) * 1.8)
+                                            if conv > max_conv:
+                                                max_conv = conv
+                            if max_conv > 0.05:
+                                wear_n = 0.55 + 0.45 * noise.noise(v.co * 28.0 + Vector((4.1, 1.9, 7.3)))
+                                wear = max_conv * max(0.0, min(1.0, wear_n)) * ((ray_ao - 0.72) / 0.28) * 0.34
+                                r0 = r0 * (1.0 - wear) + 0.62 * wear
+                                g0 = g0 * (1.0 - wear) + 0.63 * wear
+                                b0 = b0 * (1.0 - wear) + 0.66 * wear
 
                 ex_x = v.co.x
                 ex_y = v.co.y
@@ -608,7 +636,7 @@ class SnapMeshBuilder:
         if verify_inner_terrain:
             in_verts = [
                 verts_out[vi] for vi in terrain_vert_indices
-                if abs(verts_out[vi][0]) < 19.6 and abs(verts_out[vi][2]) < 19.6
+                if abs(verts_out[vi][0]) < inner_hx and abs(verts_out[vi][2]) < inner_hz
             ]
             if len(in_verts) < 100:
                 raise AssertionError(f"Inner terrain vertex count too small: {len(in_verts)}")
@@ -627,7 +655,7 @@ class SnapMeshBuilder:
                     c_v = verts_out[indices_out[k + 2]]
                     cx = (a[0] + b_v[0] + c_v[0]) / 3.0
                     cz = (a[2] + b_v[2] + c_v[2]) / 3.0
-                    if abs(cx) < 19.6 and abs(cz) < 19.6:
+                    if abs(cx) < inner_hx and abs(cz) < inner_hz:
                         t_total += 1
                         e1x, e1y, e1z = b_v[0] - a[0], b_v[1] - a[1], b_v[2] - a[2]
                         e2x, e2y, e2z = c_v[0] - a[0], c_v[1] - a[1], c_v[2] - a[2]
@@ -642,14 +670,14 @@ class SnapMeshBuilder:
                             t_up += 1
             t_up_ratio = t_up / float(max(1, t_total))
             print(
-                f"[SnapMesh Verify] Inner floor (|x|,|z|<19.6): {len(in_verts)} verts "
+                f"[SnapMesh Verify] Inner floor (|x|<{inner_hx:.1f},|z|<{inner_hz:.1f}): {len(in_verts)} verts "
                 f"({v_up_ratio * 100.0:.2f}% ny>0.9), {t_total} tris ({t_up_ratio * 100.0:.2f}% geom ny>0.9, "
                 f"min_ny={min_ny:.4f}), Y in [{y_min_in:.4f}, {y_max_in:.4f}]"
             )
             assert v_up_ratio == 1.0, f"FAILED inner floor vertex normal check: {v_up_ratio:.4f} < 1.0"
             assert t_up_ratio == 1.0, f"FAILED inner floor triangle ny>0.9 check: {t_up_ratio:.4f} < 1.0 (min_ny={min_ny:.4f})"
-            assert y_min_in >= -0.25 and y_max_in <= 0.45, (
-                f"FAILED inner floor height range: [{y_min_in:.4f}, {y_max_in:.4f}] outside [-0.25, +0.45]"
+            assert y_min_in >= inner_y_range[0] and y_max_in <= inner_y_range[1], (
+                f"FAILED inner floor height range: [{y_min_in:.4f}, {y_max_in:.4f}] outside [{inner_y_range[0]}, {inner_y_range[1]}]"
             )
 
         if verify_exterior_terrain:

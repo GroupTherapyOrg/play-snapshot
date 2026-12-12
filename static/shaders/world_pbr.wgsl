@@ -45,6 +45,7 @@ struct VSOut {
   @location(3) matId     : f32,
   @location(4) localPos  : vec3<f32>,
   @location(5) hitFlash  : f32,
+  @location(6) localNorm : vec3<f32>,
 };
 
 fn instTransform(
@@ -100,6 +101,19 @@ fn fbm2_fast(p : vec2<f32>) -> f32 {
   return n0 * 0.6666667 + n1 * 0.3333333;
 }
 
+fn fbm4_cloud(p : vec2<f32>) -> f32 {
+  var q = p;
+  var acc = 0.0;
+  var amp = 0.52;
+  let m = mat2x2<f32>(0.80, -0.60, 0.60, 0.80);
+  for (var i = 0; i < 4; i++) {
+    acc += vnoise2(q) * amp;
+    q = m * q * 2.07 + vec2<f32>(13.1, 7.7);
+    amp *= 0.50;
+  }
+  return acc;
+}
+
 // ---- PASS 2A: 3-THEME VIBRANT HDR SKYBOX + CIRRUS CLOUDS + MIE SUN HALO ----
 struct SkyOut {
   @builtin(position) pos : vec4<f32>,
@@ -131,45 +145,45 @@ fn fs_sky(inp : SkyOut) -> @location(0) vec4<f32> {
   let theme = getMapTheme();
 
   // Theme-specific HDR sky dome palettes
-  // Theme 0: Oil Yard / Rust (cerulean-slate zenith -> golden desert haze -> dusty ochre horizon)
-  var zenith    = vec3<f32>(0.13, 0.34, 0.64);
-  var upperSky  = vec3<f32>(0.38, 0.56, 0.72);
-  var midBand   = vec3<f32>(0.84, 0.67, 0.45);
-  var horizon   = vec3<f32>(1.06, 0.80, 0.49);
-  var ground    = vec3<f32>(0.48, 0.35, 0.21);
-  var cloudBase = vec3<f32>(0.86, 0.78, 0.66);
-  var cloudLit  = vec3<f32>(1.78, 1.46, 1.04);
-  var veilTint  = vec3<f32>(1.15, 0.82, 0.44);
-  var haloTint  = vec3<f32>(1.42, 1.08, 0.64);
-  var diskTint  = vec3<f32>(2.15, 1.82, 1.28);
-  var cloudOpac = 0.52;
+  // Theme 0: Oil Yard / Rust (gritty desaturated MW2 khaki-ochre sandstorm haze, NEVER lemon-yellow!)
+  var zenith    = vec3<f32>(0.22, 0.33, 0.44);
+  var upperSky  = vec3<f32>(0.46, 0.49, 0.48);
+  var midBand   = vec3<f32>(0.68, 0.57, 0.43);
+  var horizon   = vec3<f32>(0.78, 0.65, 0.48);
+  var ground    = vec3<f32>(0.36, 0.28, 0.19);
+  var cloudBase = vec3<f32>(0.44, 0.38, 0.32);
+  var cloudLit  = vec3<f32>(1.72, 1.42, 1.04);
+  var veilTint  = vec3<f32>(0.96, 0.76, 0.48);
+  var haloTint  = vec3<f32>(1.36, 1.08, 0.70);
+  var diskTint  = vec3<f32>(2.25, 1.92, 1.38);
+  var cloudOpac = 0.80;
 
   if (theme == 1) {
-    // Theme 1: Concourse / Terminal (crisp sunlit blue airport daylight sky + bright high clouds)
-    zenith    = vec3<f32>(0.09, 0.32, 0.80);
-    upperSky  = vec3<f32>(0.28, 0.58, 0.92);
-    midBand   = vec3<f32>(0.68, 0.84, 0.98);
-    horizon   = vec3<f32>(0.96, 0.97, 1.02);
-    ground    = vec3<f32>(0.30, 0.34, 0.40);
-    cloudBase = vec3<f32>(0.94, 0.97, 1.02);
-    cloudLit  = vec3<f32>(1.72, 1.70, 1.64);
-    veilTint  = vec3<f32>(0.85, 0.92, 1.05);
-    haloTint  = vec3<f32>(1.38, 1.32, 1.18);
-    diskTint  = vec3<f32>(2.25, 2.15, 1.92);
-    cloudOpac = 0.58;
+    // Theme 1: Concourse / Terminal (bright crisp sunlit blue alpine airport sky + scattered cumulus)
+    zenith    = vec3<f32>(0.09, 0.33, 0.74);
+    upperSky  = vec3<f32>(0.22, 0.50, 0.84);
+    midBand   = vec3<f32>(0.50, 0.72, 0.91);
+    horizon   = vec3<f32>(0.74, 0.84, 0.94);
+    ground    = vec3<f32>(0.28, 0.31, 0.36);
+    cloudBase = vec3<f32>(0.68, 0.74, 0.82);
+    cloudLit  = vec3<f32>(1.88, 1.86, 1.78);
+    veilTint  = vec3<f32>(0.74, 0.86, 0.98);
+    haloTint  = vec3<f32>(1.32, 1.26, 1.14);
+    diskTint  = vec3<f32>(2.22, 2.10, 1.88);
+    cloudOpac = 0.46;
   } else if (theme == 2) {
-    // Theme 2: Boneyard / Scrapyard (late-afternoon golden-hour amber sky + dramatic backlit clouds)
-    zenith    = vec3<f32>(0.14, 0.24, 0.54);
-    upperSky  = vec3<f32>(0.50, 0.41, 0.52);
-    midBand   = vec3<f32>(0.98, 0.60, 0.30);
-    horizon   = vec3<f32>(1.24, 0.74, 0.34);
-    ground    = vec3<f32>(0.44, 0.26, 0.14);
-    cloudBase = vec3<f32>(0.58, 0.42, 0.40);
-    cloudLit  = vec3<f32>(2.05, 1.24, 0.58);
-    veilTint  = vec3<f32>(1.32, 0.72, 0.30);
-    haloTint  = vec3<f32>(1.65, 1.02, 0.46);
-    diskTint  = vec3<f32>(2.35, 1.62, 0.92);
-    cloudOpac = 0.64;
+    // Theme 2: Boneyard / Scrapyard (moody gunmetal cloud decks backlit by scorching amber desert dusk)
+    zenith    = vec3<f32>(0.11, 0.16, 0.31);
+    upperSky  = vec3<f32>(0.34, 0.28, 0.34);
+    midBand   = vec3<f32>(0.74, 0.46, 0.27);
+    horizon   = vec3<f32>(0.94, 0.56, 0.30);
+    ground    = vec3<f32>(0.32, 0.20, 0.12);
+    cloudBase = vec3<f32>(0.18, 0.16, 0.20);
+    cloudLit  = vec3<f32>(2.32, 1.24, 0.48);
+    veilTint  = vec3<f32>(1.18, 0.64, 0.28);
+    haloTint  = vec3<f32>(1.58, 0.92, 0.42);
+    diskTint  = vec3<f32>(2.35, 1.52, 0.84);
+    cloudOpac = 0.88;
   }
 
   var col = mix(horizon, midBand, smoothstep(0.0, 0.13, upPos));
@@ -185,19 +199,26 @@ fn fs_sky(inp : SkyOut) -> @location(0) vec4<f32> {
   let hazeNoise = fbm2_fast(hdir * 4.5 + vec2<f32>(tSec * 0.035, -tSec * 0.012));
   col = mix(col, horizon * (0.94 + 0.14 * hazeNoise), hazeBand * select(0.30, 0.18, theme == 1));
 
-  // Layered wispy high-altitude cirrus clouds with Mie backlit edge glow
+  // 4-octave domain-warped backlit storm/dust cloud deck reaching low toward horizon (dir.y > 0.025)
   let sunCos = max(dot(dir, L), 0.0);
-  if (dir.y > 0.035) {
-    let cuv1 = dir.xz / (dir.y + 0.17) * 0.95 + vec2<f32>(tSec * 0.0052, -tSec * 0.0016);
-    let cuv2 = dir.xz / (dir.y + 0.24) * 1.65 + vec2<f32>(-tSec * 0.0031, tSec * 0.0024);
-    let streak1 = fbm2_fast(vec2<f32>(cuv1.x * 2.5, cuv1.y * 0.85));
-    let streak2 = fbm2_fast(vec2<f32>(cuv2.x * 1.6, cuv2.y * 2.1) + vec2<f32>(4.2, 1.7));
-    let clMain  = smoothstep(0.42, 0.78, streak1 * 0.66 + streak2 * 0.34);
-    let clWisp  = smoothstep(0.50, 0.84, streak2) * 0.45;
-    let cl = clamp(clMain + clWisp * (1.0 - clMain), 0.0, 1.0);
-    let cFade = smoothstep(0.035, 0.20, dir.y) * (1.0 - smoothstep(0.60, 0.96, dir.y));
-    let sunBack = pow(sunCos, 3.0) * 0.75 + pow(sunCos, 16.0) * 0.65;
-    let cloudCol = mix(cloudBase, cloudLit, clamp(sunBack, 0.0, 1.0));
+  if (dir.y > 0.018) {
+    let cuv1 = dir.xz / (dir.y + 0.14) * 0.82 + vec2<f32>(tSec * 0.0046, -tSec * 0.0014);
+    let warp = vec2<f32>(
+      fbm2_fast(cuv1 * 1.15 + vec2<f32>(2.4, 5.1)),
+      fbm2_fast(cuv1 * 1.15 + vec2<f32>(8.7, 1.9))
+    ) - vec2<f32>(0.5);
+    let d1 = fbm4_cloud(vec2<f32>(cuv1.x * 1.55, cuv1.y * 0.92) + warp * 0.85);
+    let d2 = fbm4_cloud(cuv1 * 2.10 - warp * 0.45 + vec2<f32>(6.3, 3.1));
+    let clRaw = d1 * 0.66 + d2 * 0.34;
+    let cl = smoothstep(0.42, 0.62, clRaw);
+    let thickness = smoothstep(0.47, 0.68, clRaw);
+    let cFade = smoothstep(0.018, 0.11, dir.y) * (1.0 - smoothstep(0.74, 0.99, dir.y));
+    let sunBack = pow(sunCos, 2.6) * 0.82 + pow(sunCos, 12.0) * 0.78;
+    let bellyDark = cloudBase * select(0.48, 0.70, theme == 1);
+    let cloudShade = mix(cloudBase, bellyDark, thickness * 0.82);
+    let silverRim = (1.0 - thickness * 0.62) * clamp(sunBack, 0.0, 1.0);
+    let topLit = (1.0 - thickness * 0.55) * 0.36;
+    let cloudCol = mix(cloudShade, cloudLit, clamp(silverRim * 0.95 + sunBack * 0.36 + topLit, 0.0, 1.0));
     col = mix(col, cloudCol, cl * cFade * cloudOpac);
   }
 
@@ -213,27 +234,44 @@ fn fs_sky(inp : SkyOut) -> @location(0) vec4<f32> {
   let m1 = fbm2_fast(hdir * 2.8 + vec2<f32>(4.0, 1.2));
   let m2 = fbm2_fast(hdir * 6.0 + vec2<f32>(9.1, 2.6));
   if (theme != 1) {
-    let mesaH = 0.018 + clamp(m1 - 0.36, 0.0, 0.44) * 0.15 + clamp(m2 - 0.50, 0.0, 0.25) * 0.045;
-    if (dir.y < mesaH && dir.y > -0.15) {
-      let ridge = smoothstep(mesaH, mesaH - 0.007, dir.y);
-      let mesaTop  = select(vec3<f32>(0.78, 0.61, 0.42), vec3<f32>(0.68, 0.44, 0.28), theme == 2);
-      let mesaBase = select(vec3<f32>(0.54, 0.41, 0.28), vec3<f32>(0.42, 0.26, 0.17), theme == 2);
-      let mesaCol  = mix(mesaTop, mesaBase, smoothstep(mesaH, -0.02, dir.y));
-      col = mix(col, mesaCol, ridge * 0.72);
+    // Multi-layered Southwest red-rock desert mesas + distant terraced buttes
+    let mesaFarH = 0.026 + clamp(m1 - 0.30, 0.0, 0.50) * 0.19 + clamp(m2 - 0.46, 0.0, 0.30) * 0.06;
+    if (dir.y < mesaFarH && dir.y > -0.15) {
+      let ridgeF = smoothstep(mesaFarH, mesaFarH - 0.006, dir.y);
+      let mesaFarCol = select(vec3<f32>(0.66, 0.52, 0.38), vec3<f32>(0.54, 0.33, 0.23), theme == 2);
+      col = mix(col, mix(horizon * 0.88, mesaFarCol, smoothstep(mesaFarH, -0.03, dir.y)), ridgeF * 0.62);
+    }
+    let mesaNearH = 0.012 + floor(clamp(m2 - 0.38, 0.0, 0.40) * 5.0) * 0.014;
+    if (dir.y < mesaNearH && dir.y > -0.15) {
+      let ridgeN = smoothstep(mesaNearH, mesaNearH - 0.004, dir.y);
+      let mesaNearCol = select(vec3<f32>(0.46, 0.35, 0.24), vec3<f32>(0.36, 0.21, 0.14), theme == 2);
+      col = mix(col, mesaNearCol, ridgeN * 0.58);
     }
   } else {
-    let ridgeH = 0.008 + clamp(m1 - 0.48, 0.0, 0.30) * 0.04;
-    if (dir.y < ridgeH && dir.y > -0.10) {
-      let ridge = smoothstep(ridgeH, ridgeH - 0.005, dir.y);
-      let cityCol = mix(vec3<f32>(0.62, 0.70, 0.80), vec3<f32>(0.42, 0.48, 0.56), smoothstep(ridgeH, -0.02, dir.y));
-      col = mix(col, cityCol, ridge * 0.52);
+    // Concourse distant snow-capped alpine range + layered metropolitan airport skyline
+    let mtnH = 0.024 + clamp(m1 - 0.30, 0.0, 0.46) * 0.16 + clamp(m2 - 0.48, 0.0, 0.28) * 0.05;
+    if (dir.y < mtnH && dir.y > -0.10) {
+      let ridgeM = smoothstep(mtnH, mtnH - 0.005, dir.y);
+      let snowCap = smoothstep(mtnH - 0.014, mtnH - 0.003, dir.y);
+      let mtnCol = mix(vec3<f32>(0.42, 0.52, 0.65), vec3<f32>(0.82, 0.87, 0.94), snowCap * 0.65);
+      col = mix(col, mtnCol, ridgeM * 0.65);
+    }
+    // Crisp distant downtown skyline towers along horizon
+    let azCell = floor((atan2(dir.z, dir.x) + 3.14159) * 28.0);
+    let bRand = hash21(vec2<f32>(azCell, 7.3));
+    let bCluster = smoothstep(0.35, 0.72, fbm2_fast(hdir * 3.5 + vec2<f32>(1.7, 5.2)));
+    let towerH = 0.006 + bCluster * pow(bRand, 2.2) * 0.048;
+    if (dir.y < towerH && dir.y > -0.06) {
+      let maskT = smoothstep(towerH, towerH - 0.0025, dir.y);
+      let skyColT = mix(vec3<f32>(0.32, 0.39, 0.48), vec3<f32>(0.22, 0.27, 0.34), smoothstep(towerH, -0.02, dir.y));
+      col = mix(col, skyColT, maskT * 0.68);
     }
   }
 
   return vec4<f32>(col, 1.0);
 }
 
-// ---- PASS 2B / 2C: 11-LAYER TRI-PLANAR PBR + 4-TAP ROTATED VOGEL SHADOWS ----
+// ---- PASS 2B / 2C: 11-LAYER TRI-PLANAR PBR + 12-TAP ROTATED VOGEL SHADOWS ----
 @vertex
 fn vs_main(inp : VSIn) -> VSOut {
   var out : VSOut;
@@ -245,6 +283,7 @@ fn vs_main(inp : VSIn) -> VSOut {
   out.matId     = inp.iColMat.w;
   out.localPos  = inp.pos;
   out.hitFlash  = 0.0;
+  out.localNorm = normalize(inp.norm);
   return out;
 }
 
@@ -253,27 +292,25 @@ fn ign(p : vec2<f32>) -> f32 {
 }
 
 fn sampleShadowVogel(wp : vec3<f32>, N : vec3<f32>, ndl : f32, fragXY : vec2<f32>) -> f32 {
-  // Calibrated for 48m / 2048px shadow frustum (0.02344m/texel):
-  // Tightly grounded cast shadows with zero peter-panning and zero acne.
-  let normalOff = N * (0.024 + 0.034 * (1.0 - ndl));
+  // 12-tap rotated Vogel disk PCF calibrated for 48m / 2048px shadow map (silky penumbra + tight contact!)
+  let normalOff = N * (0.0095 + 0.019 * (1.0 - ndl));
   let lp = u.lightViewProj * vec4<f32>(wp + normalOff, 1.0);
   let ndc = lp.xyz / lp.w;
   let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
   let z = ndc.z;
 
-  // Smooth fade near shadow frustum edges so inner shadows blend cleanly into 230m dunes
-  let edgeX = smoothstep(0.005, 0.065, uv.x) * smoothstep(0.005, 0.065, 1.0 - uv.x);
-  let edgeY = smoothstep(0.005, 0.065, uv.y) * smoothstep(0.005, 0.065, 1.0 - uv.y);
+  let edgeX = smoothstep(0.01, 0.09, uv.x) * smoothstep(0.01, 0.09, 1.0 - uv.x);
+  let edgeY = smoothstep(0.01, 0.09, uv.y) * smoothstep(0.01, 0.09, 1.0 - uv.y);
   let edgeZ = select(0.0, 1.0, z >= 0.0 && z <= 1.0);
   let fade  = edgeX * edgeY * edgeZ;
 
   let rotAng = ign(fragXY) * 6.2831853;
-  let radius = 1.25 / 2048.0;
-  let bias = 0.00046 + 0.00068 * (1.0 - ndl);
+  let radius = 1.65 / 2048.0;
+  let bias = 0.00017 + 0.00028 * (1.0 - ndl);
   var vis = 0.0;
-  for (var i = 0; i < 4; i++) {
+  for (var i = 0; i < 12; i++) {
     let fi = f32(i);
-    let r = sqrt((fi + 0.5) * 0.25) * radius;
+    let r = sqrt((fi + 0.5) * (1.0 / 12.0)) * radius;
     let th = fi * 2.3999632 + rotAng;
     let off = vec2<f32>(cos(th), sin(th)) * r;
     vis += textureSampleCompareLevel(
@@ -283,7 +320,7 @@ fn sampleShadowVogel(wp : vec3<f32>, N : vec3<f32>, ndl : f32, fragXY : vec2<f32
       z - bias
     );
   }
-  return mix(1.0, vis * 0.25, fade);
+  return mix(1.0, vis * (1.0 / 12.0), fade);
 }
 
 struct PBRSample {
@@ -397,10 +434,13 @@ fn sampleSandStochasticPBR(
     let aY1 = textureSampleGrad(texAlb, pbrSamp, uv1, layer0, dx1, dy1);
     let aY2 = textureSampleGrad(texAlb, pbrSamp, uv2, layer0, dx2, dy2);
     let nY1 = textureSampleGrad(texNrm, pbrSamp, uv1, layer0, dx1, dy1);
+    let nY2 = textureSampleGrad(texNrm, pbrSamp, uv2, layer0, dx2, dy2);
 
     var aY  = mix(aY1, aY2, w);
-    let rmY = nY1.zw;
-    var tY  = (nY1.xy * 2.0 - 1.0) * normStrength;
+    let rmY = mix(nY1.zw, nY2.zw, w);
+    let tY1 = (nY1.xy * 2.0 - 1.0) * normStrength;
+    let tY2 = (rot37T * (nY2.xy * 2.0 - 1.0)) * normStrength;
+    var tY  = mix(tY1, tY2, w);
 
     // Crisp foreground micro-grit & pebble normal/albedo perturbation (auto-skipped on distant dunes via derivatives)
     let pxFoot = max(length(dp_dx.xz), length(dp_dy.xz));
@@ -485,8 +525,24 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   let dwp_dx = dpdx(wp); let dwp_dy = dpdy(wp);
   let dlp_dx = dpdx(lp); let dlp_dy = dpdy(lp);
 
-  // Emissive material (tracers, muzzle flash, red-dot optic, nav strobes: crisp, non-blown glow)
+  // Emissive material (tracers, crimson EOTech, emerald UMP reflex, Deagle tritium dots, nav strobes)
   if (inp.matId >= 19.5) {
+    if (!useShadow && inp.localPos.y > 0.064) {
+      let Vopt = normalize(u.camPos.xyz - wp);
+      let Nopt = normalize(inp.worldNorm);
+      let align = smoothstep(0.35, 0.92, abs(dot(Vopt, Nopt)));
+      if (inp.color.r > inp.color.g * 1.5) {
+        let retGlow = vec3<f32>(2.85, 0.12, 0.06) * mix(0.32, 1.0, align);
+        return vec4<f32>(retGlow, 1.0);
+      } else if (inp.color.g > inp.color.r * 1.5) {
+        if (abs(inp.localPos.z) < 0.045) {
+          let retGlow = vec3<f32>(0.15, 2.85, 0.72) * mix(0.34, 1.0, align);
+          return vec4<f32>(retGlow, 1.0);
+        } else {
+          return vec4<f32>(0.16, 2.15, 0.48, 1.0);
+        }
+      }
+    }
     return vec4<f32>(pow(max(inp.color, vec3<f32>(0.0)), vec3<f32>(1.9)) * 2.25, 1.0);
   }
 
@@ -499,7 +555,7 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   // Convert vertex sRGB color (includes Blender BVH baked contact AO) to linear space
   let vLin = pow(max(inp.color, vec3<f32>(0.001)), vec3<f32>(2.2));
 
-  // Map SnapSim/Blender material ID -> 11-layer 512x512 PBR texture array (layers 0..10)
+  // Map SnapSim/Blender material ID -> 11-layer 1024x1024 PBR texture array (layers 0..10)
   var layer = 1;
   var uvScale = 0.45;
   var normStr = 0.72;
@@ -515,7 +571,7 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   else if (m == 14) { layer = 8; uvScale = 1.85; normStr = 0.72; }
   else if (m == 15) { layer = 9; uvScale = 0.55; normStr = 0.65; }
   else if (m == 16) { layer = 10; uvScale = 14.0; normStr = 0.62; useLocal = true; }
-  else if (m == 17) { layer = 10; uvScale = 6.0; normStr = 0.22; }
+  else if (m == 17) { layer = 1; uvScale = 0.62; normStr = 0.42; }
   else if (m == 18) { layer = 5; uvScale = 1.25; normStr = 0.34; }
   else if (m == 19) { layer = 6; uvScale = 3.20; normStr = 0.68; useLocal = true; }
 
@@ -535,7 +591,7 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     pbr = sampleTriplanarPBR(sampleP, sampleDx, sampleDy, Ngeom, layer, uvScale, normStr);
   }
 
-  // Combine vertex-baked color & BVH AO with 512x512 linear PBR micro-detail albedo
+  // Combine vertex-baked color & BVH AO with 1024x1024 linear PBR micro-detail albedo
   let texLin = pow(max(pbr.albedo, vec3<f32>(0.01)), vec3<f32>(2.2));
   var base = vLin * (texLin * 2.15);
   var roughness = pbr.roughness;
@@ -552,23 +608,49 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     roughness = clamp(roughness * 0.96, 0.68, 0.96);
     metallic = 0.0;
   } else if (m == 2) {
-    let dustTop = smoothstep(0.68, 0.96, Ngeom.y) * select(0.22, 0.04, theme == 1);
+    let dustTop = smoothstep(0.68, 0.96, Ngeom.y) * select(0.24, 0.03, theme == 1);
     base = mix(base, vec3<f32>(0.44, 0.34, 0.22), dustTop);
+    // Subtle lower-wall grime & ground-contact weathering on vertical concrete walls
+    if (useShadow && abs(Ngeom.y) < 0.35) {
+      let baseGrime = (1.0 - smoothstep(0.0, 0.85, wp.y)) * 0.22;
+      base *= (1.0 - baseGrime);
+    }
     metallic = 0.0;
-    // Polished airport terrazzo floor & mezzanine inside Concourse terminal (glossy specular + micro-aggregate)
-    if (theme == 1 && useShadow && Ngeom.y > 0.85 && wp.x < 2.25 && inp.color.r > 0.46) {
+    // Concourse interior polished terrazzo floor (1.2m tile seams + brass dividers + marble aggregate + foot-traffic gloss)
+    if (theme == 1 && useShadow && Ngeom.y > 0.85 && wp.x < 2.25 && inp.color.r > 0.44) {
       isConcourseFloor = true;
-      let aggA = vnoise2(wp.xz * 26.0);
-      let aggB = vnoise2(wp.xz * 58.0 + vec2<f32>(11.3, 4.7));
-      let speckle = (smoothstep(0.66, 0.88, aggA) - 0.28) * 0.06 + (aggB - 0.5) * 0.035;
-      base = clamp(base * (1.0 + speckle), vec3<f32>(0.02), vec3<f32>(0.94));
-      roughness = clamp(0.095 + (roughness - 0.5) * 0.06 + aggB * 0.022, 0.08, 0.13);
-      N = normalize(mix(Ngeom, N, 0.10));
+      let tileU = abs(fract(wp.x / 1.25) - 0.5);
+      let tileV = abs(fract(wp.z / 1.25) - 0.5);
+      let tileEdge = smoothstep(0.478, 0.496, max(tileU, tileV));
+      let tileId = floor(wp.xz / 1.25);
+      let tileVar = (hash21(tileId) - 0.5) * 0.09;
+      let aggA = vnoise2(wp.xz * 22.0);
+      let aggB = vnoise2(wp.xz * 54.0 + vec2<f32>(11.3, 4.7));
+      let chipDark = smoothstep(0.74, 0.90, aggA) * 0.11;
+      let chipLite = smoothstep(0.76, 0.92, aggB) * 0.09;
+      let scuff = fbm2_fast(wp.xz * 0.35 + vec2<f32>(3.1, 7.4));
+      base = clamp(base * (1.0 + tileVar - chipDark + chipLite), vec3<f32>(0.02), vec3<f32>(0.90));
+      base = mix(base, vec3<f32>(0.26, 0.24, 0.20), tileEdge * 0.58);
+      roughness = clamp(0.11 + scuff * 0.14 + tileEdge * 0.45, 0.10, 0.55);
+      metallic = tileEdge * 0.35;
+      N = normalize(mix(Ngeom, N, 0.22));
+    } else if (theme == 1 && useShadow && Ngeom.y > 0.85 && wp.x >= 2.25) {
+      // Concourse exterior weathered airport tarmac: 4m expansion joints, tar seams, rubber tire skids & oil stains
+      let slabU = abs(fract(wp.x * 0.25) - 0.5);
+      let slabV = abs(fract(wp.z * 0.25) - 0.5);
+      let tarSeam = smoothstep(0.484, 0.498, max(slabU, slabV));
+      let slabId = floor(wp.xz * 0.25);
+      let slabTone = 0.90 + hash21(slabId) * 0.18;
+      let grime = fbm2_fast(wp.xz * 0.16 + vec2<f32>(5.2, 1.9));
+      let skid = smoothstep(0.55, 0.82, fbm2_fast(vec2<f32>(wp.x * 0.45, wp.z * 0.10)));
+      base = base * slabTone * (0.84 + 0.26 * grime) * (1.0 - tarSeam * 0.55 - skid * 0.16);
+      roughness = clamp(0.68 + grime * 0.22 - tarSeam * 0.24, 0.42, 0.94);
     }
   } else if (m == 3 || m == 6 || m == 8) {
     // Heavily rusted corrugated steel: dry, flaky matte iron oxide (roughness 0.62..0.92)
     let rustPatch = smoothstep(0.44, 0.74, fbm2_fast(wp.xz * 0.45 + vec2<f32>(wp.y * 0.7, 2.1)));
-    base = mix(base, vec3<f32>(0.24, 0.085, 0.035), rustPatch * 0.45);
+    let rustAmt = select(0.42, 0.14, m == 8);
+    base = mix(base, vec3<f32>(0.24, 0.085, 0.035), rustPatch * rustAmt);
     roughness = clamp(mix(0.64, 0.92, rustPatch), 0.62, 0.92);
     metallic = mix(0.30, 0.06, rustPatch);
   } else if (m == 10) {
@@ -581,31 +663,47 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
       N = normalize(N + vec3<f32>(0.0, bGun * 0.05, bGun * 0.02));
     }
   } else if (m == 11) {
-    base = vLin * (0.72 + 0.68 * texLin);
+    base = vLin * (0.70 + 0.72 * texLin);
+    // Subtle multi-tone MultiCam / arid tactical pattern breakup on mid-tone uniform cloth (keeps dark gloves crisp matte charcoal!)
+    let clothLuma = dot(inp.color, vec3<f32>(0.333));
+    if (clothLuma > 0.24) {
+      let cp = select(wp.xz * 2.2 + vec2<f32>(wp.y * 2.8, 1.7), lp.xz * 6.5 + vec2<f32>(lp.y * 7.2, 1.7), useLocal);
+      let cMacro = fbm2_fast(cp);
+      let cMicro = vnoise2(cp * 2.7 + vec2<f32>(9.3, 4.1));
+      let blotchDark = smoothstep(0.58, 0.74, cMacro);
+      let blotchLite = smoothstep(0.62, 0.78, cMicro) * (1.0 - blotchDark);
+      base = mix(base, base * vec3<f32>(0.68, 0.66, 0.56), blotchDark * 0.42);
+      base = mix(base, base * vec3<f32>(1.24, 1.18, 1.04), blotchLite * 0.32);
+    }
     metallic = 0.02;
-    roughness = clamp(0.76 + (roughness - 0.5) * 0.3, 0.65, 0.94);
+    roughness = clamp(0.78 + (roughness - 0.5) * 0.28, 0.66, 0.95);
   } else if (m == 12) {
-    // MAT_STEEL / Brushed satin stainless steel: fine longitudinal grain on flanks, smooth CNC end-caps
-    let lpCross = cross(dlp_dx, dlp_dy);
-    let lpNormZ = abs(lpCross.z) / max(length(lpCross), 1e-8);
-    let endCapZ = select(abs(Ngeom.z), lpNormZ, !useShadow);
-    let sideMask = smoothstep(0.15, 0.75, 1.0 - endCapZ);
+    // MAT_STEEL / Brushed satin stainless steel: smooth interpolated localNorm end-cap mask, full metallic range up to 0.86!
+    let endCapZ = select(abs(Ngeom.z), abs(normalize(inp.localNorm).z), !useShadow);
+    let sideMask = smoothstep(0.18, 0.72, 1.0 - endCapZ);
     let brushU = select(wp.z * 26.0, lp.z * 115.0, !useShadow);
     let brushV = select((wp.x + wp.y) * 165.0, (lp.x + lp.y) * 640.0, !useShadow);
     let bCoarse = vnoise2(vec2<f32>(brushU, brushV));
     let bFine   = vnoise2(vec2<f32>(brushU * 0.42, brushV * 2.15) + vec2<f32>(7.3, 2.9));
     let brushVal = ((bCoarse * 0.62 + bFine * 0.38) - 0.5) * sideMask;
-    base = clamp(vLin * (0.56 + 0.48 * texLin) * (1.0 + brushVal * 0.16), vec3<f32>(0.04), vec3<f32>(0.58));
-    metallic = 0.92;
-    roughness = clamp(0.24 + (roughness - 0.5) * 0.20 + brushVal * 0.12, 0.16, 0.40);
+    base = clamp(vLin * (0.64 + 0.52 * texLin) * (1.0 + brushVal * 0.18), vec3<f32>(0.05), vec3<f32>(0.86));
+    metallic = 0.93;
+    roughness = clamp(0.21 + (roughness - 0.5) * 0.18 + brushVal * 0.11, 0.14, 0.38);
     if (!useShadow) {
-      N = normalize(mix(Ngeom, N, 0.45 + 0.55 * sideMask) + vec3<f32>(0.0, brushVal * 0.028, brushVal * 0.012));
+      N = normalize(mix(Ngeom, N, 0.45 + 0.55 * sideMask) + vec3<f32>(0.0, brushVal * 0.026, brushVal * 0.012));
     }
   } else if (m == 13) {
-    base = mix(vec3<f32>(0.015, 0.026, 0.038), vLin * 0.36, 0.32);
-    metallic = 0.14;
-    roughness = 0.06;
+    base = mix(vec3<f32>(0.018, 0.042, 0.068), vLin * 0.42, 0.35);
+    metallic = 0.24;
+    roughness = 0.055;
     N = Ngeom;
+    if (useShadow && theme == 1 && abs(Ngeom.y) < 0.4) {
+      let mU = abs(fract((wp.x + wp.z) * 0.45) - 0.5);
+      let mV = abs(fract(wp.y * 0.55) - 0.5);
+      let mullion = smoothstep(0.468, 0.492, max(mU, mV));
+      base = mix(base, vec3<f32>(0.06, 0.07, 0.09), mullion * 0.85);
+      roughness = mix(0.055, 0.42, mullion);
+    }
   } else if (m == 14) {
     // MAT_WOOD: sun-bleached desert timber pallets, cable reels & crate slats
     let bleach = smoothstep(0.55, 0.95, Ngeom.y) * 0.18;
@@ -626,21 +724,33 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     roughness = clamp(0.42 + (roughness - 0.5) * 0.32, 0.42, 0.58);
     metallic = 0.0;
   } else if (m == 17) {
-    // MAT_ARCH (layer_10): clean modern architectural painted metal & laminate (zero rust/pitting)
-    base = vLin * (0.78 + 0.28 * texLin);
-    roughness = clamp(0.41 + (roughness - 0.62) * 0.28, 0.36, 0.46);
-    metallic = 0.14;
+    // MAT_ARCH: modern airport architectural composite wall panels, reveal seams & subtle floor-contact weathering
+    let pCoordX = wp.x + wp.z;
+    let pRow = floor(wp.y / 1.25);
+    let pCol = floor((pCoordX + pRow * 0.6) / 2.2);
+    let pU = abs(fract((pCoordX + pRow * 0.6) / 2.2) - 0.5);
+    let pV = abs(fract(wp.y / 1.25) - 0.5);
+    let seam = smoothstep(0.478, 0.496, max(pU, pV));
+    let pTone = 0.92 + hash21(vec2<f32>(pCol, pRow)) * 0.14;
+    let wallWear = fbm2_fast(vec2<f32>(pCoordX * 0.28, wp.y * 0.55));
+    let baseScuff = (1.0 - smoothstep(0.0, 0.55, wp.y)) * 0.16;
+    base = vLin * (0.68 + 0.56 * texLin) * pTone * (0.90 + 0.18 * wallWear) * (1.0 - seam * 0.28 - baseScuff);
+    roughness = clamp(0.36 + (roughness - 0.5) * 0.22 + wallWear * 0.14 + seam * 0.20, 0.28, 0.74);
+    metallic = select(0.18, 0.08, Ngeom.y > 0.7);
   } else if (m == 18) {
     // MAT_STRUCT (layer_5): weathered oxidized aerospace aluminum & structural steel with riveted panel grid & oil grime
     let oilStreak = smoothstep(0.52, 0.82, fbm2_fast(vec2<f32>(wp.x * 1.35 + wp.z * 1.35, wp.y * 0.32)));
     let panelVar = 0.88 + 0.20 * fbm2_fast(wp.xz * 0.48 + vec2<f32>(wp.y * 0.75, 2.3));
-    let gx = abs(fract(wp.x * 0.85) - 0.5);
-    let gy = abs(fract(wp.y * 0.95) - 0.5);
-    let gz = abs(fract(wp.z * 0.85) - 0.5);
-    let panelSeam = smoothstep(0.474, 0.496, max(gx, max(gy, gz)));
-    let rivetDot  = smoothstep(0.445, 0.468, max(gx, gz)) * smoothstep(0.72, 0.92, sin(wp.x * 38.0) * sin(wp.y * 38.0 + wp.z * 38.0));
+    let rowY = floor(wp.y * 0.85);
+    let stag = (rowY - floor(rowY * 0.5) * 2.0) * 0.5;
+    let gx = abs(fract(wp.x * 0.46 + stag) - 0.5);
+    let gy = abs(fract(wp.y * 0.85) - 0.5);
+    let gz = abs(fract(wp.z * 0.46 + stag) - 0.5);
+    let panelSeam = smoothstep(0.484, 0.497, max(gx, max(gy, gz)));
+    let panelCell = hash21(vec2<f32>(floor(wp.x * 0.46 + wp.z * 0.46 + stag), rowY));
+    let rivetDot  = smoothstep(0.462, 0.478, max(gx, gz)) * smoothstep(0.75, 0.94, sin((wp.x + wp.z) * 44.0) * sin(wp.y * 44.0));
     let maxAlb = select(0.76, 0.66, theme == 2);
-    base = clamp(vLin * (0.62 + 0.50 * texLin) * panelVar, vec3<f32>(0.03), vec3<f32>(maxAlb));
+    base = clamp(vLin * (0.62 + 0.50 * texLin) * panelVar * (0.93 + panelCell * 0.14), vec3<f32>(0.03), vec3<f32>(maxAlb));
     base = mix(base, base * vec3<f32>(0.48, 0.46, 0.44), oilStreak * 0.34);
     base *= (1.0 - panelSeam * 0.24 - rivetDot * 0.08);
     if (theme == 2) {
@@ -661,6 +771,29 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   // Grounded non-emissive hit feedback on shot operators (eliminates HDR white-ghost bloom)
   if (inp.hitFlash > 0.001) {
     base = mix(base, vec3<f32>(0.45, 0.08, 0.06), inp.hitFlash * 0.28);
+  }
+
+  // World-space surface grounding: base dust/dirt skirt on walls & props (y < 1.15m) + macro hardpan & oil slicks
+  if (useShadow) {
+    if (m == 1 && theme != 1) {
+      let macroVar = fbm2_fast(wp.xz * 0.13 + vec2<f32>(3.1, 1.7));
+      let trackVar = fbm2_fast(wp.xz * 0.48 + vec2<f32>(-2.4, 5.2));
+      // Tight localized refinery oil stains right under central derrick (< 3.8m) + warm desert sand
+      let oilDist = length(wp.xz);
+      let oilPatch = select(0.0, smoothstep(4.2, 1.4, oilDist) * smoothstep(0.64, 0.84, trackVar), theme == 0);
+      let warmSand = select(vec3<f32>(1.06, 1.01, 0.94), vec3<f32>(1.0, 1.0, 1.0), theme == 2);
+      base *= warmSand * (0.86 + 0.28 * macroVar);
+      base = mix(base, base * vec3<f32>(0.38, 0.34, 0.30), oilPatch * 0.62);
+      roughness = mix(roughness, 0.42, oilPatch * 0.65);
+    } else if (m != 1 && wp.y < 1.15 && wp.y > -0.15) {
+      let skirtN = fbm2_fast(vec2<f32>(wp.x + wp.z, wp.y * 2.2) * 0.85);
+      let skirtH = 1.0 - smoothstep(0.02, 0.88 + skirtN * 0.35, max(wp.y, 0.0));
+      let contactDark = 1.0 - smoothstep(0.0, 0.32, max(wp.y, 0.0));
+      let dustTint = select(vec3<f32>(0.34, 0.26, 0.17), vec3<f32>(0.24, 0.25, 0.28), theme == 1);
+      base = mix(base, dustTint, skirtH * 0.34);
+      base *= (1.0 - contactDark * 0.26);
+      roughness = clamp(roughness + skirtH * 0.16, 0.15, 0.98);
+    }
   }
 
   let H = normalize(L + V);
@@ -692,26 +825,48 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   var shadow = 1.0;
   if (useShadow) {
     shadow = sampleShadowVogel(wp, Ngeom, max(dot(Ngeom, L), 0.0), inp.clipPos.xy);
+  } else {
+    let vmSh = sampleShadowVogel(u.camPos.xyz + vec3<f32>(0.0, -0.18, 0.0), L, 1.0, inp.clipPos.xy);
+    shadow = mix(0.30, 1.0, vmSh);
   }
 
-  // Bold sunlit directional radiance vs rich cool-ochre shadow fill (4.5x-6x daylight contrast)
-  var sunCol  = vec3<f32>(1.0, 0.90, 0.72) * 3.85;
-  var skyCol  = vec3<f32>(0.34, 0.48, 0.68);
-  var sandCol = vec3<f32>(0.48, 0.34, 0.20);
-  var worldEnvScale = 0.34;
+  // High-contrast MW2 sunlit radiance vs cool desaturated slate shadow fill (punchy 7x daylight contrast!)
+  var sunCol  = vec3<f32>(1.0, 0.88, 0.70) * 4.55;
+  var skyCol  = vec3<f32>(0.26, 0.36, 0.48);
+  var sandCol = vec3<f32>(0.36, 0.26, 0.16);
+  var worldEnvScale = 0.22;
   if (theme == 1) {
-    sunCol  = vec3<f32>(1.0, 0.96, 0.89) * 3.10;
-    skyCol  = vec3<f32>(0.38, 0.56, 0.82);
-    sandCol = vec3<f32>(0.36, 0.37, 0.40);
-    worldEnvScale = 0.42;
+    sunCol  = vec3<f32>(1.0, 0.96, 0.90) * 3.65;
+    skyCol  = vec3<f32>(0.34, 0.48, 0.70);
+    sandCol = vec3<f32>(0.30, 0.32, 0.36);
+    worldEnvScale = 0.30;
   } else if (theme == 2) {
-    sunCol  = vec3<f32>(1.0, 0.80, 0.56) * 3.95;
-    skyCol  = vec3<f32>(0.32, 0.42, 0.64);
-    sandCol = vec3<f32>(0.54, 0.33, 0.17);
-    worldEnvScale = 0.32;
+    sunCol  = vec3<f32>(1.0, 0.76, 0.50) * 4.70;
+    skyCol  = vec3<f32>(0.24, 0.30, 0.46);
+    sandCol = vec3<f32>(0.42, 0.25, 0.14);
+    worldEnvScale = 0.20;
   }
 
-  let direct = (kD * base / 3.14159265 + spec) * sunCol * ndl * shadow;
+  var sandGlint = vec3<f32>(0.0);
+  if (useShadow && m == 1 && theme != 1 && shadow > 0.25) {
+    let distG = length(u.camPos.xyz - wp);
+    if (distG < 16.0) {
+      let gCoord = wp.xz * 140.0;
+      let cell = floor(gCoord);
+      let fracC = fract(gCoord) - vec2<f32>(0.5);
+      let rCell = dot(fracC, fracC);
+      let seed1 = hash21(cell);
+      let seed2 = hash21(cell + vec2<f32>(37.2, 91.7));
+      let grainN = normalize(vec3<f32>((seed1 - 0.5) * 0.65, 1.0, (seed2 - 0.5) * 0.65));
+      let ndhG = max(dot(grainN, H), 0.0);
+      let grainSpec = pow(ndhG, 64.0) * smoothstep(0.24, 0.02, rCell) * smoothstep(0.72, 0.96, seed1);
+      let pxFoot = length(dwp_dx) + length(dwp_dy);
+      let glintAA = 1.0 / (1.0 + pxFoot * 12.0);
+      let glintFade = (1.0 - smoothstep(4.5, 16.0, distG)) * glintAA;
+      sandGlint = sunCol * grainSpec * glintFade * 0.34 * ndl * shadow;
+    }
+  }
+  let direct = (kD * base / 3.14159265 + spec) * sunCol * ndl * shadow + sandGlint;
 
   // Hemisphere IBL (cool sky fill + warm ground bounce) balanced for crisp cast shadows
   let hemi = N.y * 0.5 + 0.5;
@@ -740,11 +895,11 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   envCube = mix(envCube, iblMidSky, smoothstep(0.05, 0.34 + rBlur * 0.8, R.y));
   envCube = mix(envCube, iblZenith, smoothstep(0.30, 0.84 + rBlur * 0.4, R.y));
   if (!useShadow && metallic > 0.7) {
-    // Desaturate sky reflections on metallic viewmodels + crisp dark Fresnel horizon dip around abs(R.y) < 0.08
+    // Realistic metallic IBL reflections with warm desert/sky tint + crisp Fresnel horizon contrast
     let envLuma = dot(envCube, vec3<f32>(0.2126, 0.7152, 0.0722));
-    envCube = mix(vec3<f32>(envLuma), envCube, 0.28);
-    let horizonDip = 1.0 - 0.62 * (1.0 - smoothstep(0.015, 0.085, abs(R.y)));
-    let zenithLift = 0.86 + 0.34 * smoothstep(0.10, 0.45, R.y);
+    envCube = mix(vec3<f32>(envLuma), envCube, 0.58);
+    let horizonDip = 1.0 - 0.52 * (1.0 - smoothstep(0.015, 0.085, abs(R.y)));
+    let zenithLift = 0.90 + 0.38 * smoothstep(0.10, 0.45, R.y);
     envCube *= horizonDip * zenithLift;
   }
   let rAz = normalize(vec2<f32>(R.x, R.z) + vec2<f32>(0.0001));
@@ -758,19 +913,19 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     rSunSharp *= sunDamp;
     rSunAniso *= sunDamp;
   } else if (!useShadow && metallic > 0.7) {
-    rSunSharp *= 0.62;
+    rSunSharp *= 0.95;
   }
   var envSpecCol = envCube * azWrap + (sunCol * 0.36) * (rSunSharp + rSunAniso) * shadow;
   if (isConcourseFloor && R.y > 0.02) {
     // Analytic overhead skylight bays & linear ceiling LED strip specular reflections on polished terrazzo
     let tCeil = (8.4 - wp.y) / max(R.y, 0.045);
     let hitXZ = wp.xz + R.xz * tCeil;
-    let underMezz = (1.0 - smoothstep(-12.4, -11.0, wp.z)) * select(0.0, 1.0, wp.y < 1.2);
-    let bayPhase = abs(fract((hitXZ.y + 2.0) * 0.25) - 0.5);
-    let skyX = smoothstep(-14.8, -13.4, hitXZ.x) * (1.0 - smoothstep(-3.8, -2.6, hitXZ.x));
+    let underMezz = (1.0 - smoothstep(-16.2, -14.8, wp.z)) * select(0.0, 1.0, wp.y < 1.8);
+    let bayPhase = abs(fract((hitXZ.y + 4.0) * 0.125) - 0.5);
+    let skyX = smoothstep(-36.5, -34.0, hitXZ.x) * (1.0 - smoothstep(-3.5, -1.8, hitXZ.x));
     let skyBay = skyX * smoothstep(0.06, 0.16, bayPhase) * (1.0 - underMezz);
-    let dLedX = min(abs(hitXZ.x + 16.8), abs(hitXZ.x + 0.8));
-    let dLedZ = bayPhase * 4.0;
+    let dLedX = min(min(abs(hitXZ.x + 36.0), abs(hitXZ.x + 20.0)), abs(hitXZ.x + 4.0));
+    let dLedZ = bayPhase * 8.0;
     let ledStrip = (1.0 - smoothstep(0.95, 1.70, dLedX)) * exp(-dLedZ * dLedZ * 1.40) * (1.0 - underMezz * 0.65);
     let grazingFade = smoothstep(0.02, 0.14, R.y) * (0.55 + 0.45 * (1.0 - ndv));
     envSpecCol += (vec3<f32>(0.95, 1.15, 1.42) * skyBay * 0.75 + vec3<f32>(2.10, 2.00, 1.82) * ledStrip * 1.25) * grazingFade;
@@ -806,15 +961,18 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
     col += (kD * base + F * 0.55) * vec3<f32>(3.8, 2.0, 0.65) * mNdl * mAtten;
   }
 
-  // Height-aware atmospheric perspective matching exterior horizon
+  // Crisp sunlit atmospheric perspective (starts at 24m so arena + 260m outer world stay vibrant and clear!)
   if (useShadow) {
     let dist = length(u.camPos.xyz - wp);
-    let heightAtten = exp(-max(wp.y, 0.0) * 0.042);
-    let fogT = clamp((dist - 22.0) / 112.0, 0.0, 0.64) * (0.48 + 0.52 * heightAtten);
-    let sunScatter = pow(max(dot(-V, L), 0.0), 3.5) * 0.32;
+    let heightAtten = exp(-max(wp.y, 0.0) * 0.045);
+    let fogDens = select(select(0.0046, 0.0014, theme == 1), 0.0040, theme == 2);
+    let expFog = 1.0 - exp(-max(dist - 28.0, 0.0) * fogDens);
+    let fogCap = select(0.68, 0.44, theme == 1);
+    let fogT = clamp(expFog * (0.48 + 0.52 * heightAtten), 0.0, fogCap);
+    let sunScatter = pow(max(dot(-V, L), 0.0), 3.2) * 0.36;
     let scatterTint = select(
-      select(vec3<f32>(0.42, 0.28, 0.13), vec3<f32>(0.24, 0.28, 0.34), theme == 1),
-      vec3<f32>(0.52, 0.28, 0.11),
+      select(vec3<f32>(0.36, 0.26, 0.14), vec3<f32>(0.22, 0.26, 0.32), theme == 1),
+      vec3<f32>(0.48, 0.25, 0.11),
       theme == 2
     );
     let fogLin = pow(u.fogColor.rgb, vec3<f32>(2.2)) + scatterTint * sunScatter;
@@ -872,8 +1030,64 @@ fn vs_mesh(inp : MeshVSIn) -> VSOut {
   out.matId     = inp.colMat.w;
   out.localPos  = inp.pos;
   out.hitFlash  = fl;
+  out.localNorm = normalize(inp.norm);
   return out;
 }
+
+// ---- 21-BONE GPU LINEAR BLEND SKINNING PIPELINE (SNPM v2, 48-byte vertices) ----
+@group(1) @binding(1) var<storage, read> skinBones : array<mat4x4<f32>>;
+
+struct SkinVSIn {
+  @location(0) pos    : vec3<f32>,
+  @location(1) norm   : vec3<f32>,
+  @location(2) colMat : vec4<f32>,
+  @location(3) bIdx   : vec4<u32>,
+  @location(4) bWt    : vec4<f32>,
+};
+
+fn computeSkinMat(bIdx : vec4<u32>, bWt : vec4<f32>, base : u32) -> mat4x4<f32> {
+  let wSum = max(bWt.x + bWt.y + bWt.z + bWt.w, 0.0001);
+  let w = bWt / wSum;
+  return skinBones[base + bIdx.x] * w.x
+       + skinBones[base + bIdx.y] * w.y
+       + skinBones[base + bIdx.z] * w.z
+       + skinBones[base + bIdx.w] * w.w;
+}
+
+@vertex
+fn vs_skinned_shadow(inp : SkinVSIn) -> @builtin(position) vec4<f32> {
+  let base = u32(max(mUni.modelMat[0].x, 0.0) + 0.5);
+  let sm   = computeSkinMat(inp.bIdx, inp.bWt, base);
+  let wp4  = sm * vec4<f32>(inp.pos, 1.0);
+  return u.lightViewProj * wp4;
+}
+
+@vertex
+fn vs_skinned(inp : SkinVSIn) -> VSOut {
+  var out : VSOut;
+  let base = u32(max(mUni.modelMat[0].x, 0.0) + 0.5);
+  let sm   = computeSkinMat(inp.bIdx, inp.bWt, base);
+  let wp4  = sm * vec4<f32>(inp.pos, 1.0);
+  let wnRaw = (sm * vec4<f32>(inp.norm, 0.0)).xyz;
+  let wn   = normalize(wnRaw + vec3<f32>(0.0, 0.00001, 0.0));
+  let fl   = clamp(mUni.tintFlash.w, 0.0, 1.0);
+  out.clipPos   = u.viewProj * wp4;
+  out.worldPos  = wp4.xyz;
+  out.worldNorm = wn;
+  var vCol      = inp.colMat.rgb;
+  let mPatchId  = i32(inp.colMat.w + 0.5);
+  let tSum      = mUni.tintFlash.r + mUni.tintFlash.g + mUni.tintFlash.b;
+  if (mPatchId == 19 && tSum > 0.05) {
+    vCol = mUni.tintFlash.rgb;
+  }
+  out.color     = vCol;
+  out.matId     = inp.colMat.w;
+  out.localPos  = inp.pos;
+  out.hitFlash  = fl;
+  out.localNorm = normalize(inp.norm);
+  return out;
+}
+
 
 // ---- SOFT ALPHA-BLENDED DESERT DUST WISP PIPELINE ----
 // Instance buffer layout (stride 32 bytes = 8 floats):
@@ -913,9 +1127,9 @@ fn vs_wisp(@builtin(vertex_index) vid : u32, inp : WispIn) -> WispOut {
   let right = normalize(cross(refUp, toCam));
   let up = cross(toCam, right);
 
-  // Mode 1 (alpha > 1.5, starburst muzzle flash) & Mode 2 (alpha < 0.0, blood/dust puff): isotropic square billboard
-  // Mode 0 (0.0 < alpha <= 1.0, ambient desert haze / flare smoke): horizontal elongated ribbon (1.45 x 0.62)
-  let isSquare = (inp.wAlphaCol.x > 1.5) || (inp.wAlphaCol.x < 0.0);
+  // Mode 1 (alpha > 1.5, muzzle flash), Mode 3 (1.05 < alpha <= 1.5, sunlit dust motes) & Mode 2 (alpha < 0.0, puffs): square billboard
+  // Mode 0 (0.0 < alpha <= 1.05, ambient desert haze / flare smoke): horizontal elongated ribbon (1.45 x 0.62)
+  let isSquare = (inp.wAlphaCol.x > 1.05) || (inp.wAlphaCol.x < 0.0);
   let sx = select(sc * 1.45, sc, isSquare);
   let sy = select(sc * 0.62, sc, isSquare);
   let wp = center + right * (q.x * sx) + up * (q.y * sy);
@@ -936,31 +1150,65 @@ fn fs_wisp(inp : WispOut) -> @location(0) vec4<f32> {
     discard;
   }
 
-  // Mode 1: Volumetric HDR Starburst Muzzle Flash (alpha > 1.5, skips nearFade)
+  // Mode 1: Asymmetric 3-Prong A2 Birdcage Gas-Jet Flash / Directional Sniper Scope Glint (alpha > 1.5)
   if (inp.alpha > 1.5) {
     let fxInt = clamp(inp.alpha - 2.0, 0.0, 1.0);
     let r = sqrt(r2);
-    let ang = atan2(inp.uv.y, inp.uv.x) + fract(u.camPos.w * 19.3) * 6.28318;
-    let ray6 = pow(abs(cos(ang * 3.0)), 6.5);
-    let ray4 = pow(abs(cos(ang * 2.0 + 0.85)), 5.0);
-    let petals = mix(0.18, 1.0, max(ray6, ray4 * 0.72));
-    let core = exp(-r2 * 22.0);
-    let flame = pow(max(1.0 - r / (0.28 + 0.68 * petals), 0.0), 2.1);
-    let halo = pow(1.0 - r2, 4.2) * 0.26;
+    let isGlint = (inp.color.b > 0.85);
+    if (isGlint) {
+      // Crisp cold-white sniper lens glint star
+      let ax = exp(-abs(inp.uv.y) * 28.0) * (1.0 - r);
+      let ay = exp(-abs(inp.uv.x) * 28.0) * (1.0 - r);
+      let coreG = exp(-r2 * 38.0);
+      let colG = vec3<f32>(4.2, 4.6, 5.4);
+      let aG = clamp((coreG + (ax + ay) * 0.75) * fxInt, 0.0, 0.96);
+      if (aG < 0.005) { discard; }
+      return vec4<f32>(colG, aG);
+    }
+    let jit = fract(u.camPos.w * 29.7) * 6.28318;
+    let ang = atan2(inp.uv.y, inp.uv.x) + jit;
+    // Asymmetric 3-prong gas jets escaping A2 flash hider ports (open center preserves ADS sightline!)
+    let jet3 = pow(max(cos(ang * 3.0), 0.0), 5.0);
+    let jet2 = pow(max(cos(ang * 2.0 + 1.15), 0.0), 7.0) * 0.65;
+    let jets = max(jet3, jet2);
+    let jetLen = 0.22 + 0.76 * jets;
+    let flame = pow(max(1.0 - r / jetLen, 0.0), 2.2) * (0.28 + 0.72 * jets);
+    // Open-center HDR muzzle flash crown (vivid 6.2x gas-jet petals, translucent center preserves ADS EOTech!)
+    let openRing = smoothstep(0.06, 0.22, r) * exp(-abs(r - 0.24) * 10.5);
+    let crownSpark = exp(-r2 * 64.0) * 0.42 + openRing * 0.88;
+    let softGlow = pow(1.0 - r2, 4.2) * 0.20;
     let baseCol = pow(max(inp.color, vec3<f32>(0.02)), vec3<f32>(2.0));
-    let colLin = mix(baseCol * 2.4, vec3<f32>(4.0, 3.5, 2.4), clamp(core * 1.2, 0.0, 1.0));
-    let finalAlpha = clamp((core * 0.95 + flame * 0.82 + halo) * fxInt, 0.0, 0.94);
+    let colLin = mix(baseCol * 2.8, vec3<f32>(6.2, 3.8, 1.4), clamp(crownSpark * 1.15 + jets * 0.65, 0.0, 1.0));
+    let finalAlpha = clamp((crownSpark + flame * 0.84 + softGlow) * fxInt, 0.0, 0.88);
     if (finalAlpha < 0.005) {
       discard;
     }
     return vec4<f32>(colLin, finalAlpha);
   }
 
+  // Mode 3: Crisp Sunlit Airborne Desert Dust Motes (1.05 < alpha <= 1.5, circular, forward-scatter glint)
+  if (inp.alpha > 1.05 && inp.alpha <= 1.5) {
+    let opM = clamp((inp.alpha - 1.05) * 2.5, 0.0, 1.0);
+    let distM = length(u.camPos.xyz - inp.worldPos);
+    let nearM = smoothstep(0.65, 1.6, distM);
+    let farM  = 1.0 - smoothstep(10.0, 18.0, distM);
+    let coreM = exp(-r2 * 4.5) * (1.0 - r2);
+    let L = normalize(u.sunDir.xyz);
+    let V = normalize(inp.worldPos - u.camPos.xyz);
+    let fwdScat = 1.15 + pow(max(dot(V, L), 0.0), 4.0) * 1.45;
+    let colLin = pow(max(inp.color, vec3<f32>(0.01)), vec3<f32>(2.2)) * fwdScat;
+    let aM = clamp(opM * coreM * nearM * farM * 0.72, 0.0, 0.65);
+    if (aM < 0.004) {
+      discard;
+    }
+    return vec4<f32>(colLin, aM);
+  }
+
   // Mode 2: Soft Volumetric Blood Mist / Gunsmoke / Concrete Dust Impact Puff (alpha < 0.0, skips nearFade)
   if (inp.alpha < 0.0) {
     let op = clamp(-inp.alpha, 0.0, 1.0);
     let dist = length(u.camPos.xyz - inp.worldPos);
-    let farFade = 1.0 - smoothstep(32.0, 58.0, dist);
+    let farFade = 1.0 - smoothstep(52.0, 96.0, dist);
     let n = fbm2_fast(inp.uv * 2.4 + vec2<f32>(inp.worldPos.x * 1.7 + inp.worldPos.z * 1.1, inp.worldPos.y * 1.9));
     let cloud = pow(1.0 - r2, 1.75) * smoothstep(0.18, 0.88, n + (1.0 - r2) * 0.45);
     let colLin = pow(max(inp.color, vec3<f32>(0.01)), vec3<f32>(2.2)) * (0.85 + 0.25 * n);
@@ -978,7 +1226,7 @@ fn fs_wisp(inp : WispOut) -> @location(0) vec4<f32> {
 
   let dist = length(u.camPos.xyz - inp.worldPos);
   let nearFade = smoothstep(1.8, 5.8, dist);
-  let farFade  = 1.0 - smoothstep(26.0, 48.0, dist);
+  let farFade  = 1.0 - smoothstep(55.0, 125.0, dist);
 
   let L = normalize(u.sunDir.xyz);
   let V = normalize(inp.worldPos - u.camPos.xyz);

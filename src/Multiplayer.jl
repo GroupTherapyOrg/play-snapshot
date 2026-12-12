@@ -202,11 +202,11 @@ function _mp_sanitize_room_code_locked(raw, is_private::Bool)::String
         s = uppercase(strip(String(raw)))
         buf = IOBuffer()
         for c in s
-            if ('A' <= c <= 'Z') || ('0' <= c <= '9')
+            if ('A' <= c <= 'Z') || ('0' <= c <= '9') || c == '-'
                 write(buf, c)
             end
         end
-        clean = String(take!(buf))
+        clean = strip(String(take!(buf)), '-')
     end
     if !is_private && (isempty(clean) || clean == "PUBLIC")
         return "PUBLIC"
@@ -217,7 +217,7 @@ function _mp_sanitize_room_code_locked(raw, is_private::Bool)::String
     if clean == "PUBLIC"
         return "PUBLIC"
     end
-    return length(clean) > 8 ? clean[1:8] : clean
+    return length(clean) > 12 ? clean[1:12] : clean
 end
 
 function _mp_pick_slot_locked(room::MPRoom)::Int32
@@ -710,17 +710,34 @@ function mp_handle_join!(conn::Therapy.WSConnection, payload::AbstractDict)
             old_room_id, old_room_info = _mp_remove_player_locked!(conn.id)
         end
 
+        # Auto-overflow Public rooms when full (PUBLIC -> PUBLIC-2, PUBLIC-3, ...)
+        if !is_private && target_code == "PUBLIC"
+            cand = "PUBLIC"
+            overflow_idx = 2
+            while true
+                r_chk = get(MP_ROOMS, cand, nothing)
+                if r_chk === nothing || length(r_chk.players) < Int(MP_MAX_PLAYERS)
+                    target_code = cand
+                    break
+                end
+                cand = "PUBLIC-" * string(overflow_idx)
+                overflow_idx += 1
+            end
+        end
+
         room = get(MP_ROOMS, target_code, nothing)
         if room === nothing
             init_mode = Int32(0)
+            room_is_priv = is_private || !startswith(target_code, "PUBLIC")
+            init_bots = room_is_priv ? Int32(0) : (init_mode == Int32(3) ? Int32(1) : Int32(6))
             room = MPRoom(
                 target_code,
-                is_private || target_code != "PUBLIC",
+                room_is_priv,
                 conn.id,
                 Int32(0),
                 init_mode,
                 _mp_default_score_limit(init_mode),
-                init_mode == Int32(3) ? Int32(1) : Int32(6),
+                init_bots,
                 :lobby,
                 MP_LOBBY_COUNTDOWN,
                 time(),
@@ -884,7 +901,7 @@ function mp_handle_set_rules!(conn::Therapy.WSConnection, payload::AbstractDict)
         end
         if new_bots !== nothing
             room.bot_count = clamp(new_bots, Int32(0), Int32(6))
-        elseif mode_changed
+        elseif mode_changed && !room.is_private
             room.bot_count = room.mode_id == Int32(3) ? Int32(1) : Int32(6)
         end
 
@@ -921,8 +938,14 @@ function mp_handle_start_match!(conn::Therapy.WSConnection)
             err_msg = "Room not found"
             return nothing
         end
-        if room.is_private && room.host_conn_id != conn.id
-            err_msg = "Only the room host can start a private match"
+        if room.host_conn_id != conn.id
+            err_msg = "Only the room host can force-start a match"
+            return nothing
+        end
+        if !room.is_private && room.state == :playing
+            # Match is already live; do not wipe active public match for players inside!
+            room_id = room.room_id
+            room_info_msg = _mp_room_info_dict_locked(room)
             return nothing
         end
 
@@ -948,6 +971,74 @@ function mp_handle_start_match!(conn::Therapy.WSConnection)
         end
     end
     return start_msg
+end
+
+function mp_handle_return_lobby!(conn::Therapy.WSConnection; rotate_map::Bool = false)
+    room_id = nothing
+    room_info_msg = nothing
+
+    lock(_MP_LOCK) do
+        rid = get(MP_CONN_ROOM, conn.id, nothing)
+        rid === nothing && return nothing
+        room = get(MP_ROOMS, rid, nothing)
+        room === nothing && return nothing
+        haskey(room.players, conn.id) || return nothing
+
+        # Individual return_lobby mid-match only resets if Private host or sole player (match_end with rotate_map always cycles)
+        if !rotate_map && room.state == :playing
+            can_reset = (room.is_private && room.host_conn_id == conn.id) || length(room.players) <= 1
+            can_reset || return nothing
+        end
+
+        if room.state == :playing
+            room.state = :lobby
+            if rotate_map && !room.is_private
+                room.map_id = Int32((room.map_id + Int32(1)) % MP_MAP_COUNT)
+            end
+            empty!(room.vote_skips)
+            room.countdown = MP_LOBBY_COUNTDOWN
+            room.countdown_started_at = time()
+            for p in values(room.players)
+                p.kills = Int32(0)
+                p.deaths = Int32(0)
+                p.hp = 100.0f0
+                p.alive = true
+            end
+        end
+        room_id = room.room_id
+        room_info_msg = _mp_room_info_dict_locked(room)
+        return nothing
+    end
+
+    if room_id !== nothing && room_info_msg !== nothing
+        Therapy.broadcast_channel(_mp_room_channel(room_id), room_info_msg; async = MP_ASYNC_BROADCAST[])
+    end
+    return room_info_msg
+end
+
+function mp_handle_set_callsign!(conn::Therapy.WSConnection, payload::AbstractDict)
+    raw_cs = string(get(payload, "callsign", ""))
+    cs = _mp_sanitize_callsign(raw_cs)
+    room_id = nothing
+    room_info_msg = nothing
+
+    lock(_MP_LOCK) do
+        rid = get(MP_CONN_ROOM, conn.id, nothing)
+        rid === nothing && return nothing
+        room = get(MP_ROOMS, rid, nothing)
+        room === nothing && return nothing
+        p = get(room.players, conn.id, nothing)
+        p === nothing && return nothing
+        p.callsign = cs
+        room_id = room.room_id
+        room_info_msg = _mp_room_info_dict_locked(room)
+        return nothing
+    end
+
+    if room_id !== nothing && room_info_msg !== nothing
+        Therapy.broadcast_channel(_mp_room_channel(room_id), room_info_msg; async = MP_ASYNC_BROADCAST[])
+    end
+    return room_info_msg
 end
 
 function mp_handle_leave!(conn::Therapy.WSConnection)
@@ -1327,6 +1418,12 @@ function _mp_on_channel_message(channel::String, conn::Therapy.WSConnection, msg
         mp_handle_set_rules!(conn, payload)
     elseif cmd == "start_match"
         mp_handle_start_match!(conn)
+    elseif cmd == "match_end"
+        mp_handle_return_lobby!(conn; rotate_map = true)
+    elseif cmd == "return_lobby"
+        mp_handle_return_lobby!(conn; rotate_map = false)
+    elseif cmd == "set_callsign"
+        mp_handle_set_callsign!(conn, payload)
     elseif cmd == "leave" || cmd == "disconnect"
         mp_handle_leave!(conn)
     end
