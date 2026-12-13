@@ -450,25 +450,25 @@ end
     snap_init_map!(st, MAP_CONCOURSE, MODE_DOM)
     snap_start_match!(st, WEAP_CARBINE)
     @test st.map_id == MAP_CONCOURSE
-    @test st.brush_count == Int32(344) && st.brush_count <= SNAP_MAX_BRUSHES
-    @test st.wp_count == Int32(59)
+    @test st.brush_count == Int32(502) && st.brush_count <= SNAP_MAX_BRUSHES
+    @test st.wp_count == Int32(60)
     @test isapprox(st.py, 3.66; atol=0.05) # Security Spawn sits on exact 3.66m Upper Concourse!
     @test !_collides_world(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)
     # Team mode (DOM) Slot 1 spawns safely inside Security (>=20m from Flag A), while FFA start_spawn looks straight east through Metal Detectors
     @test hypot(st.px - st.flag_x[1], st.pz - st.flag_z[1]) >= 20.0
     st_ffa = create_empty_snap_state(); snap_init_map!(st_ffa, MAP_CONCOURSE, MODE_FFA); snap_start_match!(st_ffa, WEAP_CARBINE)
     @test world_raycast(st_ffa, st_ffa.px, st_ffa.py + PLR_STAND_EYE, st_ffa.pz, sin(st_ffa.yaw), 0.0, -cos(st_ffa.yaw), 40.0) >= 24.0
-    # Upper Terminal (y=3.66), Jetbridge (y=3.82), 38m FLUGRUGER Cabin (y=3.92), Red Top Maintenance Roof (y=6.50), Fuel Tanker (y=3.05)
+    # Upper Terminal (y=3.66), Jetbridge (y=3.66), Boeing 727 Cabin (y=4.00), Red Top Maintenance Roof (y=6.70), Fuel Tanker (y=3.05)
     @test isapprox(_floor_height_under(st, -16.0, 3.76, -26.0, PLR_RADIUS, 0.2), 3.66; atol=0.05)
-    @test isapprox(_floor_height_under(st,  14.0, 3.92,  22.0, PLR_RADIUS, 0.2), 3.82; atol=0.05)
-    @test isapprox(_floor_height_under(st,  35.0, 4.02,  15.8, PLR_RADIUS, 0.2), 3.92; atol=0.05)
-    @test isapprox(_floor_height_under(st,  21.5, 6.60, -12.5, PLR_RADIUS, 0.2), 6.50; atol=0.05)
-    @test !_collides_world(st,  14.0, 3.82,  22.0, PLR_RADIUS, PLR_STAND_H)
-    @test !_collides_world(st,  35.0, 3.92,  15.8, PLR_RADIUS, PLR_STAND_H)
-    @test !_collides_world(st,  14.0, 0.00,  22.0, PLR_RADIUS, PLR_STAND_H) # Clear 3.45m tarmac underpass UNDER Jetbridge!
-    @test !_collides_world(st,  35.0, 0.00,  15.8, PLR_RADIUS, PLR_STAND_H) # Clear 3.45m underbelly clearance UNDER 38m Airliner!
-    @test world_raycast(st,  35.0, 4.9,  15.8, 0.0, 1.0, 0.0, 26.0) < 3.0   # Airliner fuselage roof shelter!
-    @test isapprox(st.flag_x[1], -33.5; atol=0.01) && isapprox(st.flag_x[2], 30.0; atol=0.01) && isapprox(st.flag_x[3], 30.0; atol=0.01)
+    @test isapprox(_floor_height_under(st,  14.0, 3.76,  22.0, PLR_RADIUS, 0.2), 3.66; atol=0.05)
+    @test isapprox(_floor_height_under(st,  35.0, 4.10,  14.7, PLR_RADIUS, 0.2), 4.00; atol=0.05)
+    @test isapprox(_floor_height_under(st,  20.5, 6.80,  -5.2, PLR_RADIUS, 0.2), 6.70; atol=0.05)
+    @test !_collides_world(st,  14.0, 3.66,  22.0, PLR_RADIUS, PLR_STAND_H)
+    @test !_collides_world(st,  35.0, 4.00,  14.7, PLR_RADIUS, PLR_STAND_H)
+    @test !_collides_world(st,  14.0, 0.00,  22.0, PLR_RADIUS, PLR_STAND_H) # Clear tarmac underpass UNDER Jetbridge!
+    @test !_collides_world(st,  35.0, 0.00,  14.7, PLR_RADIUS, PLR_STAND_H) # Clear underbelly clearance UNDER Boeing 727!
+    @test world_raycast(st,  35.0, 4.9,  14.7, 0.0, 1.0, 0.0, 26.0) < 3.0   # Airliner fuselage roof shelter!
+    @test isapprox(st.flag_x[1], -31.5; atol=0.01) && isapprox(st.flag_x[2], 30.0; atol=0.01) && isapprox(st.flag_x[3], 31.5; atol=0.01)
     # All 52 Concourse waypoints collision-free, connected & Floyd-Warshall reachable from WP 1
     for w in 1:Int(st.wp_count)
         @test !_collides_world(st, st.wp_x[w], st.wp_y[w], st.wp_z[w], PLR_RADIUS, PLR_STAND_H)
@@ -1422,4 +1422,28 @@ end
     _tick_domination!(st, 0.25)
     @test st.flag_owner[1] == st.player_team
     @test st.score == Int32(150) && st.ev_score_delta == Int32(150) && (st.ev_accolade_mask & Int32(32)) != Int32(0)
+end
+
+
+@testset "24. Breakable Glass, Solid Furniture & Responsive ADS" begin
+    st = create_empty_snap_state()
+    snap_init_map!(st, MAP_CONCOURSE, MODE_DOM)
+    snap_start_match!(st, WEAP_CARBINE)
+    # Count intact breakable MAT_GLASS panes
+    n_glass = count(i -> st.b_mat[i] == MAT_GLASS, 1:Int(st.brush_count))
+    @test n_glass >= 30
+    # Verify Glass Hallway window pane is solid before breaking, shatters on raycast, and opens afterwards!
+    gi = findfirst(i -> st.b_mat[i] == MAT_GLASS && abs(st.b_cx[i] - 6.38) < 0.2 && st.b_cz[i] > 0.0 && st.b_cz[i] < 5.0, 1:Int(st.brush_count))
+    @test gi !== nothing
+    gx, gy, gz = st.b_cx[gi], st.b_cy[gi], st.b_cz[gi]
+    @test _collides_world(st, gx, gy - 0.5, gz, 0.35, 1.5) == true
+    brk = _shatter_glass_along_ray!(st, gx - 2.0, gy, gz, 1.0, 0.0, 0.0, 5.0)
+    @test brk >= Int32(1)
+    @test st.b_mat[gi] == MAT_GLASS_BROKEN
+    @test st.ev_glass_break == Int32(1)
+    @test _collides_world(st, gx, gy - 0.5, gz, 0.35, 1.5) == false
+    # Verify responsive ADS move speed scales
+    @test weap_ads_move_scale(WEAP_CARBINE) >= 0.65
+    @test weap_ads_move_scale(WEAP_SNIPER)  >= 0.60
+    @test weap_ads_move_scale(WEAP_SMG)     >= 0.85
 end

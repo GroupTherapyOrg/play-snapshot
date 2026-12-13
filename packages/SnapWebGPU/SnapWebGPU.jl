@@ -208,6 +208,13 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 elseif cue == Int32(12)
                     _sh_a_tone(2650.0f0, 2400.0f0, 0.34f0, 0.16f0, Int32(8), 0.0f0)
                     _sh_a_noise(0.18f0, 2200.0f0, 1.4f0, 0.24f0, 0.0f0, Int32(0))
+                elseif cue == Int32(13)
+                    # Crisp multi-shard architectural glass shatter (impact crack + cascading high crystalline tinkles)
+                    _sh_a_noise_ex(0.085f0, 5200.0f0, 1.2f0, 0.36f0, 0.0f0, Int32(8), 0.0f0, 0.001f0)
+                    _sh_a_noise_ex(0.140f0, 7400.0f0, 2.0f0, 0.28f0, -0.25f0, Int32(8), 0.028f0, 0.002f0)
+                    _sh_a_noise_ex(0.160f0, 6100.0f0, 2.4f0, 0.22f0,  0.28f0, Int32(8), 0.068f0, 0.003f0)
+                    _sh_a_tone_ex(3420.0f0, 2180.0f0, 0.055f0, 0.12f0, Int32(8), 0.015f0, 0.0f0)
+                    _sh_a_tone_ex(4680.0f0, 2940.0f0, 0.065f0, 0.10f0, Int32(8), 0.052f0, 0.0f0)
                 end
                 return nothing
             end
@@ -423,6 +430,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 if st.ev_stun_boom > Int32(0);     _snap_play_sfx!(Int32(12)); if vib; _sh_rumble(Int32(140), 0.60f0); end; end
                 if st.ev_melee > Int32(0);         _snap_play_sfx!(Int32(7));  if vib; _sh_rumble(Int32(65), 0.50f0); end; end
                 if st.ev_dry_fire > Int32(0);      _snap_play_sfx!(Int32(4));  end
+                if st.ev_glass_break > Int32(0);   _snap_play_sfx!(Int32(13)); if vib; _sh_rumble(Int32(55), 0.38f0); end; end
                 return nothing
             end
 
@@ -851,7 +859,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                     st.ev_player_died = Int32(0); st.ev_footstep = Int32(0); st.ev_medal = Int32(0)
                     st.ev_bot_shot = Int32(0); st.ev_strike_launch = Int32(0); st.ev_strike_impact = Int32(0)
                     st.ev_frag_boom = Int32(0); st.ev_stun_boom = Int32(0); st.ev_melee = Int32(0)
-                    st.ev_harrier_shot = Int32(0); st.ev_wallbang = Int32(0); st.ev_kf_count = Int32(0)
+                    st.ev_harrier_shot = Int32(0); st.ev_wallbang = Int32(0); st.ev_glass_break = Int32(0); st.ev_kf_count = Int32(0)
                     st.ev_hit_remote_idx = Int32(-1); st.ev_dry_fire = Int32(0); st.ev_reload_sfx = Int32(0); st.ev_land_vy = 0.0; st.ev_swap = Int32(0); st.ev_breath = Int32(0)
                 end
 
@@ -1440,6 +1448,7 @@ function _snap_runtime_js()::String
           ['world', mnL, worldMod, 'vs_main', 'fs_main', { vb: [cubeV, instV], cull: 'back', df: 'depth24plus', ms: MSAA }],
           ['meshWorld', mMnL, worldMod, 'vs_mesh_world', 'fs_main', { vb: [meshV], cull: 'back', df: 'depth24plus', ms: MSAA }],
           ['meshGlass', mMnL, worldMod, 'vs_mesh_glass', 'fs_glass', { vb: [meshV], cull: 'back', df: 'depth24plus', dw: false, dc: 'less-equal', ms: MSAA, bl: mkBl('src-alpha', 'one-minus-src-alpha', 'one') }],
+          ['instGlass', mnL, worldMod, 'vs_inst_glass', 'fs_glass', { vb: [cubeV, instV], cull: 'back', df: 'depth24plus', dw: false, dc: 'less-equal', ms: MSAA, bl: mkBl('src-alpha', 'one-minus-src-alpha', 'one') }],
           ['skinWorld', sMnL, worldMod, 'vs_skinned', 'fs_main', { vb: [skinV], cull: 'back', df: 'depth24plus', ms: MSAA }],
           ['wisp', shL, worldMod, 'vs_wisp', 'fs_wisp', { vb: [wispV], df: 'depth24plus', dw: false, dc: 'less-equal', ms: MSAA, bl: mkBl('src-alpha', 'one-minus-src-alpha', 'one') }],
           ['vm', mnL, worldMod, 'vs_main', 'fs_viewmodel', { vb: [cubeV, instV], cull: 'back', df: 'depth24plus', ms: MSAA }],
@@ -1598,6 +1607,7 @@ function _snap_runtime_js()::String
       drawMeshes(wp, gpu.pipes.meshWorld, gpu.mainBg, false);
       drawSkinned(wp, gpu.pipes.skinWorld, gpu.mainBg);
       drawMeshes(wp, gpu.pipes.meshGlass, gpu.mainBg, false);
+      if (instC > 0) drawInst(wp, gpu.pipes.instGlass, gpu.mainBg, B.inst, instC);
       if (wispC > 0) {
         wp.setPipeline(gpu.pipes.wisp);
         wp.setBindGroup(0, gpu.shadowBg);

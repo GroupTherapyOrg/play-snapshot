@@ -22,10 +22,18 @@ MAT_NAMES = {
     7: "MAT_LADDER",
     8: "MAT_BLUE_CORR",
     9: "MAT_PROP",
+    10: "MAT_GLASS",
 }
 
 
 def replace_function(src, func_name, new_body):
+    base = func_name.rstrip("!")
+    # Remove any prior chunk helpers emitted before func_name so re-syncing is 100% idempotent
+    chunk_pat = re.compile(
+        rf"(?:@noinline\n)?function {re.escape(base)}_p\d+!\([^)]*\)::Nothing\n.*?\nend\n\n?",
+        re.DOTALL,
+    )
+    src = chunk_pat.sub("", src)
     pattern = re.compile(
         rf"function {re.escape(func_name)}\([^)]*\)::Nothing\n.*?\nend\n",
         re.DOTALL,
@@ -37,13 +45,48 @@ def replace_function(src, func_name, new_body):
 
 
 def gen_map_fn(fn_name, mspec):
+    colliders = mspec["colliders"]
+    CHUNK = 60
+    base = fn_name.rstrip("!")
+    parts = []
+    if len(colliders) > CHUNK:
+        n_chunks = (len(colliders) + CHUNK - 1) // CHUNK
+        for ci in range(n_chunks):
+            sub = colliders[ci * CHUNK : (ci + 1) * CHUNK]
+            clines = [
+                "@noinline",
+                f"function {base}_p{ci + 1}!(st::SnapSimState)::Nothing",
+            ]
+            for (x0, x1, y0, y1, z0, z1, mat) in sub:
+                mname = MAT_NAMES[int(mat)]
+                clines.append(
+                    f"    _add_aabb!(st, {x0:7.3f}, {x1:7.3f}, {y0:6.3f}, {y1:6.3f}, {z0:7.3f}, {z1:7.3f}, {mname})"
+                )
+            clines.append("    return nothing")
+            clines.append("end\n")
+            parts.append("\n".join(clines))
+        lines = [
+            f"function {fn_name}(st::SnapSimState)::Nothing",
+            "    st.brush_count = Int32(0)",
+            f"    st.arena_hx = {mspec['arena_hx']:.1f}",
+            f"    st.arena_hz = {mspec['arena_hz']:.1f}",
+        ]
+        for ci in range(n_chunks):
+            lines.append(f"    {base}_p{ci + 1}!(st)")
+        for fi, (fx, fy, fz) in enumerate(mspec["dom_flags"], 1):
+            lines.append(f"    _set_flag!(st, Int32({fi}), {fx:.3f}, {fy:.3f}, {fz:.3f})")
+        lines.append("    return nothing")
+        lines.append("end\n")
+        parts.append("\n".join(lines))
+        return "\n".join(parts)
+
     lines = [
         f"function {fn_name}(st::SnapSimState)::Nothing",
         "    st.brush_count = Int32(0)",
         f"    st.arena_hx = {mspec['arena_hx']:.1f}",
         f"    st.arena_hz = {mspec['arena_hz']:.1f}",
     ]
-    for (x0, x1, y0, y1, z0, z1, mat) in mspec["colliders"]:
+    for (x0, x1, y0, y1, z0, z1, mat) in colliders:
         mname = MAT_NAMES[int(mat)]
         lines.append(
             f"    _add_aabb!(st, {x0:7.3f}, {x1:7.3f}, {y0:6.3f}, {y1:6.3f}, {z0:7.3f}, {z1:7.3f}, {mname})"

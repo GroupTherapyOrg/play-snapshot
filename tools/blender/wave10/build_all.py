@@ -61,20 +61,26 @@ def main():
                 verify_exterior_terrain=True,
             )
 
+    if only_map and os.path.exists(SPEC_OUT_SCRATCH):
+        with open(SPEC_OUT_SCRATCH, "r") as f:
+            existing = json.load(f)
+        merged_maps = existing.get("maps", {})
+        merged_maps.update(all_specs)
+        all_specs = merged_maps
+
     payload = {
         "version": 2,
         "collider_format": "[x0, x1, y0, y1, z0, z1, mat]",
         "nav_edge_indexing": "0-based",
         "maps": all_specs,
     }
-    if not only_map:
-        with open(SPEC_OUT_SCRATCH, "w") as f:
+    with open(SPEC_OUT_SCRATCH, "w") as f:
+        json.dump(payload, f, indent=2)
+    print(f"[Wave10] Wrote {SPEC_OUT_SCRATCH}")
+    if not spec_only:
+        with open(SPEC_OUT_REPO, "w") as f:
             json.dump(payload, f, indent=2)
-        print(f"[Wave10] Wrote {SPEC_OUT_SCRATCH}")
-        if not spec_only:
-            with open(SPEC_OUT_REPO, "w") as f:
-                json.dump(payload, f, indent=2)
-            print(f"[Wave10] Synced {SPEC_OUT_REPO}")
+        print(f"[Wave10] Synced {SPEC_OUT_REPO}")
 
 
 if __name__ == "__main__":

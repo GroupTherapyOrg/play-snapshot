@@ -45,6 +45,7 @@ COL_WOOD      = 6   # Penetrable
 COL_LADDER    = 7   # Climbable
 COL_BLUE_CORR = 8   # Penetrable
 COL_PROP      = 9   # Solid non-penetrable
+COL_GLASS     = 10  # Breakable shoot-through architectural glass
 
 # World (x, y, z) -> SnapMeshBuilder Z-mirrored coordinate
 W = lambda x, y, z: (x, y, -z)

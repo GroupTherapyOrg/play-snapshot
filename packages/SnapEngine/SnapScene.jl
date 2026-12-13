@@ -531,6 +531,46 @@ function snap_spawn_casing!(
     return nothing
 end
 
+function snap_spawn_glass_shatter!(
+    rs::SnapRenderState,
+    gx::Float32, gy::Float32, gz::Float32,
+)::Nothing
+    k = Int32(0)
+    while k < Int32(20)
+        ang = _rs_rand01!(rs) * 6.2831855f0
+        spd = 1.6f0 + _rs_rand01!(rs) * 3.8f0
+        r_vy = _rs_rand01!(rs)
+        r_pit = _rs_rand01!(rs)
+        r_sz = _rs_rand01!(rs)
+        idx = _alloc_particle_slot!(rs)
+        @inbounds begin
+            rs.p_active[idx]  = Int32(1)
+            rs.p_kind[idx]    = PARTICLE_SPARK
+            rs.p_x[idx]       = gx + cos(ang) * (0.08f0 + r_sz * 0.25f0)
+            rs.p_y[idx]       = gy + (r_vy - 0.5f0) * 0.65f0
+            rs.p_z[idx]       = gz + sin(ang) * (0.08f0 + r_sz * 0.25f0)
+            rs.p_vx[idx]      = cos(ang) * spd
+            rs.p_vy[idx]      = 0.8f0 + r_vy * 2.8f0
+            rs.p_vz[idx]      = sin(ang) * spd
+            rs.p_yaw[idx]     = ang
+            rs.p_pitch[idx]   = r_pit * 3.1415927f0
+            rs.p_vyaw[idx]    = (r_sz - 0.5f0) * 14.0f0
+            rs.p_vpitch[idx]  = (r_vy - 0.5f0) * 16.0f0
+            rs.p_sx[idx]      = 0.018f0 + r_sz * 0.028f0
+            rs.p_sy[idx]      = 0.004f0
+            rs.p_sz[idx]      = 0.022f0 + r_vy * 0.032f0
+            rs.p_r[idx]       = 0.72f0
+            rs.p_g[idx]       = 0.86f0
+            rs.p_b[idx]       = 0.92f0
+            rs.p_mat[idx]     = 17.0f0
+            rs.p_ttl[idx]     = 0.55f0 + r_sz * 0.35f0
+            rs.p_max_ttl[idx] = 0.90f0
+        end
+        k += Int32(1)
+    end
+    return nothing
+end
+
 function snap_spawn_impact!(
     rs::SnapRenderState,
     ix::Float32, iy::Float32, iz::Float32,
@@ -2616,6 +2656,9 @@ function snap_build_render_frame!(
     end
 
     # 2. Consume one-shot VFX events + update sway, bolt timer + delayed sniper casing, airstrike jet, explosions, particles
+    if st.ev_glass_break > Int32(0)
+        snap_spawn_glass_shatter!(rs, Float32(st.ev_glass_x), Float32(st.ev_glass_y), Float32(st.ev_glass_z))
+    end
     if !in_killcam && st.ev_shot > Int32(0)
         if st.ev_shot == Int32(2)
             # Sniper brass casing ejects mid bolt-cycle (only when mag still has rounds so 5th shot never drops phantom casing!)
@@ -3180,6 +3223,21 @@ function snap_build_render_frame!(
 
     # Cutoff: everything pushed before here casts directional PCF shadows; decals, soft rings, tracers & particles do not
     rs.shadow_cast_count = rs.inst_count
+
+    # Dynamic Breakable Architectural Glass Panes (rendered via instGlass Fresnel shader; vanish on shatter!)
+    gi_b = Int32(1)
+    nb_g = st.brush_count
+    while gi_b <= nb_g
+        @inbounds if st.b_mat[gi_b] == MAT_GLASS
+            _push_inst!(
+                rs,
+                Float32(st.b_cx[gi_b]), Float32(st.b_cy[gi_b]), Float32(st.b_cz[gi_b]), 0.0f0,
+                Float32(st.b_hx[gi_b]), Float32(st.b_hy[gi_b]), Float32(st.b_hz[gi_b]), 0.0f0,
+                0.44f0, 0.58f0, 0.68f0, 13.0f0,
+            )
+        end
+        gi_b += Int32(1)
+    end
 
     # Surface-aligned bullet holes & grenade scorch decals (64-slot ring buffer, matte non-shadow)
     di_r = Int32(1)

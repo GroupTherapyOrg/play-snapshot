@@ -73,6 +73,9 @@ fn getMapTheme() -> i32 {
 // ---- PASS 1: 2048x2048 DIRECTIONAL SUN SHADOW MAP ----
 @vertex
 fn vs_shadow(inp : VSIn) -> @builtin(position) vec4<f32> {
+  if (i32(inp.iColMat.w + 0.5) == 13) {
+    return vec4<f32>(2.0, 2.0, 2.0, 1.0);
+  }
   let xf = instTransform(inp.pos, inp.norm, inp.iPosYaw, inp.iSclPit);
   return u.lightViewProj * vec4<f32>(xf[0], 1.0);
 }
@@ -159,18 +162,18 @@ fn fs_sky(inp : SkyOut) -> @location(0) vec4<f32> {
   var cloudOpac = 0.80;
 
   if (theme == 1) {
-    // Theme 1: Concourse / Terminal (bright crisp sunlit blue alpine airport sky + scattered cumulus)
-    zenith    = vec3<f32>(0.09, 0.33, 0.74);
-    upperSky  = vec3<f32>(0.22, 0.50, 0.84);
-    midBand   = vec3<f32>(0.50, 0.72, 0.91);
-    horizon   = vec3<f32>(0.74, 0.84, 0.94);
-    ground    = vec3<f32>(0.28, 0.31, 0.36);
-    cloudBase = vec3<f32>(0.68, 0.74, 0.82);
-    cloudLit  = vec3<f32>(1.88, 1.86, 1.78);
-    veilTint  = vec3<f32>(0.74, 0.86, 0.98);
-    haloTint  = vec3<f32>(1.32, 1.26, 1.14);
-    diskTint  = vec3<f32>(2.22, 2.10, 1.88);
-    cloudOpac = 0.46;
+    // Theme 1: Concourse / Terminal (authentic MW2 brooding overcast Moscow silver-slate storm sky + cool mist!)
+    zenith    = vec3<f32>(0.24, 0.30, 0.38);
+    upperSky  = vec3<f32>(0.36, 0.42, 0.50);
+    midBand   = vec3<f32>(0.54, 0.59, 0.64);
+    horizon   = vec3<f32>(0.69, 0.72, 0.75);
+    ground    = vec3<f32>(0.24, 0.27, 0.30);
+    cloudBase = vec3<f32>(0.42, 0.46, 0.52);
+    cloudLit  = vec3<f32>(1.14, 1.16, 1.18);
+    veilTint  = vec3<f32>(0.68, 0.72, 0.76);
+    haloTint  = vec3<f32>(0.96, 0.96, 0.94);
+    diskTint  = vec3<f32>(1.35, 1.32, 1.26);
+    cloudOpac = 0.84;
   } else if (theme == 2) {
     // Theme 2: Boneyard / Scrapyard (moody gunmetal cloud decks backlit by scorching amber desert dusk)
     zenith    = vec3<f32>(0.11, 0.16, 0.31);
@@ -275,12 +278,35 @@ fn fs_sky(inp : SkyOut) -> @location(0) vec4<f32> {
 @vertex
 fn vs_main(inp : VSIn) -> VSOut {
   var out : VSOut;
+  if (i32(inp.iColMat.w + 0.5) == 13) {
+    out.clipPos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    return out;
+  }
   let xf = instTransform(inp.pos, inp.norm, inp.iPosYaw, inp.iSclPit);
   out.clipPos   = u.viewProj * vec4<f32>(xf[0], 1.0);
   out.worldPos  = xf[0];
   out.worldNorm = xf[1];
   out.color     = inp.iColMat.rgb;
   out.matId     = inp.iColMat.w;
+  out.localPos  = inp.pos;
+  out.hitFlash  = 0.0;
+  out.localNorm = normalize(inp.norm);
+  return out;
+}
+
+@vertex
+fn vs_inst_glass(inp : VSIn) -> VSOut {
+  var out : VSOut;
+  if (i32(inp.iColMat.w + 0.5) != 13) {
+    out.clipPos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    return out;
+  }
+  let xf = instTransform(inp.pos, inp.norm, inp.iPosYaw, inp.iSclPit);
+  out.clipPos   = u.viewProj * vec4<f32>(xf[0], 1.0);
+  out.worldPos  = xf[0];
+  out.worldNorm = xf[1];
+  out.color     = inp.iColMat.rgb;
+  out.matId     = 13.0;
   out.localPos  = inp.pos;
   out.hitFlash  = 0.0;
   out.localNorm = normalize(inp.norm);
@@ -616,8 +642,10 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
       base *= (1.0 - baseGrime);
     }
     metallic = 0.0;
-    // Concourse (MW2 Terminal) rooftop membrane vs interior polished terrazzo vs exterior airport tarmac
-    if (theme == 1 && useShadow && Ngeom.y > 0.85 && wp.y >= 7.2) {
+    // Concourse (MW2 Terminal) rooftop membrane vs interior polished marble/terrazzo vs exterior airport tarmac
+    let inTermUpperFloor = (wp.y > 2.6 && wp.y < 4.8 && ((wp.x < 6.55) || (wp.x < 10.6 && wp.z < -13.6)));
+    let inTermLowerLounge = (wp.y < 1.2 && wp.x >= 14.5 && wp.x < 46.0 && wp.z < -13.6 && wp.z > -41.0);
+    if (theme == 1 && useShadow && Ngeom.y > 0.85 && wp.y >= 6.55) {
       // Commercial single-ply TPO/EPDM roof membrane: clean subtle roll seams, low-contrast weathering
       let rollU = abs(fract(wp.x / 2.6) - 0.5);
       let rollSeam = smoothstep(0.484, 0.497, rollU);
@@ -625,24 +653,26 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
       base = vLin * (0.88 + 0.16 * roofDust) * (1.0 - rollSeam * 0.16);
       roughness = clamp(0.66 + roofDust * 0.16, 0.58, 0.86);
       N = normalize(mix(Ngeom, N, 0.16));
-    } else if (theme == 1 && useShadow && Ngeom.y > 0.85 && (wp.x < 5.0 || wp.z < -16.8) && inp.color.r > 0.40) {
+    } else if (theme == 1 && useShadow && Ngeom.y > 0.85 && (inTermUpperFloor || inTermLowerLounge) && inp.color.r > 0.34) {
       isConcourseFloor = true;
-      let tileU = abs(fract(wp.x / 1.25) - 0.5);
-      let tileV = abs(fract(wp.z / 1.25) - 0.5);
-      let tileEdge = smoothstep(0.478, 0.496, max(tileU, tileV));
-      let tileId = floor(wp.xz / 1.25);
-      let tileVar = (hash21(tileId) - 0.5) * 0.07;
+      let tileSz = select(1.20, 0.90, inTermLowerLounge);
+      let tileU = abs(fract(wp.x / tileSz) - 0.5);
+      let tileV = abs(fract(wp.z / tileSz) - 0.5);
+      let tileEdge = smoothstep(0.478, 0.497, max(tileU, tileV));
+      let tileId = floor(wp.xz / tileSz);
+      let tileVar = (hash21(tileId) - 0.5) * 0.045;
+      let vein = smoothstep(0.56, 0.86, fbm2_fast(wp.xz * 1.65 + vec2<f32>(tileVar * 14.0, 3.2))) * 0.075;
       let aggA = vnoise2(wp.xz * 22.0);
-      let aggB = vnoise2(wp.xz * 54.0 + vec2<f32>(11.3, 4.7));
-      let chipDark = smoothstep(0.74, 0.90, aggA) * 0.08;
-      let chipLite = smoothstep(0.76, 0.92, aggB) * 0.08;
+      let chipDark = smoothstep(0.74, 0.90, aggA) * 0.05;
       let scuff = fbm2_fast(wp.xz * 0.35 + vec2<f32>(3.1, 7.4));
-      base = clamp(vLin * (0.96 + 0.06 * texLin) * (1.0 + tileVar * 0.7 - chipDark * 0.65 + chipLite * 0.65), vec3<f32>(0.02), vec3<f32>(0.92));
-      base = mix(base, vec3<f32>(0.34, 0.33, 0.31), tileEdge * 0.38);
-      roughness = clamp(0.24 + scuff * 0.08 + tileEdge * 0.30, 0.22, 0.54);
-      metallic = tileEdge * 0.22;
+      let inWarmTravertine = inTermLowerLounge && (wp.x > 21.8 && wp.x < 40.5 && wp.z > -32.2 && wp.z < -16.2);
+      let zoneTint = select(vec3<f32>(1.0, 1.0, 1.0), vec3<f32>(1.09, 1.04, 0.94), inWarmTravertine);
+      base = clamp(vLin * zoneTint * (0.95 + 0.06 * texLin) * (1.0 + tileVar * 0.65 - vein - chipDark * 0.45), vec3<f32>(0.02), vec3<f32>(0.90));
+      base = mix(base, vec3<f32>(0.30, 0.30, 0.29), tileEdge * 0.38);
+      roughness = clamp(0.28 + scuff * 0.10 + tileEdge * 0.28, 0.24, 0.58);
+      metallic = tileEdge * 0.14;
       N = normalize(mix(Ngeom, N, 0.025));
-    } else if (theme == 1 && useShadow && Ngeom.y > 0.85 && wp.x >= 5.0 && wp.z >= -16.8) {
+    } else if (theme == 1 && useShadow && Ngeom.y > 0.85 && !(inTermUpperFloor || inTermLowerLounge)) {
       // Concourse exterior weathered airport tarmac: 4m expansion joints, tar seams, subtle tire skids
       let slabU = abs(fract(wp.x * 0.25) - 0.5);
       let slabV = abs(fract(wp.z * 0.25) - 0.5);
@@ -1109,7 +1139,7 @@ fn fs_glass(inp : VSOut) -> @location(0) vec4<f32> {
 
   let R = reflect(-V, N);
   let skyZenith = select(
-    select(vec3<f32>(0.36, 0.52, 0.78), vec3<f32>(0.32, 0.56, 0.88), theme == 1),
+    select(vec3<f32>(0.36, 0.52, 0.78), vec3<f32>(0.46, 0.52, 0.58), theme == 1),
     vec3<f32>(0.50, 0.56, 0.68),
     theme == 2
   );

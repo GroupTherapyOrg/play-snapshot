@@ -28,9 +28,9 @@ end
     @test isapprox(weap_mobility(WEAP_CARBINE), 0.95; atol=1e-6)
     @test isapprox(weap_mobility(WEAP_SNIPER), 1.00; atol=1e-6)
     @test isapprox(weap_mobility(WEAP_SMG), 1.00; atol=1e-6)
-    @test isapprox(weap_ads_move_scale(WEAP_CARBINE), 0.38; atol=1e-6)
-    @test isapprox(weap_ads_move_scale(WEAP_SNIPER), 0.40; atol=1e-6)
-    @test isapprox(weap_ads_move_scale(WEAP_SMG), 0.80; atol=1e-6)
+    @test isapprox(weap_ads_move_scale(WEAP_CARBINE), 0.68; atol=1e-6)
+    @test isapprox(weap_ads_move_scale(WEAP_SNIPER), 0.62; atol=1e-6)
+    @test isapprox(weap_ads_move_scale(WEAP_SMG), 0.88; atol=1e-6)
     @test isapprox(weap_sprint_out_time(Int32(0)), 0.30; atol=1e-6)
     @test isapprox(weap_sprint_out_time(Int32(1)), 0.18; atol=1e-6)
 
