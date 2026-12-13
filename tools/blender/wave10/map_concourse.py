@@ -20,7 +20,7 @@ from common import (
     IN_BLENDER, W, MapBuilder, weather_fn, alum_fn, smoothstep,
     MAT_SAND, MAT_CONC, MAT_RUST, MAT_HAZARD, MAT_STEEL, MAT_OLIVE,
     MAT_BLUE, MAT_GUNMET, MAT_CLOTH, MAT_GLASS, MAT_WOOD_M, MAT_DRUM,
-    MAT_POLYMER, MAT_ARCH, MAT_STRUCT, MAT_EMISS,
+    MAT_POLYMER, MAT_ARCH, MAT_STRUCT, MAT_EMISS, MAT_SIGN, MAT_SCREEN, atlas_uv,
     COL_CONC, COL_CORR, COL_STEEL, COL_WOOD, COL_BLUE_CORR, COL_PROP, COL_LADDER, COL_GLASS,
 )
 from terminal_placements import PLACEMENTS
@@ -109,8 +109,8 @@ def _add_diag_wall(m, x0, z0, x1, z1, y0, y1, thick, color, mesh_mat, col_mat=No
             t1 = (i + 1) / float(col_segs)
             mx = x0 + dx * 0.5 * (t0 + t1)
             mz = z0 + dz * 0.5 * (t0 + t1)
-            hx = 0.5 * abs(dx) / col_segs + 0.5 * thick
-            hz = 0.5 * abs(dz) / col_segs + 0.5 * thick
+            hx = max(0.5 * abs(dx) / col_segs + 0.03, 0.5 * thick * abs(dz) / L)
+            hz = max(0.5 * abs(dz) / col_segs + 0.03, 0.5 * thick * abs(dx) / L)
             m.col(mx - hx, mx + hx, y0, y1, mz - hz, mz + hz, col_mat, label=f"{label}_{i}")
 
 
@@ -136,6 +136,67 @@ def _lpt(cx, y0, cz, yaw, lx, ly, lz):
     """Transform local (lx along length, ly up, lz across width) by game yaw around Y into W() Blender coords."""
     c, s = math.cos(yaw), math.sin(yaw)
     return W(cx + lx * c - lz * s, y0 + ly, cz + lx * s + lz * c)
+
+
+# Precomputed UV rectangles inside 2048x2048 terminal_signage_atlas.png (4x4 512px tiles)
+UV_FIDS_WALL    = atlas_uv(0, 0, 0.00, 0.00, 1.00, 1.00, pad_px=4.0)
+UV_FIDS_COL     = atlas_uv(1, 0, 0.00, 0.00, 1.00, 1.00, pad_px=4.0)
+UV_BT_SIGN      = atlas_uv(2, 0, 0.00, 0.00, 1.00, 0.485, pad_px=4.0)
+UV_BT_MENU      = atlas_uv(2, 0, 0.00, 0.505, 1.00, 1.00, pad_px=4.0)
+UV_TRAUBE_SIGN  = atlas_uv(3, 0, 0.00, 0.00, 1.00, 0.34, pad_px=4.0)
+UV_TRAUBE_P0    = atlas_uv(3, 0, 0.02, 0.36, 0.33, 0.99, pad_px=3.0)
+UV_TRAUBE_P1    = atlas_uv(3, 0, 0.345, 0.36, 0.655, 0.99, pad_px=3.0)
+UV_TRAUBE_P2    = atlas_uv(3, 0, 0.67, 0.36, 0.98, 0.99, pad_px=3.0)
+UV_SEC_BANNER   = atlas_uv(0, 1, 0.00, 0.00, 1.00, 0.49, pad_px=4.0)
+UV_GATES_DIR    = atlas_uv(0, 1, 0.00, 0.51, 1.00, 0.77, pad_px=4.0)
+UV_INFO_SIGN    = atlas_uv(0, 1, 0.00, 0.78, 1.00, 1.00, pad_px=4.0)
+UV_KASIMIRA_HDR = atlas_uv(1, 1, 0.00, 0.00, 1.00, 0.29, pad_px=4.0)
+UV_KASIMIRA_AD  = atlas_uv(1, 1, 0.00, 0.31, 1.00, 1.00, pad_px=4.0)
+UV_LENIN_BAR    = atlas_uv(2, 1, 0.00, 0.00, 1.00, 0.31, pad_px=4.0)
+UV_MOSCOW_ART   = atlas_uv(2, 1, 0.00, 0.33, 1.00, 1.00, pad_px=4.0)
+UV_XRAY_SCAN    = atlas_uv(3, 1, 0.00, 0.00, 1.00, 0.49, pad_px=4.0)
+UV_CHECKIN_SCR  = atlas_uv(3, 1, 0.00, 0.51, 1.00, 1.00, pad_px=4.0)
+UV_FLUGRUGER    = atlas_uv(0, 2, 0.00, 0.00, 1.00, 0.48, pad_px=4.0)
+UV_POLICE_DOOR  = atlas_uv(0, 2, 0.00, 0.51, 1.00, 1.00, pad_px=4.0)
+UV_LD3_STENCIL  = atlas_uv(1, 2, 0.00, 0.00, 1.00, 1.00, pad_px=4.0)
+UV_COCKPIT_MFD  = atlas_uv(2, 2, 0.00, 0.00, 1.00, 0.49, pad_px=4.0)
+UV_COCKPIT_EICAS = atlas_uv(2, 2, 0.00, 0.51, 1.00, 1.00, pad_px=4.0)
+UV_BT_MENU_L    = atlas_uv(2, 0, 0.01, 0.50, 0.58, 0.99, pad_px=3.0)
+UV_BT_MENU_R    = atlas_uv(2, 0, 0.56, 0.50, 0.99, 0.99, pad_px=3.0)
+UV_FLY_MOSCOW   = atlas_uv(3, 2, 0.00, 0.00, 0.485, 1.00, pad_px=4.0)
+UV_OREL_WATCH   = atlas_uv(3, 2, 0.51, 0.00, 1.00, 1.00, pad_px=4.0)
+UV_PIC_ALPS     = atlas_uv(0, 3, 0.01, 0.01, 0.485, 0.485, pad_px=3.0)
+UV_PIC_JET      = atlas_uv(0, 3, 0.515, 0.01, 0.99, 0.485, pad_px=3.0)
+UV_PIC_WORLD    = atlas_uv(0, 3, 0.01, 0.515, 0.485, 0.99, pad_px=3.0)
+UV_PIC_BASIL    = atlas_uv(0, 3, 0.515, 0.515, 0.99, 0.99, pad_px=3.0)
+UV_MAG_WALL     = atlas_uv(1, 3, 0.00, 0.00, 1.00, 1.00, pad_px=4.0)
+UV_TERM_MAP     = atlas_uv(2, 3, 0.00, 0.00, 1.00, 0.65, pad_px=4.0)
+UV_EMERG_EXIT   = atlas_uv(2, 3, 0.00, 0.67, 1.00, 1.00, pad_px=4.0)
+UV_DANGER_FUEL  = atlas_uv(3, 3, 0.00, 0.00, 1.00, 0.49, pad_px=4.0)
+UV_GATE6_SIGN   = atlas_uv(3, 3, 0.00, 0.51, 1.00, 1.00, pad_px=4.0)
+
+
+def _add_sign_panel(b, cx, cy, cz, w, h, normal_xz, uv_rect, mat_id=MAT_SIGN, boost=0.82,
+                    frame_col=None, frame_pad=0.055, double_sided=False):
+    """Mount a crisp UV-mapped signage/art/FIDS quad facing outward normal_xz=(nx, nz) with optional 3D bezel."""
+    nx, nz = normal_xz
+    ln = math.hypot(nx, nz)
+    if ln < 1e-6:
+        return
+    nx, nz = nx / ln, nz / ln
+    # Viewer looking along -N sees right vector R = up x N = (nz, 0, -nx) in WebGPU right-handed world space
+    rx, rz = nz, -nx
+    hw, hh = 0.5 * w, 0.5 * h
+    bl = (cx - hw * rx, cy - hh, cz - hw * rz)
+    br = (cx + hw * rx, cy - hh, cz + hw * rz)
+    tr = (cx + hw * rx, cy + hh, cz + hw * rz)
+    tl = (cx - hw * rx, cy + hh, cz - hw * rz)
+    b.add_uv_quad(W(*bl), W(*br), W(*tr), W(*tl), uv_rect, mat_id=mat_id, boost=boost, double_sided=double_sided)
+    if frame_col is not None:
+        yaw_f = math.atan2(-nx, nz)  # local X aligns with R=(nz,0,-nx), local Z aligns with N=(nx,0,nz)
+        bx = cx - nx * 0.028
+        bz = cz - nz * 0.028
+        _add_rbox(b, bx, cy, bz, hw + frame_pad, hh + frame_pad, 0.024, frame_col, MAT_STRUCT, yaw=yaw_f, bevel=0.008)
 
 
 # ==============================================================================
@@ -177,23 +238,12 @@ def _add_grooved_column(m, cx, cz, y0, y1, w=1.78, marble_base=False, fids=False
         y = yn
         idx += 1
     if fids:
-        # Dual dark-navy LCD Flight Status FIDS monitors with restrained legible luminance (zero white blowout!)
+        # Dual crisp backlit "myxa AIR" 16-row Flight Status FIDS monitors (2048x2048 atlas MAT_SCREEN!)
         fy = y0 + (4.55 if marble_base else 3.20)
         for sx in (-1.0, 1.0):
             fx = cx + sx * (hw + 0.10)
             m.b.add_box(W(fx, fy, cz), (0.08, 1.26, 0.78), (0.08, 0.09, 0.11), MAT_POLYMER, bevel=0.015)
-            # Dark navy LCD screen recessed backing
-            m.b.add_box(W(fx + sx * 0.075, fy - 0.02, cz), (0.014, 1.14, 0.70), (0.04, 0.07, 0.12), MAT_POLYMER)
-            # Restrained blue header bar (myxa airlines / Departures)
-            m.b.add_box(W(fx + sx * 0.086, fy + 1.02, cz), (0.012, 0.10, 0.68), (0.18, 0.48, 0.82), MAT_EMISS)
-            # Multi-column crisp flight number, destination & status rows (restrained 0.55..0.82 emissive!)
-            for r in range(9):
-                ry = fy + 0.80 - r * 0.205
-                col_st = (0.24, 0.76, 0.36) if r in (2, 6) else ((0.84, 0.30, 0.18) if r % 3 == 0 else (0.82, 0.66, 0.24))
-                m.b.add_box(W(fx + sx * 0.086, ry, cz - 0.46), (0.010, 0.026, 0.16), (0.76, 0.78, 0.80), MAT_EMISS)
-                m.b.add_box(W(fx + sx * 0.086, ry, cz - 0.06), (0.010, 0.026, 0.22), (0.68, 0.72, 0.76), MAT_EMISS)
-                m.b.add_box(W(fx + sx * 0.086, ry, cz + 0.28), (0.010, 0.026, 0.10), (0.80, 0.68, 0.30), MAT_EMISS)
-                m.b.add_box(W(fx + sx * 0.086, ry, cz + 0.52), (0.010, 0.026, 0.13), col_st, MAT_EMISS)
+            _add_sign_panel(m.b, fx + sx * 0.088, fy, cz, 1.42, 2.34, (sx, 0.0), UV_FIDS_COL, mat_id=MAT_SCREEN, boost=0.72)
 
 def _add_uld_crate(b, cx, y0, cz, L, Wd, H, yaw, variant=0):
     """Authentic MW2 45-degree chamfered LD3 air-freight ULD container (riveted aluminum rails, stencil placard)."""
@@ -213,7 +263,7 @@ def _add_uld_crate(b, cx, y0, cz, L, Wd, H, yaw, variant=0):
         ( hx,      H - 0.04),
         (-hx,      H - 0.04),
     ]
-    z_a, z_b = -hz + 0.03, hz - 0.03
+    z_a, z_b = -hz + 0.044, hz - 0.044
     ring_a = [bm.verts.new(_lpt(cx, y0, cz, yaw, px, py, z_a)) for (px, py) in prof]
     ring_b = [bm.verts.new(_lpt(cx, y0, cz, yaw, px, py, z_b)) for (px, py) in prof]
     n = len(prof)
@@ -225,20 +275,21 @@ def _add_uld_crate(b, cx, y0, cz, L, Wd, H, yaw, variant=0):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     b._finalize_bm(bm, c_body, MAT_STRUCT, smooth_deg=18.0)
 
-    # Contrasting flush 5-sided chamfered door panels matching the 45-deg LD3 hull profile!
-    ins = 0.125
-    ch_in = max(0.08, ch - 0.03)
+    # Contrasting recessed 5-sided chamfered door panels strictly BETWEEN hull (hz-0.03) and rails (hz) — ZERO Z-fighting!
+    ins = 0.155
+    ch_in = max(0.10, ch + 0.02)
     prof_p = [
-        (-hx + ins,         0.11),
-        ( hx - ins - ch_in, 0.11),
-        ( hx - ins,         0.11 + ch_in),
-        ( hx - ins,         H - 0.12),
-        (-hx + ins,         H - 0.12),
+        (-hx + ins,         0.14),
+        ( hx - ins - ch_in, 0.14),
+        ( hx - ins,         0.14 + ch_in),
+        ( hx - ins,         H - 0.15),
+        (-hx + ins,         H - 0.15),
     ]
+    c_yaw, s_yaw = math.cos(yaw), math.sin(yaw)
     for sz in (-1.0, 1.0):
         bmp = bmesh.new()
-        za_p = sz * (hz - 0.014)
-        zb_p = sz * (hz + 0.012)
+        za_p = sz * (hz - 0.038)
+        zb_p = sz * (hz - 0.012)
         if za_p > zb_p:
             za_p, zb_p = zb_p, za_p
         ra_p = [bmp.verts.new(_lpt(cx, y0, cz, yaw, px, py, za_p)) for (px, py) in prof_p]
@@ -250,12 +301,15 @@ def _add_uld_crate(b, cx, y0, cz, L, Wd, H, yaw, variant=0):
             bmp.faces.new((ra_p[k], ra_p[kn], rb_p[kn], rb_p[k]))
         bmesh.ops.recalc_face_normals(bmp, faces=bmp.faces)
         b._finalize_bm(bmp, c_side, MAT_STRUCT, smooth_deg=12.0)
-        # White EPN 2009 LN cargo stencil placard + dark text bar lines
-        p_lbl = _lpt(cx, y0, cz, yaw, -0.10, H - 0.32, sz * (hz + 0.018))
-        b.add_box(p_lbl, (hx * 0.44, 0.14, 0.012), (0.90, 0.90, 0.88), MAT_ARCH, rot_xyz=(0.0, yaw, 0.0))
-        for dy_t, w_t in ((0.045, 0.34), (-0.015, 0.28), (-0.068, 0.22)):
-            p_tx = _lpt(cx, y0, cz, yaw, -0.10, H - 0.32 + dy_t, sz * (hz + 0.022))
-            b.add_box(p_tx, (hx * w_t, 0.016, 0.008), c_dark, MAT_POLYMER, rot_xyz=(0.0, yaw, 0.0))
+        # Crisp textured EPN 2009 LN air cargo shipping stencil placard (proud by 0.008m, ZERO overlap with rails!)
+        lx_s = -0.10
+        ly_s = H - 0.42
+        lz_s = sz * (hz - 0.002)
+        wx_s = cx + lx_s * c_yaw - lz_s * s_yaw
+        wz_s = cz + lx_s * s_yaw + lz_s * c_yaw
+        nx_s, nz_s = -sz * s_yaw, sz * c_yaw
+        _add_sign_panel(b, wx_s, y0 + ly_s, wz_s, min(0.95, hx * 0.92), min(0.44, H * 0.30),
+                        (nx_s, nz_s), UV_LD3_STENCIL, mat_id=MAT_SIGN, boost=0.88)
     # Riveted silver aluminum perimeter rails & base forklift skid plate
     fw = 0.052
     _add_rbox(b, cx, y0 + 0.03, cz, hx - 0.45 * ch, 0.03, hz, c_rail, MAT_STEEL, yaw=yaw)
@@ -293,9 +347,15 @@ def _add_police_cruiser(m, cx, cz, yaw=0.0, y0=0.0, label="police_car"):
     bx( 0.00, 0.38, 0.0, 2.54, 0.16, 0.90, c_blk, MAT_STRUCT, 0.02)
     bx( 0.00, 0.66, 0.0, 2.48, 0.24, 0.91, c_wht, MAT_ARCH, 0.035)
     bx( 0.00, 0.68, 0.0, 2.42, 0.085, 0.925, c_blu, MAT_ARCH, 0.01)
-    # Gold/blue Militsiya door emblems & door handles on both sides
+    # Crisp textured МИЛИЦИЯ • 02 AIRPORT POLICE door decals & door handles on both sides
+    c_yp, s_yp = math.cos(yaw), math.sin(yaw)
     for sz in (-0.935, 0.935):
-        bx(-0.18, 0.68, sz, 0.16, 0.14, 0.012, (0.82, 0.72, 0.24), MAT_ARCH, 0.0)
+        sgn_p = 1.0 if sz > 0 else -1.0
+        lz_d = sgn_p * 0.942
+        wx_d = cx - 0.12 * c_yp - lz_d * s_yp
+        wz_d = cz - 0.12 * s_yp + lz_d * c_yp
+        _add_sign_panel(m.b, wx_d, y0 + 0.66, wz_d, 1.56, 0.34, (-sgn_p * s_yp, sgn_p * c_yp),
+                        UV_POLICE_DOOR, mat_id=MAT_SIGN, boost=0.90)
         bx( 0.30, 0.84, sz, 0.09, 0.022, 0.020, c_blk, MAT_POLYMER, 0.0)
         bx(-0.55, 0.84, sz, 0.09, 0.022, 0.020, c_blk, MAT_POLYMER, 0.0)
     # Gently sloped aerodynamic hood & slightly tapered trunk deck
@@ -494,26 +554,76 @@ def _add_organic_conifer(b, cx, y0, cz, height=16.0, radius=3.4, seed=0, tiers=6
 
 
 def _add_atrium_pine_tree(m, cx, cz, y0=3.66):
-    """Iconic MW2 Terminal Giant Indoor Pine Tree inside the central Atrium square concrete planter!"""
-    # Planter curb collider (X: -24.71..-20.87, Z: 3.01..6.66)
-    m.col(cx - 1.92, cx + 1.92, y0, y0 + 0.92, cz - 1.82, cz + 1.82, COL_CONC, label="atrium_planter")
-    m.col(cx - 0.48, cx + 0.48, y0 + 0.92, y0 + 5.20, cz - 0.48, cz + 0.48, COL_WOOD, label="atrium_tree_trunk")
+    """Iconic MW2 Terminal Sculptural Airy Multi-Trunk Indoor Ornamental Pine + Stone Bench Planter + Overhead Lighting Ring!"""
+    m.col(cx - 2.10, cx + 2.10, y0, y0 + 0.92, cz - 2.00, cz + 2.00, COL_CONC, label="atrium_planter")
+    m.col(cx - 0.52, cx + 0.52, y0 + 0.92, y0 + 5.20, cz - 0.52, cz + 0.52, COL_WOOD, label="atrium_tree_trunk")
     if m.spec_only:
         return
-    # Stepped architectural concrete planter curb + dark mulch bed + corner under-shrubs
-    m.b.add_box(W(cx, y0 + 0.44, cz), (1.92, 0.44, 1.82), C_CREAM_WALL, MAT_CONC, bevel=0.03)
-    m.b.add_box(W(cx, y0 + 0.90, cz), (1.98, 0.06, 1.88), C_CONC_EXT, MAT_CONC, bevel=0.02)
-    m.b.add_box(W(cx, y0 + 0.84, cz), (1.68, 0.08, 1.58), (0.18, 0.14, 0.10), MAT_SAND)
-    for bi, (ox, oz) in enumerate([(-1.05, -0.95), (1.05, -0.95), (-1.05, 0.95), (1.05, 0.95)]):
-        _add_organic_bush(m.b, cx + ox, y0 + 0.86, cz + oz, radius=0.52, height=0.58, seed=bi + 1)
-    # Organic multi-whorl indoor pine tree rising 8.2m into the Atrium curved skylight dome!
-    m.b.add_cyl(W(cx, y0 + 0.72, cz), W(cx, y0 + 2.25, cz), 0.24, 0.20, segs=10, color=(0.30, 0.22, 0.16), mat_id=MAT_WOOD_M)
-    _add_organic_conifer(m.b, cx, y0 + 1.48, cz, height=8.2, radius=2.30, seed=7, tiers=10, branches_per_tier=7)
+    # Stepped architectural warm-limestone planter + cantilevered timber seating bench rim + corner uplights
+    m.b.add_box(W(cx, y0 + 0.42, cz), (1.92, 0.42, 1.82), C_CREAM_WALL, MAT_CONC, bevel=0.03)
+    m.b.add_box(W(cx, y0 + 0.88, cz), (2.06, 0.06, 1.96), C_CONC_EXT, MAT_CONC, bevel=0.02)
+    # Warm slatted oak bench ledges on all 4 sides of the planter (MW2 Atrium lounge focal point!)
+    for (bx_o, bz_o, sx_b, sz_b) in [(0.0, -2.02, 1.72, 0.24), (0.0, 2.02, 1.72, 0.24),
+                                      (-2.12, 0.0, 0.24, 1.62), (2.12, 0.0, 0.24, 1.62)]:
+        m.b.add_box(W(cx + bx_o, y0 + 0.48, cz + bz_o), (sx_b, 0.04, sz_b), C_OAK_LIGHT, MAT_WOOD_M, bevel=0.01)
+    m.b.add_box(W(cx, y0 + 0.84, cz), (1.68, 0.08, 1.58), (0.20, 0.15, 0.11), MAT_SAND)
+    for bi, (ox, oz) in enumerate([(-1.12, -1.02), (1.12, -1.02), (-1.12, 1.02), (1.12, 1.02)]):
+        _add_organic_bush(m.b, cx + ox, y0 + 0.86, cz + oz, radius=0.46, height=0.52, seed=bi + 1)
+        m.b.add_cyl(W(cx + ox * 0.85, y0 + 0.88, cz + oz * 0.85), W(cx + ox * 0.85, y0 + 0.96, cz + oz * 0.85),
+                    0.09, 0.07, segs=8, color=(0.94, 0.88, 0.70), mat_id=MAT_EMISS)  # Subtle planter uplights
+    # Open airy sculptural multi-stem ornamental Scots pine: visible warm-bark forked trunks + 7 staggered airy bough clouds!
+    c_bark_hi = (0.38, 0.26, 0.18)
+    c_pine_cols = [(0.16, 0.30, 0.18), (0.21, 0.35, 0.21), (0.14, 0.26, 0.16), (0.24, 0.38, 0.22)]
+    # Main trunk rising gracefully with slight natural curve
+    m.b.add_cyl(W(cx, y0 + 0.72, cz), W(cx + 0.12, y0 + 3.45, cz - 0.08), 0.23, 0.17, segs=10, color=c_bark_hi, mat_id=MAT_WOOD_M)
+    m.b.add_cyl(W(cx + 0.12, y0 + 3.45, cz - 0.08), W(cx - 0.08, y0 + 6.80, cz + 0.14), 0.17, 0.11, segs=10, color=c_bark_hi, mat_id=MAT_WOOD_M)
+    m.b.add_cyl(W(cx - 0.08, y0 + 6.80, cz + 0.14), W(cx + 0.05, y0 + 9.20, cz - 0.04), 0.11, 0.05, segs=8, color=c_bark_hi, mat_id=MAT_WOOD_M)
+    # 6 sculptural spreading secondary bough limbs reaching outward so light filters cleanly through the crown!
+    boughs = [
+        ((0.06, 2.75, -0.04), (-1.45, 3.85, -1.05), 1.45, 0.95, 11),
+        ((0.10, 3.20, -0.06), ( 1.55, 4.30, -0.95), 1.52, 0.98, 23),
+        ((0.08, 3.65, -0.02), ( 0.95, 4.75,  1.42), 1.48, 0.95, 37),
+        ((0.02, 4.45,  0.04), (-1.35, 5.55,  1.15), 1.42, 0.92, 49),
+        ((-0.04, 5.45, 0.10), ( 1.20, 6.60,  0.35), 1.38, 0.90, 61),
+        ((-0.06, 6.20, 0.12), (-0.95, 7.35, -0.85), 1.32, 0.88, 73),
+    ]
+    for bi, (p0, p1, rad_c, h_c, sd_b) in enumerate(boughs):
+        m.b.add_cyl(W(cx + p0[0], y0 + p0[1], cz + p0[2]),
+                    W(cx + p1[0], y0 + p1[1], cz + p1[2]), 0.11, 0.05, segs=8, color=c_bark_hi, mat_id=MAT_WOOD_M)
+        _add_star_bough_whorl(m.b, cx + p1[0], y0 + p1[1] + 0.12, cz + p1[2],
+                              rad_c, rad_c * 0.44, h_c, 0.22, 7, bi * 0.9, sd_b, c_pine_cols[bi % len(c_pine_cols)])
+        _add_star_bough_whorl(m.b, cx + p1[0] * 0.72, y0 + p1[1] + 0.56, cz + p1[2] * 0.72,
+                              rad_c * 0.76, rad_c * 0.36, h_c * 0.78, 0.16, 6, bi * 1.3 + 0.5, sd_b + 5, c_pine_cols[(bi + 1) % len(c_pine_cols)])
+    # Crown top airy umbrella whorl reaching up into the curved skylight
+    _add_star_bough_whorl(m.b, cx + 0.04, y0 + 8.35, cz - 0.04, 1.55, 0.62, 1.10, 0.18, 7, 0.4, 91, c_pine_cols[1])
+    _add_star_bough_whorl(m.b, cx + 0.05, y0 + 9.10, cz - 0.04, 0.95, 0.36, 0.85, 0.12, 6, 1.1, 97, c_pine_cols[3])
+    # Suspended architectural circular dark-steel lighting truss ring framing the Atrium canopy!
+    truss_y = y0 + 7.55
+    truss_r = 3.85
+    n_tr = 16
+    for ti in range(n_tr):
+        a0 = (ti / float(n_tr)) * 2.0 * math.pi
+        a1 = ((ti + 1) / float(n_tr)) * 2.0 * math.pi
+        m.b.add_cyl(W(cx + truss_r * math.cos(a0), truss_y, cz + truss_r * math.sin(a0)),
+                    W(cx + truss_r * math.cos(a1), truss_y, cz + truss_r * math.sin(a1)),
+                    0.075, 0.075, segs=8, color=C_CLAD_DARK, mat_id=MAT_STEEL)
+        if ti % 4 == 0:
+            # Suspension rod up to Atrium dome ceiling + warm spotlight fixture
+            m.b.add_cyl(W(cx + truss_r * math.cos(a0), truss_y, cz + truss_r * math.sin(a0)),
+                        W(cx + truss_r * math.cos(a0), y0 + 11.4, cz + truss_r * math.sin(a0)),
+                        0.03, 0.03, segs=6, color=C_CLAD_DARK, mat_id=MAT_STEEL)
+            m.b.add_box(W(cx + (truss_r - 0.18) * math.cos(a0), truss_y - 0.12, cz + (truss_r - 0.18) * math.sin(a0)),
+                        (0.14, 0.07, 0.14), (0.94, 0.88, 0.72), MAT_EMISS)
 
 
 def _add_xray_bay(m, cx, cz, y0=3.66, label="xray"):
     """Detailed MW2 Security X-Ray baggage conveyor scanner (rollers, lead flaps, CRT, trays) + Metal Detector Arch."""
     m.col(cx - 2.05, cx + 2.05, y0, y0 + 1.28, cz - 0.39, cz + 0.39, COL_STEEL, label=label)
+    # Solid metal detector side pillars (center walkthrough opening 0.96m remains 100% passable!)
+    az_c = cz + (1.35 if cz in (-3.55, 7.00) else -1.35)
+    ax_c = cx - 0.85
+    m.col(ax_c - 0.34, ax_c + 0.34, y0, y0 + 2.38, az_c - 0.64, az_c - 0.48, COL_STEEL, label=f"{label}_md_n")
+    m.col(ax_c - 0.34, ax_c + 0.34, y0, y0 + 2.38, az_c + 0.48, az_c + 0.64, COL_STEEL, label=f"{label}_md_s")
     if m.spec_only:
         return
     c_body = (0.76, 0.78, 0.80)
@@ -538,9 +648,10 @@ def _add_xray_bay(m, cx, cz, y0=3.66, label="xray"):
     for sx in (-0.73, 0.73):
         for sz_f in (-0.22, -0.07, 0.07, 0.22):
             m.b.add_box(W(cx + sx, y0 + 1.06, cz + sz_f), (0.018, 0.25, 0.06), (0.10, 0.11, 0.13), MAT_POLYMER)
-    # Tilted operator X-ray CRT monitor with restrained cyan scan screen + keyboard console
-    m.b.add_box(W(cx + 0.25, y0 + 1.66, cz + 0.24), (0.24, 0.20, 0.18), c_dark, MAT_POLYMER)
-    m.b.add_box(W(cx + 0.25, y0 + 1.67, cz + 0.43), (0.20, 0.15, 0.015), (0.22, 0.62, 0.86), MAT_EMISS)
+    # Operator X-ray CRT monitor with crisp false-color X-RAY SCAN screens facing BOTH South & West approach!
+    m.b.add_box(W(cx + 0.25, y0 + 1.72, cz + 0.10), (0.26, 0.24, 0.26), c_dark, MAT_POLYMER)
+    _add_sign_panel(m.b, cx + 0.25, y0 + 1.72, cz + 0.375, 0.44, 0.34, ( 0.0, 1.0), UV_XRAY_SCAN, mat_id=MAT_SCREEN, boost=0.80)
+    _add_sign_panel(m.b, cx - 0.025, y0 + 1.72, cz + 0.10, 0.44, 0.34, (-1.0, 0.0), UV_XRAY_SCAN, mat_id=MAT_SCREEN, boost=0.80)
     m.b.add_box(W(cx - 0.28, y0 + 1.60, cz + 0.26), (0.22, 0.03, 0.14), (0.16, 0.17, 0.19), MAT_POLYMER)
     # Metal detector arch standing just beside the X-ray lane (walkthrough gap 1.15m!)
     az = cz + (1.35 if cz in (-3.55, 7.00) else -1.35)
@@ -549,10 +660,12 @@ def _add_xray_bay(m, cx, cz, y0=3.66, label="xray"):
     m.b.add_box(W(ax, y0 + 1.12, az + 0.56), (0.34, 1.12, 0.08), c_body, MAT_STRUCT, bevel=0.015)
     m.b.add_box(W(ax, y0 + 2.28, az), (0.36, 0.12, 0.64), c_body, MAT_STRUCT, bevel=0.015)
     m.b.add_box(W(ax + 0.37, y0 + 2.28, az), (0.015, 0.045, 0.44), (0.22, 0.86, 0.34), MAT_EMISS)
-    # Chrome retractable queue stanchions flanking entrance
+    m.b.add_box(W(ax - 0.37, y0 + 2.28, az), (0.015, 0.045, 0.44), (0.22, 0.86, 0.34), MAT_EMISS)
+    # Chrome retractable queue stanchions flanking entrance WITH taut navy queue belts guiding into arch!
     for qz in (az - 0.85, az + 0.85):
         m.b.add_cyl(W(ax - 1.55, y0, qz), W(ax - 1.55, y0 + 0.92, qz), 0.03, 0.03, segs=8, color=c_chr, mat_id=MAT_STEEL)
         m.b.add_cyl(W(ax - 1.55, y0, qz), W(ax - 1.55, y0 + 0.04, qz), 0.15, 0.14, segs=10, color=c_dark, mat_id=MAT_STEEL)
+        m.b.add_box(W(ax - 0.82, y0 + 0.82, 0.5 * (qz + (az - 0.56 if qz < az else az + 0.56))), (0.72, 0.035, 0.014), (0.14, 0.22, 0.38), MAT_CLOTH)
 
 
 def _add_payphone_bank(m, x0, x1, z, y0=0.0, face='N'):
@@ -774,21 +887,77 @@ def _build_boeing_727(m):
     m.col(21.0, 23.6, 3.66, 3.84, 17.35, 18.05, COL_STEEL, label="plane_jb_step1")
     m.col(21.0, 23.6, 3.84, PL,   16.95, 17.40, COL_STEEL, label="plane_jb_step2")
     m.col(17.4, 51.2, CEIL, CEIL + 0.55, Z_N, Z_S, COL_STEEL, label="plane_cabin_roof")
-    # Solid lower cockpit instrument console + REAL BREAKABLE WINDSHIELD above sill so you can snipe through cockpit glass!
+    # Solid lower cockpit instrument console + 3 INDIVIDUAL BREAKABLE WINDSHIELD PANES (snipe cleanly out of cockpit!)
     m.col(16.2, 17.5, PL, PL + 1.12, Z_N + 0.4, Z_S - 0.4, COL_STEEL, label="plane_nose_console")
-    m.col(17.32, 17.44, PL + 1.16, PL + 1.88, CZ - 0.96, CZ + 0.96, COL_GLASS, label="plane_cockpit_glass")
+    m.col(17.34, 17.42, PL + 1.16, PL + 1.88, CZ - 0.96, CZ - 0.54, COL_GLASS, label="plane_cockpit_gl_l")
+    m.col(17.34, 17.42, PL + 1.16, PL + 1.88, CZ - 0.49, CZ + 0.49, COL_GLASS, label="plane_cockpit_gl_c")
+    m.col(17.34, 17.42, PL + 1.16, PL + 1.88, CZ + 0.54, CZ + 0.96, COL_GLASS, label="plane_cockpit_gl_r")
+    # Solid cockpit pilot seats & center throttle pedestal
+    m.col(18.35, 19.05, PL, PL + 1.24, CZ - 0.90, CZ - 0.34, COL_PROP, label="plane_pilot_l")
+    m.col(18.35, 19.05, PL, PL + 1.24, CZ + 0.34, CZ + 0.90, COL_PROP, label="plane_pilot_r")
+    m.col(17.85, 18.70, PL, PL + 0.85, CZ - 0.22, CZ + 0.22, COL_STEEL, label="plane_throttle_ped")
     # Solid Boeing 727 cabin seat banks (wide 1.8m center aisle & all 3 exit doorways 100% open!)
     m.col(24.6, 29.2, PL, PL + 1.20, Z_N + 0.12, Z_N + 1.42, COL_PROP, label="plane_seats_nw")
     m.col(37.0, 49.0, PL, PL + 1.20, Z_N + 0.12, Z_N + 1.42, COL_PROP, label="plane_seats_ne")
     m.col(24.6, 29.2, PL, PL + 1.20, Z_S - 1.42, Z_S - 0.12, COL_PROP, label="plane_seats_sw")
     m.col(37.0, 49.0, PL, PL + 1.20, Z_S - 1.42, Z_S - 0.12, COL_PROP, label="plane_seats_se")
-    # North fuselage wall (OPEN doorway X=29.8..32.6 for North Orange Slide)
-    m.col(17.4, 29.8, PL, CEIL, Z_N - 0.22, Z_N + 0.08, COL_STEEL, label="plane_wall_n1")
-    m.col(32.6, 50.8, PL, CEIL, Z_N - 0.22, Z_N + 0.08, COL_STEEL, label="plane_wall_n2")
-    # South fuselage wall (OPEN doorways X=21.0..23.6 Jetbridge & X=33.8..36.4 South Ramp)
-    m.col(17.4, 21.0, PL, CEIL, Z_S - 0.08, Z_S + 0.22, COL_STEEL, label="plane_wall_s1")
-    m.col(23.6, 33.8, PL, CEIL, Z_S - 0.08, Z_S + 0.22, COL_STEEL, label="plane_wall_s2")
-    m.col(36.4, 50.8, PL, CEIL, Z_S - 0.08, Z_S + 0.22, COL_STEEL, label="plane_wall_s3")
+    # North & South fuselage walls SPLIT into lower sill + upper crown + 16 BREAKABLE COL_GLASS CABIN WINDOW BAYS!
+    # Shoot ANY 727 cabin window -> shatters open so you can shoot Police Car, Red Top, Lower Lounge & Apron!
+    m.col(17.4, 19.6, PL, CEIL, Z_N - 0.22, Z_N + 0.08, COL_STEEL, label="plane_wall_n0")
+    # Exact 1:1 per-window breakable COL_GLASS apertures + solid COL_STEEL fuselage piers matching visual x_stations!
+    for seg_lbl, xa_w, xb_w, z_a, z_b, z_gl in [
+        ("n1", 19.5, 29.8, Z_N - 0.22, Z_N + 0.08, Z_N - 0.04),
+        ("n2", 32.6, 50.6, Z_N - 0.22, Z_N + 0.08, Z_N - 0.04),
+        ("s1", 19.5, 21.0, Z_S - 0.08, Z_S + 0.22, Z_S + 0.04),
+        ("s2", 23.6, 33.8, Z_S - 0.08, Z_S + 0.22, Z_S + 0.04),
+        ("s3", 36.4, 50.6, Z_S - 0.08, Z_S + 0.22, Z_S + 0.04),
+    ]:
+        m.col(xa_w, xb_w, PL, PL + 1.16, z_a, z_b, COL_STEEL, label=f"plane_sill_{seg_lbl}")
+        m.col(xa_w, xb_w, PL + 1.88, CEIL, z_a, z_b, COL_STEEL, label=f"plane_crown_{seg_lbl}")
+    _x_st_col = [19.5, 21.0, 23.6, 26.8, 29.8, 32.6, 33.8, 36.4, 40.0, 43.6, 47.2, 50.6]
+    for si_c in range(len(_x_st_col) - 1):
+        xa_c, xb_c = _x_st_col[si_c], _x_st_col[si_c + 1]
+        is_n_d = (abs(xa_c - 29.8) < 0.1 and abs(xb_c - 32.6) < 0.1)
+        is_s_j = (abs(xa_c - 21.0) < 0.1 and abs(xb_c - 23.6) < 0.1)
+        is_s_r = (abs(xa_c - 33.8) < 0.1 and abs(xb_c - 36.4) < 0.1)
+        n_wc = max(1, int(round((xb_c - xa_c) / 0.92)))
+        w_st = (xb_c - xa_c) / float(n_wc)
+        pier_c = 0.25 * w_st
+        for side_lbl, is_op, z_a, z_b, z_gl in [
+            ("n", is_n_d, Z_N - 0.22, Z_N + 0.08, Z_N - 0.04),
+            ("s", is_s_j or is_s_r, Z_S - 0.08, Z_S + 0.22, Z_S + 0.04),
+        ]:
+            if is_op:
+                continue
+            # Watertight solid left station pier + merged full internal piers + right station pier (ZERO gaps!)
+            m.col(xa_c, xa_c + pier_c, PL + 1.16, PL + 1.88, z_a, z_b, COL_STEEL, label=f"plane_pier_{side_lbl}_{si_c}_0")
+            for wi_c in range(n_wc):
+                wx0 = xa_c + wi_c * w_st
+                wx1 = wx0 + w_st
+                if wi_c > 0:
+                    m.col(wx0 - pier_c, wx0 + pier_c, PL + 1.16, PL + 1.88, z_a, z_b, COL_STEEL, label=f"plane_pier_{side_lbl}_{si_c}_{wi_c}")
+                m.col(wx0 + pier_c, wx1 - pier_c, PL + 1.18, PL + 1.86, z_gl - 0.04, z_gl + 0.04, COL_GLASS, label=f"plane_win_{side_lbl}_{si_c}_{wi_c}")
+            m.col(xb_c - pier_c, xb_c, PL + 1.16, PL + 1.88, z_a, z_b, COL_STEEL, label=f"plane_pier_{side_lbl}_{si_c}_end")
+    m.col(17.4, 19.6, PL, CEIL, Z_S - 0.08, Z_S + 0.22, COL_STEEL, label="plane_wall_s0")
+    # Solid under-fuselage belly + rear side engines (#1 & #3) + 8 stepped solid swept main wing colliders (zero walkthrough!)
+    m.col(22.5, 41.0, 2.42, PL - 0.25, CZ - 2.25, CZ + 2.25, COL_STEEL, label="plane_belly_under")
+    m.col(49.3, 56.5, 4.65, 6.45, CZ - 4.45, Z_N - 0.14, COL_STEEL, label="plane_eng_n")
+    m.col(49.3, 56.5, 4.65, 6.45, Z_S + 0.14, CZ + 4.45, COL_STEEL, label="plane_eng_s")
+    for w_sgn, w_lbl in [(-1.0, "n"), (1.0, "s")]:
+        z_rt = Z_N if w_sgn < 0 else Z_S
+        z_tp = -1.2 if w_sgn < 0 else 30.8
+        for wi_s in range(4):
+            t0 = wi_s / 4.0
+            t1 = (wi_s + 1) / 4.0
+            tm = 0.5 * (t0 + t1)
+            wx_le = 37.8 + tm * (49.5 - 37.8)
+            chord_w = 8.4 * (1.0 - tm) + 2.4 * tm
+            wy_c = 3.65 + tm * (4.55 - 3.65)
+            th_w = 0.5 * (0.84 * (1.0 - tm) + 0.22 * tm)
+            za_w = z_rt + t0 * (z_tp - z_rt)
+            zb_w = z_rt + t1 * (z_tp - z_rt)
+            m.col(wx_le - 0.5 * chord_w, wx_le + 0.5 * chord_w, wy_c - th_w, wy_c + th_w,
+                  min(za_w, zb_w), max(za_w, zb_w), COL_STEEL, label=f"plane_wing_{w_lbl}{wi_s}")
     # Rear bulkhead flanking open Rear Ventral Airstairs (Z=13.7..15.7 open!)
     m.col(50.4, 51.1, PL, CEIL, Z_N, 13.70, COL_STEEL, label="plane_rear_bulk_n")
     m.col(50.4, 51.1, PL, CEIL, 15.74, Z_S, COL_STEEL, label="plane_rear_bulk_s")
@@ -913,8 +1082,7 @@ def _build_boeing_727(m):
                     for (px0, px1) in [(w_x0, w_x0 + pier), (w_x1 - pier, w_x1)]:
                         _add_shell_arc(px0, px1, CY_F, RZ_F + 0.01, RY_F + 0.01, CY_F, RZ_F + 0.01, RY_F + 0.01, 0.09, deg_w0, deg_w1, 2, C_PLANE_MAROON, MAT_ARCH)
                         _add_shell_arc(px0, px1, CY_F, RZ_F - 0.10, RY_F - 0.10, CY_F, RZ_F - 0.10, RY_F - 0.10, 0.10, deg_w0, deg_w1, 2, C_CABIN_LINER, MAT_ARCH)
-                    # See-through glass window pane in the clear aperture!
-                    _add_shell_arc(w_x0 + pier, w_x1 - pier, CY_F, RZ_F - 0.06, RY_F - 0.06, CY_F, RZ_F - 0.06, RY_F - 0.06, 0.025, deg_w0 + 0.8, deg_w1 - 0.8, 1, (0.28, 0.38, 0.44), MAT_GLASS)
+                    # Dynamic COL_GLASS plane_win_* renders & shatters cleanly in the clear aperture (no static duplicate!)
 
                 # Segmented molded overhead luggage bins inset cleanly inside curved outer crown (ZERO exterior poke!)
                 m.b.add_box(W(xm, PL + 2.40, CZ + sgn * 1.64), (hx - 0.04, 0.22, 0.38), (0.84, 0.85, 0.83), MAT_ARCH, bevel=0.04)
@@ -923,21 +1091,37 @@ def _build_boeing_727(m):
             else:
                 # Framed aircraft exit doorway jambs, dark rubber gasket, glowing EXIT sign & swung-out plug door!
                 m.b.add_box(W(xm, PL + 2.38, CZ + sgn * (RZ_F - 0.14)), (hx, 0.18, 0.16), C_CABIN_LINER, MAT_STRUCT)
-                m.b.add_box(W(xm, PL + 2.38, CZ + sgn * (RZ_F - 0.25)), (0.32, 0.08, 0.02), (0.85, 0.22, 0.16), MAT_EMISS)  # Illuminated EXIT sign
+                # Crisp illuminated bilingual EMERGENCY EXIT placards on BOTH interior AND exterior/jetbridge doorway header!
+                _add_sign_panel(m.b, xm, PL + 2.38, CZ + sgn * (RZ_F - 0.24), 0.72, 0.20, (0.0, -sgn), UV_EMERG_EXIT, mat_id=MAT_SCREEN, boost=0.82)
+                _add_sign_panel(m.b, xm, PL + 2.36, CZ + sgn * (RZ_F + 0.06), 0.86, 0.24, (0.0,  sgn), UV_EMERG_EXIT, mat_id=MAT_SCREEN, boost=0.82)
                 for jx in (xa + 0.05, xb - 0.05):
                     m.b.add_box(W(jx, PL + 1.18, CZ + sgn * (RZ_F - 0.12)), (0.07, 1.18, 0.14), (0.16, 0.17, 0.19), MAT_POLYMER)
                 m.b.add_box(W(xa - 0.14, PL + 1.15, CZ + sgn * (RZ_F + 0.34)), (0.10, 1.10, 0.44), C_PLANE_WHITE, MAT_STRUCT, bevel=0.02)
 
-        # Crisp compact blue FLUGRUGER upper livery accent band on forward exterior ONLY (X=23.6..33.8)
-        if xa >= 23.5 and xb <= 34.0:
+        # Crisp compact blue FLUGRUGER upper livery accent band ONLY forward of starboard doorway (zero severed stub aft!)
+        if xa >= 23.5 and xb <= 30.0:
             _add_shell_arc(xa, xb, CY_F, RZ_F + 0.02, RY_F + 0.02, CY_F, RZ_F + 0.02, RY_F + 0.02, 0.025, 25.0, 29.0, 1, C_PLANE_BLUE, MAT_ARCH)
             _add_shell_arc(xa, xb, CY_F, RZ_F + 0.02, RY_F + 0.02, CY_F, RZ_F + 0.02, RY_F + 0.02, 0.025, 151.0, 155.0, 1, C_PLANE_BLUE, MAT_ARCH)
+    # Crisp textured "FLUGRUGER" bold airline livery titles hugged tightly to curved forward fuselage skin!
+    for (fx_l, f_sgn) in [(26.5, -1.0), (28.4, 1.0)]:
+        y_lo_l, y_hi_l = CY_F + 0.96, CY_F + 1.66
+        z_lo_l = CZ + f_sgn * 2.60
+        z_hi_l = CZ + f_sgn * 2.26
+        x_l0, x_l1 = fx_l - 2.95, fx_l + 2.95
+        if f_sgn < 0:
+            # Facing -Z (North): viewer right is -X, so bl=(x_l1,y_lo,z_lo), br=(x_l0,y_lo,z_lo), tr=(x_l0,y_hi,z_hi), tl=(x_l1,y_hi,z_hi)
+            m.b.add_uv_quad(W(x_l1, y_lo_l, z_lo_l), W(x_l0, y_lo_l, z_lo_l), W(x_l0, y_hi_l, z_hi_l), W(x_l1, y_hi_l, z_hi_l),
+                            UV_FLUGRUGER, mat_id=MAT_SIGN, boost=0.92)
+        else:
+            # Facing +Z (South): viewer right is +X, so bl=(x_l0,y_lo,z_lo), br=(x_l1,y_lo,z_lo), tr=(x_l1,y_hi,z_hi), tl=(x_l0,y_hi,z_hi)
+            m.b.add_uv_quad(W(x_l0, y_lo_l, z_lo_l), W(x_l1, y_lo_l, z_lo_l), W(x_l1, y_hi_l, z_hi_l), W(x_l0, y_hi_l, z_hi_l),
+                            UV_FLUGRUGER, mat_id=MAT_SIGN, boost=0.92)
 
     # Rear Cabin Bulkhead framing the open Rear Ventral Airstairs doorway (Z=13.70..15.74 OPEN!)
     m.b.add_box(W(50.55, PL + 1.38, CZ - 1.92), (0.10, 1.38, 0.72), C_CABIN_LINER, MAT_ARCH)
     m.b.add_box(W(50.55, PL + 1.38, CZ + 1.92), (0.10, 1.38, 0.72), C_CABIN_LINER, MAT_ARCH)
     m.b.add_box(W(50.55, PL + 2.52, CZ),        (0.10, 0.40, 1.25), C_CABIN_LINER, MAT_ARCH)
-    m.b.add_box(W(50.44, PL + 2.34, CZ),        (0.02, 0.08, 0.34), (0.85, 0.22, 0.16), MAT_EMISS)
+    _add_sign_panel(m.b, 50.43, PL + 2.34, CZ, 0.72, 0.20, (-1.0, 0.0), UV_EMERG_EXIT, mat_id=MAT_SCREEN, boost=0.82)
 
     # Sculpted 2-Seat Navy Airline Cabin Rows with White Headrest Cloths & Armrests (Plane_Seating_Terminal_MW3.jpg!)
     seat_xs = [25.2, 27.0, 28.6, 37.6, 39.4, 41.2, 43.0, 44.8, 46.6, 48.4]
@@ -960,9 +1144,11 @@ def _build_boeing_727(m):
     # Tightly sealed tapered outer hull: continuous full lower belly (-208..+28) + full upper brow (+44..+136) + sealed side cheeks!
     _add_shell_arc(17.10, 19.5, 4.90, 1.68, 1.60, CY_F, RZ_F, RY_F, 0.18, -208.0,  28.0, 16, C_PLANE_WHITE, MAT_STRUCT)
     _add_shell_arc(17.10, 19.5, 4.90, 1.68, 1.60, CY_F, RZ_F, RY_F, 0.18,   44.0, 136.0, 10, C_PLANE_WHITE, MAT_STRUCT)
-    # Seal left/right cockpit cheek walls behind windshield corners (X=17.45..19.5) so ZERO diagonal side slits!
-    _add_shell_arc(17.45, 19.5, 4.95, 1.88, 1.78, CY_F, RZ_F, RY_F, 0.18,  22.0,  50.0, 5, C_PLANE_WHITE, MAT_STRUCT)
-    _add_shell_arc(17.45, 19.5, 4.95, 1.88, 1.78, CY_F, RZ_F, RY_F, 0.18, 130.0, 158.0, 5, C_PLANE_WHITE, MAT_STRUCT)
+    # Completely sealed left/right cockpit cheek walls from windshield edge (X=17.06..19.5) — ZERO sky light leaks!
+    _add_shell_arc(17.06, 19.5, 4.90, 1.68, 1.60, CY_F, RZ_F, RY_F, 0.22,  16.0,  56.0, 6, C_PLANE_WHITE, MAT_STRUCT)
+    _add_shell_arc(17.06, 19.5, 4.90, 1.68, 1.60, CY_F, RZ_F, RY_F, 0.22, 124.0, 164.0, 6, C_PLANE_WHITE, MAT_STRUCT)
+    for cz_in in (-1.36, 1.36):
+        m.b.add_box(W(17.58, PL + 1.48, CZ + cz_in), (0.48, 0.64, 0.14), (0.14, 0.16, 0.18), MAT_POLYMER)
     # Continuous dark cockpit brow & cheek surround framing the windshield cleanly from inside & outside!
     m.b.add_box(W(17.65, PL + 2.02, CZ), (0.68, 0.10, 1.38), (0.16, 0.18, 0.21), MAT_POLYMER, rot_xyz=(0.0, 0.0, 0.28))
     m.b.add_box(W(17.28, PL + 1.92, CZ), (0.28, 0.08, 1.24), C_CLAD_DARK, MAT_STEEL)
@@ -983,16 +1169,15 @@ def _build_boeing_727(m):
     # Sculpted Dark Glareshield + Crisp Subtle Multi-Gauge Avionics + 3-Lever Throttle Quadrant + Yokes!
     m.b.add_box(W(17.42, PL + 0.76, CZ), (0.58, 0.40, 1.48), (0.14, 0.16, 0.18), MAT_POLYMER, bevel=0.025)
     m.b.add_box(W(17.78, PL + 1.12, CZ), (0.24, 0.05, 1.42), (0.11, 0.12, 0.14), MAT_POLYMER, bevel=0.015)  # Glareshield hood
-    for gz in (CZ - 0.72, CZ - 0.42, CZ + 0.42, CZ + 0.72):
-        m.b.add_box(W(17.98, PL + 0.90, gz), (0.025, 0.13, 0.13), (0.07, 0.08, 0.10), MAT_STEEL)
-        m.b.add_box(W(18.00, PL + 0.90, gz), (0.012, 0.09, 0.09), (0.16, 0.56, 0.36), MAT_EMISS)
-    # Center avionics + 3-engine throttle levers
-    m.b.add_box(W(17.98, PL + 0.88, CZ), (0.025, 0.14, 0.24), (0.07, 0.08, 0.10), MAT_STEEL)
-    m.b.add_box(W(18.00, PL + 0.88, CZ), (0.012, 0.09, 0.18), (0.64, 0.42, 0.14), MAT_EMISS)
-    m.b.add_box(W(18.26, PL + 0.44, CZ), (0.46, 0.36, 0.22), (0.18, 0.20, 0.22), MAT_STEEL)
+    # Crisp Glass Cockpit MFD Avionics Panels (PFD artificial horizon + Radar HSI + 3-engine N1/EGT gauges!)
+    m.b.add_box(W(17.98, PL + 0.88, CZ), (0.025, 0.22, 1.32), (0.06, 0.07, 0.09), MAT_STEEL)
+    _add_sign_panel(m.b, 18.015, PL + 0.90, CZ - 0.48, 0.56, 0.30, (1.0, 0.0), UV_COCKPIT_MFD, mat_id=MAT_SCREEN, boost=0.76)
+    _add_sign_panel(m.b, 18.015, PL + 0.90, CZ + 0.48, 0.56, 0.30, (1.0, 0.0), UV_COCKPIT_MFD, mat_id=MAT_SCREEN, boost=0.76)
+    _add_sign_panel(m.b, 18.015, PL + 0.85, CZ,        0.36, 0.24, (1.0, 0.0), UV_COCKPIT_EICAS, mat_id=MAT_SCREEN, boost=0.76)
+    m.b.add_box(W(18.26, PL + 0.42, CZ), (0.46, 0.34, 0.22), (0.18, 0.20, 0.22), MAT_STEEL)
     for t_oz in (-0.06, 0.0, 0.06):
-        m.b.add_cyl(W(18.18, PL + 0.78, CZ + t_oz), W(18.10, PL + 0.96, CZ + t_oz), 0.012, 0.012, segs=6, color=(0.70, 0.72, 0.74), mat_id=MAT_STEEL)
-        m.b.add_box(W(18.09, PL + 0.97, CZ + t_oz), (0.025, 0.022, 0.022), (0.10, 0.11, 0.12), MAT_POLYMER)
+        m.b.add_cyl(W(18.22, PL + 0.74, CZ + t_oz), W(18.14, PL + 0.86, CZ + t_oz), 0.011, 0.011, segs=6, color=(0.70, 0.72, 0.74), mat_id=MAT_STEEL)
+        m.b.add_box(W(18.13, PL + 0.87, CZ + t_oz), (0.024, 0.020, 0.020), (0.10, 0.11, 0.12), MAT_POLYMER)
     for pz in (CZ - 0.62, CZ + 0.62):
         m.b.add_box(W(18.68, PL + 0.38, pz), (0.28, 0.08, 0.26), (0.24, 0.26, 0.29), MAT_CLOTH, bevel=0.02)
         m.b.add_box(W(18.92, PL + 0.86, pz), (0.08, 0.42, 0.26), (0.26, 0.28, 0.31), MAT_CLOTH, bevel=0.02)
@@ -1004,7 +1189,7 @@ def _build_boeing_727(m):
     m.b.add_cyl(W(55.8, 5.52, CZ), W(60.8, 5.84, CZ), 1.56, 0.44, segs=18, color=C_PLANE_WHITE, mat_id=MAT_STRUCT)
 
     # Iconic Boeing 727 TRI-JET 3 Rear Engines (detailed chrome lip, dark fan face, exhaust cone, pylons + blended #2 S-duct!)
-    for ez in (CZ - 3.30, CZ + 3.30):
+    for ez in (CZ - 3.60, CZ + 3.60):
         m.b.add_cyl(W(49.6, 5.55, ez), W(55.4, 5.55, ez), 0.92, 0.78, segs=18, color=C_PLANE_WHITE, mat_id=MAT_STRUCT)
         m.b.add_cyl(W(49.3, 5.55, ez), W(49.7, 5.55, ez), 0.94, 0.84, segs=18, color=(0.74, 0.76, 0.80), mat_id=MAT_STEEL)  # Chrome intake lip
         m.b.add_cyl(W(49.7, 5.55, ez), W(50.1, 5.55, ez), 0.78, 0.78, segs=14, color=(0.12, 0.13, 0.15), mat_id=MAT_POLYMER)  # Dark fan disk
@@ -1018,7 +1203,7 @@ def _build_boeing_727(m):
 
     # Wider, Sharper-Swept Weathered White/Grey T-Tail Vertical Fin (NO erroneous maroon tail stripe!) + High T-Stabilizer
     m.add_swept_fin(54.8, CZ, 7.1, 17.6, chord0=10.2, chord1=4.8, sweep=8.0,
-                    thick0=0.62, thick1=0.22, axis='X', color_base=C_PLANE_WHITE, color_stripe=(0.78, 0.80, 0.82), mat_id=MAT_STRUCT)
+                    thick0=0.62, thick1=0.22, axis='X', color_base=C_PLANE_WHITE, color_stripe=C_PLANE_BLUE, mat_id=MAT_STRUCT)
     m.add_swept_wing(58.4, CZ, 63.8, CZ - 6.8, 17.3, 17.1, chord_root=3.8, chord_tip=1.5,
                      thick_root=0.34, thick_tip=0.14, chord_axis='X', color=C_PLANE_WHITE, mat_id=MAT_STRUCT)
     m.add_swept_wing(58.4, CZ, 63.8, CZ + 6.8, 17.3, 17.1, chord_root=3.8, chord_tip=1.5,
@@ -1066,8 +1251,18 @@ def _build_boeing_727(m):
         _add_rbox(m.b, px, py - 0.10, pz, 0.34, 0.10, 0.90, (0.44, 0.46, 0.49), MAT_STEEL, yaw=yaw_r)
     for side in (-0.92, 0.92):
         nx, nz = -math.sin(yaw_r) * side, math.cos(yaw_r) * side
-        m.b.add_cyl(W(rx0 + nx, PL + 0.95, rz0 + nz), W(rx1 + nx, 0.95, rz1 + nz), 0.04, 0.04, segs=8, color=C_YELLOW_RAIL, mat_id=MAT_STEEL)
-        m.b.add_cyl(W(rx0 + nx, PL - 0.08, rz0 + nz), W(rx1 + nx, 0.05, rz1 + nz), 0.09, 0.09, segs=8, color=C_CLAD_DARK, mat_id=MAT_STEEL)
+        # Start handrails & stringers flush at t=0.16..0.98 with 4 vertical stanchions & mid-rail (ZERO top overhang!)
+        t_top, t_bot = 0.16, 0.98
+        tx0, tz0 = rx0 + rdx * t_top, rz0 + rdz * t_top
+        tx1, tz1 = rx0 + rdx * t_bot, rz0 + rdz * t_bot
+        ys0, ys1 = PL * (1.0 - t_top), PL * (1.0 - t_bot)
+        m.b.add_cyl(W(tx0 + nx, ys0 + 0.88, tz0 + nz), W(tx1 + nx, ys1 + 0.88, tz1 + nz), 0.038, 0.038, segs=8, color=C_YELLOW_RAIL, mat_id=MAT_STEEL)
+        m.b.add_cyl(W(tx0 + nx, ys0 + 0.44, tz0 + nz), W(tx1 + nx, ys1 + 0.44, tz1 + nz), 0.024, 0.024, segs=8, color=C_YELLOW_RAIL, mat_id=MAT_STEEL)
+        m.b.add_cyl(W(tx0 + nx, ys0 - 0.08, tz0 + nz), W(tx1 + nx, ys1 - 0.02, tz1 + nz), 0.085, 0.085, segs=8, color=C_CLAD_DARK, mat_id=MAT_STEEL)
+        for tk_r in (t_top, 0.43, 0.70, t_bot):
+            px_r, pz_r = rx0 + rdx * tk_r + nx, rz0 + rdz * tk_r + nz
+            py_r = PL * (1.0 - tk_r)
+            m.b.add_cyl(W(px_r, py_r - 0.08, pz_r), W(px_r, py_r + 0.88, pz_r), 0.028, 0.028, segs=8, color=C_CLAD_DARK, mat_id=MAT_STEEL)
 
 
 # ==============================================================================
@@ -1138,18 +1333,113 @@ def _build_boeing_747_exterior(m):
 
     # Smooth rounded white Boeing 747 nose radome + prominent flush 6-pane wraparound upper-deck cockpit windshield!
     ext.add_cyl(W(57.2, 4.92, CZ), W(56.55, 4.92, CZ), 0.78, 0.36, segs=18, color=C_PLANE_WHITE, mat_id=MAT_STRUCT)
-    for wi, ang in enumerate((-0.72, -0.43, -0.14, 0.14, 0.43, 0.72)):
-        # Hug the 747 upper-deck hump brow cleanly BELOW top silhouette (X=63.6..64.6, Y=8.42) — zero protruding teeth!
-        wx = 63.65 + 1.12 * (1.0 - math.cos(ang))
-        wz = CZ + 1.88 * math.sin(ang)
-        wy = 8.42 - 0.08 * (1.0 - math.cos(ang))
-        ext.add_box(W(wx, wy, wz), (0.08, 0.28, 0.32), (0.07, 0.11, 0.16), MAT_POLYMER, rot_xyz=(0.0, ang, -0.52))
+    # Helper: evaluate exact lofted 747 hull point (sx, py, pz) at station X and ring angle (0=+Z, pi/2=+Y, pi=-Z)
+    def _eval_747_pt(sx_q, ang_q, out_off=0.0):
+        for si_q in range(len(stations) - 1):
+            x0q, rz0q, yb0q, yt0q, h0q = stations[si_q]
+            x1q, rz1q, yb1q, yt1q, h1q = stations[si_q + 1]
+            if x0q - 1e-4 <= sx_q <= x1q + 1e-4:
+                tq = max(0.0, min(1.0, (sx_q - x0q) / max(1e-5, x1q - x0q)))
+                rzq = rz0q + (rz1q - rz0q) * tq
+                ybq = yb0q + (yb1q - yb0q) * tq
+                ytq = yt0q + (yt1q - yt0q) * tq
+                hq  = h0q  + (h1q  - h0q)  * tq
+                caq, saq = math.cos(ang_q), math.sin(ang_q)
+                if saq >= 0.0:
+                    ryq = max(0.10, ytq - CY)
+                    wsq = 1.0 - hq * 0.24 * (saq ** 1.4)
+                    pyq = CY + (ryq + out_off) * saq
+                    pzq = CZ + (rzq * wsq + out_off) * caq
+                else:
+                    ryq = max(0.10, CY - ybq)
+                    pyq = CY + (ryq + out_off) * saq
+                    pzq = CZ + (rzq + out_off) * caq
+                return (sx_q, pyq, pzq)
+        return (sx_q, CY, CZ)
 
-    # Continuous curved blue cheatline stripe flush on main deck + dark oval main/nose/upper cabin windows + L1 door!
+    # Helper: exact horizontal-section Z radius on the 747 upper-deck loft at any (sx, py)
+    def _eval_747_side_z(sx_q, py_q, out_off=0.0):
+        for si_q in range(len(stations) - 1):
+            x0q, rz0q, yb0q, yt0q, h0q = stations[si_q]
+            x1q, rz1q, yb1q, yt1q, h1q = stations[si_q + 1]
+            if x0q - 1e-4 <= sx_q <= x1q + 1e-4:
+                tq = max(0.0, min(1.0, (sx_q - x0q) / max(1e-5, x1q - x0q)))
+                rzq = rz0q + (rz1q - rz0q) * tq
+                ybq = yb0q + (yb1q - yb0q) * tq
+                ytq = yt0q + (yt1q - yt0q) * tq
+                hq  = h0q  + (h1q  - h0q)  * tq
+                if py_q >= CY:
+                    ryq = max(0.10, ytq - CY)
+                    saq = max(0.0, min(0.985, (py_q - CY) / ryq))
+                    caq = math.sqrt(max(0.0, 1.0 - saq * saq))
+                    wsq = 1.0 - hq * 0.24 * (saq ** 1.4)
+                    return rzq * caq * wsq + out_off
+                else:
+                    ryq = max(0.10, CY - ybq)
+                    saq = max(0.0, min(0.985, (CY - py_q) / ryq))
+                    caq = math.sqrt(max(0.0, 1.0 - saq * saq))
+                    return rzq * caq + out_off
+        return 1.2 + out_off
+
+    # Iconic bold dark 6-pane wraparound Boeing 747 upper-deck flight-deck windshield (matte dark charcoal, zero sun washout!)
+    # Sits right ahead of the wx=66..84 upper-deck cabin windows (Y=8.50) wrapping smoothly around the steep brow!
+    bm_ws = bmesh.new()
+    # Explicit verified (x0, x1, u0, u1) pairs along both Port (-Z) and Starboard (+Z) brow curves
     for sgn in (-1.0, 1.0):
-        ext.add_box(W(89.5, CY + 0.15, CZ + sgn * 3.36), (24.5, 0.86, 0.10), C_PLANE_BLUE, MAT_ARCH)
-        # Forward blue L1 passenger door frame (X=64.0)
-        ext.add_box(W(64.2, CY + 0.25, CZ + sgn * 3.32), (0.58, 1.05, 0.08), C_PLANE_BLUE, MAT_STRUCT)
+        # Pane 0: Front Windshield, Pane 1: Corner Brow Window, Pane 2: Side Flight-Deck Window (ahead of wx=66!)
+        pane_defs = [
+            (62.25, 63.10, 0.05, 0.42),
+            (63.22, 64.12, 0.46, 0.80),
+            (64.26, 65.24, 0.84, 1.00),
+        ]
+        for (px0, px1, f0, f1) in pane_defs:
+            def _brow_pt(px, frac, v, o):
+                py_w = 8.12 + 0.62 * v  # Steep front/side brow matching upper-deck cabin windows (8.22..8.78)!
+                sx_w = px + 0.52 * v * (1.0 - 0.65 * frac)
+                rz_s = _eval_747_side_z(sx_w, py_w, out_off=o)
+                pz_w = CZ + sgn * (rz_s * math.sin(frac * 0.5 * math.pi))
+                return (sx_w - o * (1.0 - 0.65 * frac), py_w + o * 0.25 * (1.0 - frac), pz_w)
+            corners = [(px0, f0, 0.0), (px1, f1, 0.0), (px1, f1, 1.0), (px0, f0, 1.0)]
+            vo = [bm_ws.verts.new(W(*_brow_pt(cx_p, cf_p, cv_p, 0.14))) for (cx_p, cf_p, cv_p) in corners]
+            vi = [bm_ws.verts.new(W(*_brow_pt(cx_p, cf_p, cv_p, -0.02))) for (cx_p, cf_p, cv_p) in corners]
+            if sgn > 0:
+                bm_ws.faces.new((vo[0], vo[1], vo[2], vo[3]))
+                bm_ws.faces.new((vi[3], vi[2], vi[1], vi[0]))
+            else:
+                bm_ws.faces.new((vo[3], vo[2], vo[1], vo[0]))
+                bm_ws.faces.new((vi[0], vi[1], vi[2], vi[3]))
+            for ei in range(4):
+                en = (ei + 1) % 4
+                bm_ws.faces.new((vi[ei], vi[en], vo[en], vo[ei]))
+    bmesh.ops.recalc_face_normals(bm_ws, faces=bm_ws.faces)
+    ext._finalize_bm(bm_ws, (0.025, 0.038, 0.058), MAT_ARCH, smooth_deg=15.0)
+
+    # Smooth conformal lofted blue cheatline ribbon (strictly horizontal band hugging every hull station, ZERO seam kink!)
+    bm_ch = bmesh.new()
+    ch_xs = [59.6, 60.8, 63.0, 65.5, 70.0, 82.0, 94.0, 104.0, 113.5]
+    for sgn in (-1.0, 1.0):
+        r_bot, r_mid, r_top = [], [], []
+        for sx_c in ch_xs:
+            tap = min(1.0, max(0.45, (sx_c - 58.6) / 6.0))
+            yb_c = CY - 0.36 * tap
+            ym_c = CY + 0.12 * tap
+            yt_c = CY + 0.62 * tap
+            r_bot.append(bm_ch.verts.new(W(sx_c, yb_c, CZ + sgn * _eval_747_side_z(sx_c, yb_c, out_off=0.045))))
+            r_mid.append(bm_ch.verts.new(W(sx_c, ym_c, CZ + sgn * _eval_747_side_z(sx_c, ym_c, out_off=0.045))))
+            r_top.append(bm_ch.verts.new(W(sx_c, yt_c, CZ + sgn * _eval_747_side_z(sx_c, yt_c, out_off=0.045))))
+        for ci in range(len(ch_xs) - 1):
+            if sgn > 0:
+                bm_ch.faces.new((r_bot[ci], r_bot[ci + 1], r_mid[ci + 1], r_mid[ci]))
+                bm_ch.faces.new((r_mid[ci], r_mid[ci + 1], r_top[ci + 1], r_top[ci]))
+            else:
+                bm_ch.faces.new((r_bot[ci + 1], r_bot[ci], r_mid[ci], r_mid[ci + 1]))
+                bm_ch.faces.new((r_mid[ci + 1], r_mid[ci], r_top[ci], r_top[ci + 1]))
+    bmesh.ops.recalc_face_normals(bm_ch, faces=bm_ch.faces)
+    ext._finalize_bm(bm_ch, C_PLANE_BLUE, MAT_ARCH, smooth_deg=35.0)
+
+    for sgn in (-1.0, 1.0):
+        # Clean flush L1 passenger door frame at X=65.0
+        ext.add_box(W(65.0, CY + 0.16, CZ + sgn * 3.37), (0.38, 0.72, 0.04), (0.14, 0.18, 0.26), MAT_STRUCT)
         # Lower-deck nose passenger windows wrapping around the tapered forward nose!
         for (nwx, nrz) in [(60.0, 2.36), (61.5, 2.78), (63.0, 3.12)]:
             ext.add_box(W(nwx, CY + 0.40, CZ + sgn * (nrz + 0.05)), (0.26, 0.30, 0.05), (0.10, 0.14, 0.18), MAT_POLYMER)
@@ -1581,12 +1871,16 @@ def build_concourse(spec_only=False):
     if not m.spec_only:
         for sz in (-3.0, -0.5, 2.0, 8.0, 10.5, 13.0):
             m.b.add_box(W(-58.5, U + 3.05, sz), (0.08, 0.44, 0.72), (0.09, 0.10, 0.12), MAT_POLYMER)
-            m.b.add_box(W(-58.41, U + 3.05, sz), (0.015, 0.36, 0.64), (0.20, 0.54, 0.86), MAT_EMISS)
-        # Hanging dark-blue SECURITY CHECK overhead directional sign spanning portal lanes
-        m.b.add_box(W(-42.5, U + 4.05, 5.2), (0.12, 0.46, 4.20), (0.12, 0.15, 0.20), MAT_STRUCT)
-        m.b.add_box(W(-42.36, U + 4.05, 5.2), (0.018, 0.34, 3.80), (0.20, 0.46, 0.76), MAT_EMISS)
-        for sx_r in (-2.6, 2.6):
-            m.b.add_cyl(W(-42.5, U + 4.50, 5.2 + sx_r), W(-42.5, CEIL, 5.2 + sx_r), 0.03, 0.03, segs=6, color=C_CLAD_DARK, mat_id=MAT_STEEL)
+            _add_sign_panel(m.b, -58.405, U + 3.05, sz, 1.32, 0.76, (1.0, 0.0), UV_CHECKIN_SCR, mat_id=MAT_SCREEN, boost=0.72)
+        # Crisp bilingual SECURITY CHECK / ПУНКТ ПРОВЕРКИ БЕЗОПАСНОСТИ fascia banners flush on West & East faces of portal lintels!
+        for sec_lz in (-0.72, 10.76):
+            _add_sign_panel(m.b, -44.44, U + 4.46, sec_lz, 5.20, 1.08, (-1.0, 0.0), UV_SEC_BANNER, mat_id=MAT_SCREEN, boost=0.78, frame_col=(0.12, 0.14, 0.17))
+            _add_sign_panel(m.b, -42.86, U + 4.46, sec_lz, 5.20, 1.08, ( 1.0, 0.0), UV_SEC_BANNER, mat_id=MAT_SCREEN, boost=0.78, frame_col=(0.12, 0.14, 0.17))
+        # Framed Terminal Directory Map + Travel Wall Art in Security North & South walls!
+        _add_sign_panel(m.b, -46.5, U + 2.35, -11.42, 2.35, 1.55, (0.0, 1.0), UV_TERM_MAP, mat_id=MAT_SCREEN, boost=0.68, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b, -52.5, U + 2.40, -11.42, 1.55, 1.55, (0.0, 1.0), UV_PIC_ALPS, mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b, -39.5, U + 2.40, -11.42, 1.55, 1.55, (0.0, 1.0), UV_PIC_JET,  mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b, -51.5, U + 2.40,  21.34, 1.55, 1.55, (0.0,-1.0), UV_PIC_BASIL, mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
     # Security structural columns (exact CAD)
     _add_grooved_column(m, -34.5, -6.15, U, CEIL, w=1.55, label="sec_col_ne")
     _add_grooved_column(m, -34.5,  4.78, U, CEIL, w=1.55, label="sec_col_mid")
@@ -1596,24 +1890,37 @@ def build_concourse(spec_only=False):
     # ==========================================================================
     # Giant Indoor Pine Tree in Central Square Planter (X=-24.71..-20.87, Z=3.01..6.66)
     _add_atrium_pine_tree(m, -22.79, 4.84, y0=U)
-    # KASIMIRA Luxury Boutique Glass Kiosk (framed corner posts, cream display pedestals & fashion art!)
-    m.box(-23.77, -21.34, U, U + 2.85, 15.11, 17.74, C_GLASS_TINT, MAT_GLASS, COL_PROP, label="kasimira_kiosk")
+    # KASIMIRA Luxury Boutique Glass Kiosk -> HOLLOW 4-SIDED BREAKABLE COL_GLASS + crisp KASIMIRA fascia & posters!
+    m.box(-23.77, -21.34, U, U + 0.84, 15.11, 17.74, C_CLAD_DARK, MAT_STRUCT, COL_STEEL, label="kasimira_base")
+    m.box(-23.85, -21.26, U + 2.74, U + 3.12, 15.03, 17.82, C_CLAD_DARK, MAT_STRUCT, COL_STEEL, label="kasimira_canopy")
+    m.col(-23.70, -21.40, U + 0.86, U + 2.72, 15.10, 15.18, COL_GLASS, label="kasimira_gl_n")
+    m.col(-23.70, -21.40, U + 0.86, U + 2.72, 17.66, 17.74, COL_GLASS, label="kasimira_gl_s")
+    m.col(-23.78, -23.70, U + 0.86, U + 2.72, 15.18, 17.66, COL_GLASS, label="kasimira_gl_w")
+    m.col(-21.40, -21.32, U + 0.86, U + 2.72, 15.18, 17.66, COL_GLASS, label="kasimira_gl_e")
+    for idx_kp, (px, pz, ph) in enumerate([(-23.1, 15.9, 0.96), (-22.0, 16.9, 1.06), (-22.6, 16.4, 1.00)]):
+        m.col(px - 0.23, px + 0.23, U + 0.84, U + ph + 0.24, pz - 0.23, pz + 0.23, COL_STEEL, label=f"kasimira_ped_{idx_kp}")
     if not m.spec_only:
-        m.b.add_box(W(-22.55, U + 0.42, 16.42), (1.22, 0.42, 1.32), C_CLAD_DARK, MAT_STRUCT)
-        m.b.add_box(W(-22.55, U + 2.88, 16.42), (1.30, 0.18, 1.40), C_CLAD_DARK, MAT_STRUCT)
-        m.b.add_box(W(-22.55, U + 2.88, 15.00), (0.92, 0.10, 0.02), (0.86, 0.72, 0.46), MAT_EMISS)
+        # Crisp KASIMIRA fascia headers on all 4 sides of the canopy!
+        _add_sign_panel(m.b, -22.55, U + 2.93, 15.01, 2.38, 0.34, (0.0, -1.0), UV_KASIMIRA_HDR, mat_id=MAT_SCREEN, boost=0.72)
+        _add_sign_panel(m.b, -22.55, U + 2.93, 17.84, 2.38, 0.34, (0.0,  1.0), UV_KASIMIRA_HDR, mat_id=MAT_SCREEN, boost=0.72)
+        _add_sign_panel(m.b, -23.87, U + 2.93, 16.42, 2.58, 0.34, (-1.0, 0.0), UV_KASIMIRA_HDR, mat_id=MAT_SCREEN, boost=0.72)
+        _add_sign_panel(m.b, -21.24, U + 2.93, 16.42, 2.58, 0.34, ( 1.0, 0.0), UV_KASIMIRA_HDR, mat_id=MAT_SCREEN, boost=0.72)
         for kx in (-23.74, -21.36):
             for kz in (15.14, 17.70):
                 m.b.add_box(W(kx, U + 1.44, kz), (0.06, 1.44, 0.06), C_CLAD_DARK, MAT_STEEL)
-        # Interior illuminated luxury display pedestals & framed fashion posters
-        for (px, pz, ph) in [(-23.1, 15.9, 1.15), (-22.0, 16.9, 1.30), (-22.6, 16.4, 1.05)]:
-            m.b.add_box(W(px, U + 0.5 * ph, pz), (0.24, 0.5 * ph, 0.24), (0.86, 0.84, 0.80), MAT_ARCH, bevel=0.01)
-            m.b.add_box(W(px, U + ph + 0.12, pz), (0.14, 0.12, 0.14), (0.76, 0.62, 0.26), MAT_ARCH)
+        # Interior luxury display pedestals (all rising cleanly above U+0.84 counter, zero poster occlusion!) + opaque glossy amber flacons
+        for (px, pz, ph) in [(-23.1, 15.9, 0.96), (-22.0, 16.9, 1.06), (-22.6, 16.4, 1.00)]:
+            m.b.add_box(W(px, U + 0.5 * ph, pz), (0.22, 0.5 * ph, 0.22), (0.88, 0.86, 0.82), MAT_ARCH, bevel=0.01)
+            m.b.add_box(W(px, U + ph + 0.08, pz), (0.11, 0.08, 0.07), (0.76, 0.48, 0.14), MAT_STEEL, bevel=0.015)
+            m.b.add_cyl(W(px, U + ph + 0.16, pz), W(px, U + ph + 0.24, pz), 0.036, 0.036, segs=10, color=(0.88, 0.74, 0.32), mat_id=MAT_STEEL)
+        # Uncropped KASIMIRA DUTY FREE perfume editorial poster centered cleanly BELOW kiosk canopy (U+1.04..U+2.64!)
+        _add_sign_panel(m.b, -22.60, U + 1.84, 17.91, 1.68, 1.60, (0.0, -1.0), UV_KASIMIRA_AD, mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b, -22.82, U + 2.55, 19.60, 1.95, 2.95, (0.0,  1.0), UV_OREL_WATCH,  mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
     # South Atrium Inverted-T Concrete Pillar (X=-25.00..-20.64, Z=17.97..19.54)
     m.box(-25.00, -20.64, U, CEIL, 17.97, 19.54, C_CREAM_WALL, MAT_ARCH, COL_CONC, label="atrium_t_pillar")
     # Atrium Structural Grooved Columns (exact CAD)
     _add_grooved_column(m, -22.78, -10.12, U, CEIL, w=1.60, label="atrium_col_n")
-    _add_grooved_column(m, -22.93,  30.09, U, CEIL, w=1.55, label="atrium_col_s")
+    _add_grooved_column(m, -22.93,  30.09, U, CEIL, w=1.55, fids=True, label="atrium_col_s")
 
     # SW GIFT SHOP ALCOVE (X=-44.64..-31.99, Z=17.67..31.81) — glazed storefront, stocked shelves & warm downlights!
     m.box(-44.64, -43.06, U, CEIL, 17.67, 31.81, C_CREAM_WALL, MAT_ARCH, COL_CONC, label="gift_w_wall")
@@ -1643,14 +1950,35 @@ def build_concourse(spec_only=False):
         m.b.add_box(W(-34.15, U + 1.10, 28.0), (0.68, 0.04, 2.40), (0.84, 0.83, 0.80), MAT_ARCH)
         for cz_scr in (26.6, 28.0, 29.4):
             m.b.add_box(W(-34.55, U + 2.85, cz_scr), (0.06, 0.36, 0.54), (0.10, 0.12, 0.15), MAT_POLYMER)
-            m.b.add_box(W(-34.48, U + 2.85, cz_scr), (0.015, 0.29, 0.46), (0.20, 0.54, 0.86), MAT_EMISS)
+            _add_sign_panel(m.b, -34.47, U + 2.85, cz_scr, 0.94, 0.60, (1.0, 0.0), UV_CHECKIN_SCR, mat_id=MAT_SCREEN, boost=0.72)
+            m.b.add_box(W(-34.05, U + 1.24, cz_scr), (0.18, 0.13, 0.22), (0.12, 0.13, 0.15), MAT_POLYMER)
+            m.b.add_box(W(-33.94, U + 1.38, cz_scr), (0.04, 0.09, 0.16), (0.18, 0.50, 0.72), MAT_EMISS)
+        # Bold illuminated ОРЕЛ DUTY FREE / CHECK-IN fascia above SW check-in counter (visible in Shot 07!)
+        _add_sign_panel(m.b, -34.46, U + 3.82, 28.0, 4.20, 0.64, (1.0, 0.0), UV_INFO_SIGN, mat_id=MAT_SCREEN, boost=0.78, frame_col=(0.12, 0.14, 0.17))
+        _add_sign_panel(m.b, -34.46, U + 2.35, 32.8, 1.50, 2.30, (1.0, 0.0), UV_OREL_WATCH, mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
+        # Framed Gift Shop & South Lobby wall art gallery + Terminal Directory Map!
+        _add_sign_panel(m.b, -39.1, U + 3.45, 17.61, 4.40, 0.52, (0.0, -1.0), UV_KASIMIRA_HDR, mat_id=MAT_SCREEN, boost=0.72)
+        _add_sign_panel(m.b, -43.00, U + 2.35, 22.8, 2.40, 1.60, (1.0,  0.0), UV_MAG_WALL,   mat_id=MAT_SIGN, boost=0.88, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b, -12.5, U + 2.50, 44.34, 2.35, 1.55, (0.0, -1.0), UV_TERM_MAP,   mat_id=MAT_SCREEN, boost=0.70, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b,  -4.0, U + 2.50, 44.34, 1.75, 1.75, (0.0, -1.0), UV_PIC_WORLD,  mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b,   1.8, U + 2.50, 44.34, 1.75, 1.75, (0.0, -1.0), UV_PIC_BASIL,  mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b,   6.28, U + 2.60, 36.8, 1.95, 2.95, (-1.0, 0.0), UV_OREL_WATCH, mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b,  -7.8, U + 2.55, 19.52, 2.20, 1.50, (0.0,  1.0), UV_MAG_WALL,   mat_id=MAT_SIGN, boost=0.88, frame_col=(0.14, 0.15, 0.17))
         # Overhead warm ceiling light rails in SW Diagonal Check-in Hall
         for (lx_sw, lz_sw) in [(-28.0, 27.0), (-26.5, 33.5), (-23.0, 38.5)]:
             m.b.add_box(W(lx_sw, CEIL - 0.08, lz_sw), (1.8, 0.04, 0.18), (0.90, 0.88, 0.84), MAT_EMISS)
 
     # ICONIC 45-DEGREE DIAGONAL SW GLASS CURTAIN FACADE (-33.82, 31.81) -> (-20.48, 44.81) WITH TOP TRANSOM HEADER!
-    _add_diag_wall(m, -33.82, 31.81, -20.48, 44.81, U, U + 0.95, 0.50, C_CONC_EXT, MAT_CONC, COL_CONC, col_segs=5, label="sw_diag_curb")
-    _add_diag_wall(m, -33.82, 31.81, -20.48, 44.81, U + 0.95, CEIL, 0.22, C_GLASS_TINT, MAT_GLASS, COL_PROP, col_segs=5, label="sw_diag_glass")
+    _add_diag_wall(m, -33.82, 31.81, -20.48, 44.81, U, U + 0.95, 0.50, C_CONC_EXT, MAT_CONC, COL_CONC, col_segs=24, label="sw_diag_curb")
+    # 5 Individual 45-degree BREAKABLE COL_GLASS curtain panes between the SW diagonal steel mullions!
+    for di_sw in range(5):
+        t0_d = di_sw / 5.0
+        t1_d = (di_sw + 1) / 5.0
+        x0_d = -33.82 + 13.34 * t0_d
+        x1_d = -33.82 + 13.34 * t1_d
+        z0_d =  31.81 + 13.00 * t0_d
+        z1_d =  31.81 + 13.00 * t1_d
+        m.col(min(x0_d, x1_d) + 0.06, max(x0_d, x1_d) - 0.06, U + 0.96, CEIL - 0.16, min(z0_d, z1_d) + 0.06, max(z0_d, z1_d) - 0.06, COL_GLASS, label=f"sw_diag_glass_{di_sw}")
     if not m.spec_only:
         # Solid steel top fascia header + mid horizontal transom bar + structural vertical mullions (zero floating top!)
         _add_diag_wall(m, -33.82, 31.81, -20.48, 44.81, CEIL - 0.48, CEIL + 0.45, 0.62, C_CLAD_DARK, MAT_STRUCT)
@@ -1704,15 +2032,36 @@ def build_concourse(spec_only=False):
     _add_grooved_column(m, -7.8, -11.0, U, B_CEIL, w=1.35, label="bk_center_col")
     m.box(-10.4, -5.8, U, U + 1.06, -12.6, -11.7, C_OAK_LIGHT, MAT_WOOD_M, COL_WOOD, label="bk_checkout_n")
     m.box( -6.6, -5.8, U, U + 1.06, -12.6,  -9.2, C_OAK_LIGHT, MAT_WOOD_M, COL_WOOD, label="bk_checkout_e")
+    # Solid colliders for Traube perimeter bookshelves, south credenza & corner potted ficus planters!
+    m.col(-15.16, -14.56, U, U + 2.30, -19.4, -12.2, COL_WOOD, label="bk_shelf_w")
+    m.col( -0.32,   0.26, U, U + 2.30, -19.0, -10.6, COL_WOOD, label="bk_shelf_e")
+    m.col(-13.80,  -1.45, U, U + 1.05,  -2.80, -2.06, COL_WOOD, label="bk_credenza_s")
+    m.col(-14.60, -13.80, U, U + 1.15,  -3.60, -2.80, COL_CONC, label="bk_ficus_w")
+    m.col( -1.20,  -0.40, U, U + 1.15,  -3.60, -2.80, COL_CONC, label="bk_ficus_e")
     if not m.spec_only:
         # Warm blonde-oak column collar trims & crisp white-panel inlays on the L-shaped checkout counter!
         for sy_c in (0.28, 2.35, 3.85):
             m.b.add_box(W(-7.8, U + sy_c, -11.0), (0.72, 0.08, 0.72), C_OAK_LIGHT, MAT_WOOD_M)
         m.b.add_box(W(-8.1, U + 0.56, -12.64), (2.05, 0.36, 0.03), (0.88, 0.87, 0.84), MAT_ARCH)
         m.b.add_box(W(-5.76, U + 0.56, -10.9), (0.03, 0.36, 1.45), (0.88, 0.87, 0.84), MAT_ARCH)
-        # Silver-white "traube" architectural frieze band wrapping perimeter + woven seating area rug
+        # Silver-white "traube" architectural frieze band + crisp "traube" grape-emblem store signage (Center_Store_MW3!)
         m.b.add_box(W(-7.3, U + 3.45, -19.88), (7.6, 0.34, 0.06), (0.84, 0.85, 0.87), MAT_ARCH)
         m.b.add_box(W(-7.3, U + 3.45,  -2.12), (7.4, 0.34, 0.06), (0.84, 0.85, 0.87), MAT_ARCH)
+        _add_sign_panel(m.b, -7.3, U + 3.45, -19.80, 4.40, 0.64, (0.0,  1.0), UV_TRAUBE_SIGN, mat_id=MAT_SIGN, boost=0.92)
+        _add_sign_panel(m.b, -7.3, U + 3.45, -20.02, 4.40, 0.64, (0.0, -1.0), UV_TRAUBE_SIGN, mat_id=MAT_SIGN, boost=0.92)
+        _add_sign_panel(m.b, -7.3, U + 3.45,  -2.20, 4.40, 0.64, (0.0, -1.0), UV_TRAUBE_SIGN, mat_id=MAT_SIGN, boost=0.92)
+        _add_sign_panel(m.b, -7.3, U + 3.45,  -1.98, 4.40, 0.64, (0.0,  1.0), UV_TRAUBE_SIGN, mat_id=MAT_SIGN, boost=0.92)
+        # Magazine & book cover wall grids mounted above the West & East bookshelves!
+        _add_sign_panel(m.b, -14.84, U + 2.86, -15.8, 2.80, 1.05, ( 1.0, 0.0), UV_MAG_WALL, mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b,  -0.06, U + 2.86, -14.8, 2.80, 1.05, (-1.0, 0.0), UV_MAG_WALL, mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
+        # Framed monochrome fashion editorial portraits prominently mounted across Traube North, East & West walls!
+        _add_sign_panel(m.b, -14.84, U + 2.05,  -6.8, 1.12, 1.72, ( 1.0, 0.0), UV_TRAUBE_P0, mat_id=MAT_SIGN, boost=0.92, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b, -14.84, U + 2.05,  -4.8, 1.12, 1.72, ( 1.0, 0.0), UV_TRAUBE_P1, mat_id=MAT_SIGN, boost=0.92, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b,  -0.06, U + 2.05,  -5.4, 1.12, 1.72, (-1.0, 0.0), UV_TRAUBE_P2, mat_id=MAT_SIGN, boost=0.92, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b,  -0.06, U + 2.05, -10.2, 1.12, 1.72, (-1.0, 0.0), UV_TRAUBE_P0, mat_id=MAT_SIGN, boost=0.92, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b,  -0.06, U + 2.05, -18.0, 1.12, 1.72, (-1.0, 0.0), UV_TRAUBE_P1, mat_id=MAT_SIGN, boost=0.92, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b, -11.40, U + 2.05, -19.72, 1.12, 1.72, (0.0,  1.0), UV_TRAUBE_P0, mat_id=MAT_SIGN, boost=0.92, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b,  -3.60, U + 2.05, -19.72, 1.12, 1.72, (0.0,  1.0), UV_TRAUBE_P2, mat_id=MAT_SIGN, boost=0.92, frame_col=(0.14, 0.15, 0.17))
         m.b.add_box(W(-10.6, U + 0.018, -5.6), (2.4, 0.008, 2.1), (0.48, 0.44, 0.38), MAT_CLOTH)
         # Dense realistic thin vertical book & magazine rows on West/East oak bookshelves (ZERO giant LEGO blocks!)
         book_cols = [(0.58, 0.20, 0.18), (0.20, 0.32, 0.48), (0.72, 0.58, 0.26), (0.24, 0.40, 0.28), (0.80, 0.78, 0.72), (0.34, 0.26, 0.22)]
@@ -1742,18 +2091,18 @@ def build_concourse(spec_only=False):
                 _add_rbox(m.b, mx, U + 0.924, dz - 0.16, 0.11, 0.014, 0.15, book_cols[mi % len(book_cols)], MAT_ARCH, yaw=((mi % 3) - 1) * 0.08)
                 _add_rbox(m.b, mx + 0.01, U + 0.942, dz - 0.15, 0.10, 0.010, 0.14, (0.90, 0.89, 0.86), MAT_ARCH, yaw=(((mi + 1) % 3) - 1) * 0.09)
                 _add_rbox(m.b, mx, U + 0.924, dz + 0.16, 0.11, 0.014, 0.15, book_cols[(mi + 2) % len(book_cols)], MAT_ARCH, yaw=(((mi + 2) % 3) - 1) * 0.07)
-        # White-matted framed editorial fashion/travel posters + dark wall TV alcove + thin bookcases along South wall!
-        poster_cols = [(0.26, 0.44, 0.58), (0.68, 0.48, 0.30), (0.34, 0.46, 0.36)]
+        # Crisp white-matted monochrome fashion editorial portraits + active flatscreen media TV along South wall!
+        tr_uvs = [UV_TRAUBE_P0, UV_FIDS_WALL, UV_TRAUBE_P2]
         for pi, bx in enumerate((-12.4, -7.6, -2.8)):
             if pi == 1:
-                # Center recessed dark flatscreen media TV
+                # Center recessed dark flatscreen media TV showing live airport departures
                 m.b.add_box(W(bx, U + 1.98, -2.16), (1.12, 0.66, 0.06), (0.10, 0.11, 0.13), MAT_POLYMER)
-                m.b.add_box(W(bx, U + 1.98, -2.21), (1.02, 0.58, 0.015), (0.16, 0.24, 0.32), MAT_GLASS)
+                _add_sign_panel(m.b, bx, U + 1.98, -2.23, 2.04, 1.16, (0.0, -1.0), UV_FIDS_WALL, mat_id=MAT_SCREEN, boost=0.72)
             else:
-                # White-matted framed luxury editorial poster
-                m.b.add_box(W(bx, U + 1.98, -2.16), (0.86, 0.98, 0.04), (0.16, 0.17, 0.18), MAT_STRUCT)
-                m.b.add_box(W(bx, U + 1.98, -2.19), (0.78, 0.90, 0.02), (0.90, 0.89, 0.86), MAT_ARCH)
-                m.b.add_box(W(bx, U + 1.98, -2.21), (0.58, 0.70, 0.015), poster_cols[pi], MAT_ARCH)
+                # White-matted framed monochrome editorial fashion portrait
+                m.b.add_box(W(bx, U + 1.98, -2.16), (0.82, 1.06, 0.04), (0.14, 0.15, 0.17), MAT_STRUCT)
+                m.b.add_box(W(bx, U + 1.98, -2.19), (0.74, 0.98, 0.02), (0.92, 0.91, 0.89), MAT_ARCH)
+                _add_sign_panel(m.b, bx, U + 1.98, -2.22, 1.24, 1.72, (0.0, -1.0), tr_uvs[pi], mat_id=MAT_SIGN, boost=0.92)
             # Neat oak credenza with dense thin vertical paperback spines (ZERO LEGO bricks!)
             m.b.add_box(W(bx, U + 0.48, -2.42), (1.35, 0.48, 0.34), C_OAK_LIGHT, MAT_WOOD_M)
             for bi in range(14):
@@ -1817,16 +2166,19 @@ def build_concourse(spec_only=False):
             m.b.add_box(W(-22.74, U + 1.28, rz_pos), (0.18, 0.14, 0.22), (0.12, 0.13, 0.15), MAT_POLYMER, bevel=0.01)
             m.b.add_box(W(-22.68, U + 1.44, rz_pos), (0.04, 0.10, 0.16), (0.16, 0.44, 0.62), MAT_EMISS)
         m.b.add_box(W(-24.75, U + 1.42, -32.45), (0.28, 0.38, 0.36), (0.22, 0.24, 0.28), MAT_STEEL, bevel=0.01)
-        # Framed Burger Town red fascia + 3 detailed multi-column framed menu lightboxes (not flat blank yellow boxes!)
-        m.b.add_box(W(-22.55, U + 3.25, -31.0), (0.28, 0.72, 3.80), (0.70, 0.16, 0.14), MAT_ARCH, bevel=0.02)
-        for mz_b in (-33.0, -31.0, -29.0):
-            m.b.add_box(W(-22.25, U + 3.25, mz_b), (0.04, 0.46, 0.86), (0.12, 0.13, 0.15), MAT_STRUCT)
-            m.b.add_box(W(-22.22, U + 3.25, mz_b), (0.02, 0.40, 0.80), (0.94, 0.84, 0.56), MAT_EMISS)
-            m.b.add_box(W(-22.20, U + 3.52, mz_b), (0.015, 0.08, 0.76), (0.74, 0.18, 0.14), MAT_ARCH)  # Red menu header bar
-            for ly_m in (3.34, 3.20, 3.06, 2.94):
-                m.b.add_box(W(-22.20, U + ly_m, mz_b), (0.012, 0.025, 0.64), (0.26, 0.20, 0.16), MAT_ARCH)
-        m.b.add_box(W(-25.20, U + 3.25, -27.30), (2.40, 0.72, 0.28), (0.70, 0.16, 0.14), MAT_ARCH, bevel=0.02)
-        m.b.add_box(W(-25.20, U + 3.25, -27.00), (1.90, 0.34, 0.025), (0.96, 0.28, 0.20), MAT_EMISS)
+        # Crisp Iconic BURGER TOWN fascia + 3 illustrated backlit COMBO MEALS menu boards (Burger_Town_MW3!)
+        m.b.add_box(W(-22.55, U + 3.35, -31.0), (0.28, 0.82, 3.85), (0.64, 0.14, 0.12), MAT_ARCH, bevel=0.02)
+        # Giant BURGER TOWN banner across top of East service counter fascia
+        _add_sign_panel(m.b, -22.24, U + 4.35, -31.0, 5.20, 1.38, (1.0, 0.0), UV_BT_SIGN, mat_id=MAT_SCREEN, boost=0.76, frame_col=(0.45, 0.10, 0.09))
+        for (mz_b, mw_b, m_uv) in [(-32.02, 1.84, UV_BT_MENU_L), (-30.04, 1.62, UV_BT_MENU_R)]:
+            m.b.add_box(W(-22.25, U + 3.06, mz_b), (0.04, 0.50, 0.5 * mw_b + 0.05), (0.12, 0.13, 0.15), MAT_STRUCT)
+            _add_sign_panel(m.b, -22.20, U + 3.06, mz_b, mw_b, 0.92, (1.0, 0.0), m_uv, mat_id=MAT_SCREEN, boost=0.76)
+        m.b.add_box(W(-25.20, U + 3.35, -27.30), (2.45, 0.82, 0.28), (0.64, 0.14, 0.12), MAT_ARCH, bevel=0.02)
+        _add_sign_panel(m.b, -25.20, U + 3.35, -26.99, 4.65, 1.38, (0.0, 1.0), UV_BT_SIGN, mat_id=MAT_SCREEN, boost=0.78)
+        # Framed aviation & travel wall posters in Burger Town dining plaza!
+        _add_sign_panel(m.b, -17.4, U + 2.45, -34.96, 1.75, 1.75, (0.0, 1.0), UV_PIC_JET,   mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b,  -6.8, U + 2.45, -37.64, 1.75, 1.75, (0.0, 1.0), UV_PIC_ALPS,  mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b, -29.96, U + 2.45, -21.5, 1.75, 1.75, (1.0, 0.0), UV_PIC_WORLD, mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
         # Burger Town red diner booths & laminate dining tables — 100% GROUNDED plinth bases down to Y=U!
         for (tx_b, tz_b) in [(-19.5, -24.0), (-19.5, -32.2), (-15.5, -33.2)]:
             m.b.add_box(W(tx_b, U + 0.76, tz_b), (0.72, 0.04, 0.56), (0.86, 0.84, 0.78), MAT_ARCH, bevel=0.01)
@@ -1851,13 +2203,12 @@ def build_concourse(spec_only=False):
     _add_grooved_column(m,  -2.56, -27.50, U, CEIL, w=1.65, fids=True, label="bt_col_e")
     _add_grooved_column(m,   6.72, -27.50, U, CEIL, w=1.65, fids=True, label="ul_col_mid")
     if not m.spec_only:
-        # Restrained hanging blue multi-icon directional airport sign with red arrow & suspension rods!
-        m.b.add_box(W(-2.56, U + 4.35, -21.2), (3.8, 0.52, 0.14), (0.13, 0.15, 0.18), MAT_STRUCT)
-        for sx_r in (-5.2, 0.0):
-            m.b.add_cyl(W(sx_r, U + 4.86, -21.2), W(sx_r, CEIL, -21.2), 0.03, 0.03, segs=6, color=C_CLAD_DARK, mat_id=MAT_STEEL)
-        for icon_x in (-5.4, -4.1, -2.8, -1.5):
-            m.b.add_box(W(icon_x, U + 4.35, -21.05), (0.48, 0.30, 0.015), (0.18, 0.44, 0.78), MAT_EMISS)
-        m.b.add_box(W(0.55, U + 4.35, -21.05), (0.42, 0.30, 0.015), (0.86, 0.24, 0.18), MAT_EMISS)
+        # Hanging crisp bilingual GATES 5-7 / A1 directional gantry sign positioned cleanly North of Traube soffit!
+        m.b.add_box(W(-2.56, U + 4.35, -22.8), (3.45, 0.52, 0.14), (0.13, 0.15, 0.18), MAT_STRUCT)
+        for sx_r in (-4.8, -0.3):
+            m.b.add_cyl(W(sx_r, U + 4.86, -22.8), W(sx_r, CEIL, -22.8), 0.03, 0.03, segs=6, color=C_CLAD_DARK, mat_id=MAT_STEEL)
+        _add_sign_panel(m.b, -2.56, U + 4.35, -22.64, 6.70, 0.92, (0.0,  1.0), UV_GATES_DIR, mat_id=MAT_SCREEN, boost=0.76)
+        _add_sign_panel(m.b, -2.56, U + 4.35, -22.96, 6.70, 0.92, (0.0, -1.0), UV_GATES_DIR, mat_id=MAT_SCREEN, boost=0.76)
     # ==========================================================================
     #  6. ZONE 5: UPPER LOUNGE & 3 PARALLEL BRUSHED-STAINLESS ESCALATORS
     #     (X = -0.29..+20.5, Z = -39.44..-13.78)
@@ -1866,23 +2217,33 @@ def build_concourse(spec_only=False):
     m.box(-0.29, 16.71, U, LCL, -39.80, -39.35, C_CREAM_WALL, MAT_ARCH, COL_CONC, label="ul_n_wall")
     # Upper Lounge T-Desk (low cover desk at X=4.2..7.8, Z=-29.5..-25.5, clear view of escalators!)
     m.box(4.2, 7.6, U, U + 1.05, -28.6, -26.4, (0.30, 0.33, 0.36), MAT_STRUCT, COL_CONC, label="ul_tdesk")
-    # BREAKABLE Glass & Brushed-Steel Balcony Overlook Balustrades (smash glass to drop straight into Lower Lounge!)
-    m.col(10.08, 10.16, U + 0.10, U + 1.14, -39.25, -35.25, COL_GLASS, label="ul_rail_n1")
-    m.col(10.08, 10.16, U + 0.10, U + 1.14, -35.15, -31.15, COL_GLASS, label="ul_rail_n2")
-    m.col(10.08, 10.16, U + 0.10, U + 1.14, -24.45, -19.35, COL_GLASS, label="ul_rail_s1")
-    m.col(10.08, 10.16, U + 0.10, U + 1.14, -19.25, -14.20, COL_GLASS, label="ul_rail_s2")
+    # EXTENDED UPPER LOUNGE BALCONY OVERLOOK (pushed 5.0m EAST out to true slab edge X=15.12 + wraparound return rails!)
+    # Smash ANY glass railing pane to drop straight into Lower Lounge!
+    m.col(15.08, 15.16, U + 0.10, U + 1.14, -39.25, -35.25, COL_GLASS, label="ul_rail_n1")
+    m.col(15.08, 15.16, U + 0.10, U + 1.14, -35.15, -31.18, COL_GLASS, label="ul_rail_n2")
+    m.col(15.08, 15.16, U + 0.10, U + 1.14, -24.42, -19.35, COL_GLASS, label="ul_rail_s1")
+    m.col(15.08, 15.16, U + 0.10, U + 1.14, -19.25, -14.20, COL_GLASS, label="ul_rail_s2")
+    # Return breakable glass railings flanking the escalator stairwell along Z=-31.14 & Z=-24.46 (X=10.2..15.12!)
+    m.col(10.22, 15.06, U + 0.10, U + 1.14, -31.18, -31.10, COL_GLASS, label="ul_rail_esc_n")
+    m.col(10.22, 15.06, U + 0.10, U + 1.14, -24.50, -24.42, COL_GLASS, label="ul_rail_esc_s")
     if not m.spec_only:
-        for (rz0, rz1) in [(-39.30, -31.10), (-24.50, -14.15)]:
+        for (rz0, rz1) in [(-39.30, -31.14), (-24.46, -14.15)]:
             rmz = 0.5 * (rz0 + rz1)
             rhz = 0.5 * (rz1 - rz0)
-            m.b.add_box(W(10.12, U + 1.18, rmz), (0.06, 0.04, rhz), (0.74, 0.76, 0.78), MAT_STEEL)
-            m.b.add_box(W(10.12, U + 0.08, rmz), (0.08, 0.08, rhz), C_CLAD_DARK, MAT_STEEL)
+            m.b.add_box(W(15.12, U + 1.18, rmz), (0.06, 0.04, rhz), (0.74, 0.76, 0.78), MAT_STEEL)
+            m.b.add_box(W(15.12, U + 0.08, rmz), (0.08, 0.08, rhz), C_CLAD_DARK, MAT_STEEL)
             n_p = max(3, int(round((rz1 - rz0) / 1.8)))
             for pi in range(n_p + 1):
                 pz = rz0 + pi * ((rz1 - rz0) / float(n_p))
-                m.b.add_box(W(10.12, U + 0.60, pz), (0.045, 0.58, 0.045), (0.68, 0.70, 0.74), MAT_STEEL)
-    # 3 PARALLEL ESCALATORS DESCENDING X=10.2 (Y=3.66) -> X=20.4 (Y=0.00), Z=[-31.08..-24.55]
-    # Emit ONE unified 10-step walkable collider across Z=[-31.08..-24.55] (saves 24 brushes!)
+                m.b.add_box(W(15.12, U + 0.60, pz), (0.045, 0.58, 0.045), (0.68, 0.70, 0.74), MAT_STEEL)
+        # Return brushed-steel handrails & curb along escalator stairwell sides (X=10.2..15.12)
+        for rz_ret in (-31.14, -24.46):
+            m.b.add_box(W(12.66, U + 1.18, rz_ret), (2.46, 0.04, 0.06), (0.74, 0.76, 0.78), MAT_STEEL)
+            m.b.add_box(W(12.66, U + 0.08, rz_ret), (2.46, 0.08, 0.08), C_CLAD_DARK, MAT_STEEL)
+            for px_r in (10.24, 11.86, 13.48, 15.12):
+                m.b.add_box(W(px_r, U + 0.60, rz_ret), (0.045, 0.58, 0.045), (0.68, 0.70, 0.74), MAT_STEEL)
+    # 2 OUTER BRUSHED-STAINLESS ESCALATORS + WIDE CENTER WALKING STAIRCASE (Terminal_Promo2_CODO.jpg 1:1!)
+    # Descending X=10.2 (Y=3.66) -> X=20.4 (Y=0.00), Z=[-31.08..-24.55]
     esc_steps = 10
     for i in range(esc_steps):
         t0 = i / float(esc_steps)
@@ -1892,21 +2253,39 @@ def build_concourse(spec_only=False):
         ey1 = U * t1
         ey0 = max(0.0, U * t0 - 0.15)
         m.col(ex0, ex1, ey0, ey1, -31.08, -24.55, COL_PROP, label=f"esc_step_{i}")
+    # Solid stepped colliders along FULL length (X=10.2..20.4) of outer escalator balustrades AND inner lane dividers!
+    for bi_e in range(5):
+        t0 = bi_e / 5.0
+        t1 = (bi_e + 1) / 5.0
+        bx0 = 20.40 - 10.20 * t1
+        bx1 = 20.40 - 10.20 * t0
+        by_bot = max(0.0, U * t0 - 0.15)
+        by_top = U * t1 + 1.04
+        # Outer balustrades: cap top segment cleanly below U=3.66 where breakable ul_rail_esc_n/s guards the balcony!
+        by_top_outer = min(by_top, U - 0.02) if bi_e >= 3 else by_top
+        m.col(bx0, bx1, 0.0 if bi_e < 3 else by_bot, by_top_outer, -31.14, -30.98, COL_STEEL, label=f"esc_side_n{bi_e}")
+        m.col(bx0, bx1, 0.0 if bi_e < 3 else by_bot, by_top_outer, -24.62, -24.46, COL_STEEL, label=f"esc_side_s{bi_e}")
+        # Inner lane divider balustrades separating center staircase from North/South moving escalators
+        m.col(bx0, bx1, by_bot, by_top, -29.06, -28.82, COL_STEEL, label=f"esc_mid_n{bi_e}")
+        m.col(bx0, bx1, by_bot, by_top, -26.86, -26.60, COL_STEEL, label=f"esc_mid_s{bi_e}")
     if not m.spec_only:
-        # Build ALL THREE detailed brushed-stainless escalators + 4 glass balustrades + black rubber handrails!
-        lanes = [(-31.04, -29.02), (-28.86, -26.82), (-26.64, -24.60)]
-        for (lz0, lz1) in lanes:
+        # Outer 2 brushed-stainless escalators + center concrete/terrazzo walking stairs with brushed handrails!
+        lanes = [(-31.04, -29.02, True), (-28.86, -26.82, False), (-26.64, -24.60, True)]
+        for (lz0, lz1, is_esc) in lanes:
             lmz = 0.5 * (lz0 + lz1)
             lw = 0.5 * (lz1 - lz0)
-            # 22 fine ribbed aluminum escalator steps with yellow safety comb stripes
             for si in range(22):
                 t = (si + 0.5) / 22.0
                 sx = 20.40 - 10.20 * t
                 sy = U * t
-                m.b.add_box(W(sx, sy - 0.11, lmz), (0.25, 0.11, lw - 0.08), (0.44, 0.46, 0.49), MAT_STEEL)
-                m.b.add_box(W(sx + 0.24, sy - 0.09, lmz), (0.025, 0.09, lw - 0.09), (0.20, 0.22, 0.25), MAT_STEEL)
-                m.b.add_box(W(sx + 0.22, sy + 0.008, lmz), (0.032, 0.010, lw - 0.12), C_YELLOW_RAIL, MAT_ARCH)
-            # Side brushed-stainless truss skirts + transparent glass balustrades + curved black moving handrails!
+                if is_esc:
+                    m.b.add_box(W(sx, sy - 0.11, lmz), (0.25, 0.11, lw - 0.08), (0.44, 0.46, 0.49), MAT_STEEL)
+                    m.b.add_box(W(sx + 0.24, sy - 0.09, lmz), (0.025, 0.09, lw - 0.09), (0.20, 0.22, 0.25), MAT_STEEL)
+                    m.b.add_box(W(sx + 0.22, sy + 0.008, lmz), (0.032, 0.010, lw - 0.12), C_YELLOW_RAIL, MAT_ARCH)
+                else:
+                    # Center terrazzo walking staircase with dark anti-slip nosing strips!
+                    m.b.add_box(W(sx, sy - 0.12, lmz), (0.25, 0.12, lw - 0.06), C_TERRAZZO, MAT_CONC)
+                    m.b.add_box(W(sx + 0.22, sy + 0.008, lmz), (0.030, 0.008, lw - 0.10), (0.22, 0.24, 0.26), MAT_STEEL)
             for sz_b in (lz0, lz1):
                 ang_e = math.atan2(U, 10.20)
                 L_e = math.hypot(10.20, U)
@@ -1922,23 +2301,36 @@ def build_concourse(spec_only=False):
     m.box(37.95, 45.96, 0.0, LCL, -34.00, -33.55, C_CREAM_WALL, MAT_ARCH, COL_CONC, label="ll_ne_step_wall")
     m.box(45.65, 46.10, 0.0, LCL, -33.60, -31.34, C_CREAM_WALL, MAT_ARCH, COL_CONC, label="ll_e_pier_n")
     m.box(45.65, 46.10, 0.0, LCL, -23.29, -20.50, C_CREAM_WALL, MAT_ARCH, COL_CONC, label="ll_e_pier_s")
-    # Towering Floor-to-Ceiling EAST Glass Curtain Wall (X=45.71, Z=-31.34..-23.29 — 3 BREAKABLE lower panes overlooking Gate 7 & 747!)
+    # Towering Floor-to-Ceiling EAST Glass Curtain Wall (X=45.71, Z=-31.34..-23.29 — ALL 9 PANES 100% BREAKABLE!)
     m.box(45.60, 45.84, 0.0, 0.90, -31.34, -23.29, C_CONC_EXT, MAT_CONC, COL_CONC, label="ll_e_curb")
     for idx_le, (za_l, zb_l) in enumerate([(-31.20, -28.66), (-28.54, -26.06), (-25.94, -23.40)]):
-        m.col(45.68, 45.76, 0.94, 3.10, za_l, zb_l, COL_GLASS, label=f"ll_e_glass_{idx_le}")
-    m.box(45.64, 45.80, 3.15, LCL, -31.34, -23.29, C_GLASS_TINT, MAT_GLASS, COL_PROP, label="ll_e_glass_hi")
+        m.col(45.68, 45.76, 0.94, 3.06, za_l, zb_l, COL_GLASS, label=f"ll_e_glass_{idx_le}")
+        m.col(45.68, 45.76, 3.24, 6.72, za_l, zb_l, COL_GLASS, label=f"ll_e_glass_m{idx_le}")
+        m.col(45.68, 45.76, 6.88, LCL - 0.26, za_l, zb_l, COL_GLASS, label=f"ll_e_glass_u{idx_le}")
     # Towering 45-DEGREE NE-SE GLASS CORNER WALL (38.33, -15.15) -> (45.70, -22.52) with SNACK BAR tucked inside!
-    _add_diag_wall(m, 38.33, -15.15, 45.70, -22.52, 0.0, 0.90, 0.42, C_CONC_EXT, MAT_CONC, COL_CONC, col_segs=3, label="ll_diag_curb")
-    _add_diag_wall(m, 38.33, -15.15, 45.70, -22.52, 0.90, LCL, 0.18, C_GLASS_TINT, MAT_GLASS, COL_PROP, col_segs=3, label="ll_diag_glass")
-    # Towering Floor-to-Ceiling SOUTH Glass Curtain Wall (Z=-13.96, X=26.27..38.33)
-    # WIDE OPEN DOUBLE SLIDING EXIT DOORS (X=29.08..33.39) + 3 BREAKABLE floor-to-transom glass bays flanking them!
-    m.col(26.40, 29.02, 0.04, 3.10, -14.00, -13.92, COL_GLASS, label="ll_s_glass_w0")
-    m.col(33.45, 35.80, 0.04, 3.10, -14.00, -13.92, COL_GLASS, label="ll_s_glass_e0")
-    m.col(35.90, 38.22, 0.04, 3.10, -14.00, -13.92, COL_GLASS, label="ll_s_glass_e1")
-    m.box(26.27, 38.33, 3.15, LCL, -14.08, -13.84, C_GLASS_TINT, MAT_GLASS, COL_PROP, label="ll_s_glass_top")
-    # Solid South-West Wall backing Wall Departures Board & Payphones (with upper clerestory window band Y=7.0..10.4!)
-    m.box(14.90, 26.27, 0.0, 7.00, -14.56, -13.78, (0.34, 0.36, 0.35), MAT_ARCH, COL_CONC, label="ll_sw_wall")
-    m.box(14.90, 26.27, 7.00, LCL, -14.12, -13.84, C_GLASS_TINT, MAT_GLASS, COL_PROP, label="ll_sw_clerestory")
+    _add_diag_wall(m, 38.33, -15.15, 45.70, -22.52, 0.0, 0.90, 0.42, C_CONC_EXT, MAT_CONC, COL_CONC, col_segs=18, label="ll_diag_curb")
+    # 9 Individual 45-degree BREAKABLE COL_GLASS panes (3 bays x 3 tiers) along the Lower Lounge diagonal corner!
+    for di_l in range(3):
+        t0_l = di_l / 3.0
+        t1_l = (di_l + 1) / 3.0
+        x0_l = 38.33 + 7.37 * t0_l
+        x1_l = 38.33 + 7.37 * t1_l
+        z0_l = -15.15 - 7.37 * t0_l
+        z1_l = -15.15 - 7.37 * t1_l
+        for ti_l, (ya_l, yb_l) in enumerate([(0.94, 3.06), (3.24, 6.72), (6.88, LCL - 0.26)]):
+            m.col(min(x0_l, x1_l) + 0.06, max(x0_l, x1_l) - 0.06, ya_l, yb_l, min(z0_l, z1_l) + 0.06, max(z0_l, z1_l) - 0.06, COL_GLASS, label=f"ll_diag_gl_{di_l}_{ti_l}")
+    # Towering Floor-to-Ceiling SOUTH Glass Curtain Wall (Z=-13.96, X=26.27..38.33 — ALL 11 PANES 100% BREAKABLE!)
+    # WIDE OPEN DOUBLE SLIDING EXIT DOORS (X=29.08..33.39) + 3 lower + 4 mid + 4 upper BREAKABLE glass panes!
+    m.col(26.40, 29.02, 0.04, 3.06, -14.00, -13.92, COL_GLASS, label="ll_s_glass_w0")
+    m.col(33.45, 35.80, 0.04, 3.06, -14.00, -13.92, COL_GLASS, label="ll_s_glass_e0")
+    m.col(35.90, 38.22, 0.04, 3.06, -14.00, -13.92, COL_GLASS, label="ll_s_glass_e1")
+    for idx_ls, (xa_s, xb_s) in enumerate([(26.40, 29.02), (29.14, 33.33), (33.45, 35.80), (35.90, 38.22)]):
+        m.col(xa_s, xb_s, 3.24, 6.72, -14.00, -13.92, COL_GLASS, label=f"ll_s_glass_m{idx_ls}")
+        m.col(xa_s, xb_s, 6.88, LCL - 0.26, -14.00, -13.92, COL_GLASS, label=f"ll_s_glass_u{idx_ls}")
+    # Solid South-West Wall (waist-high Y=7.62 parapet above Red Top Roof 6.70) + 4 BREAKABLE UPPER CLERESTORY WINDOWS!
+    m.box(14.90, 26.27, 0.0, 7.62, -14.56, -13.78, (0.34, 0.36, 0.35), MAT_ARCH, COL_CONC, label="ll_sw_wall")
+    for idx_cl, (xa_c, xb_c) in enumerate([(15.00, 16.44), (16.56, 19.74), (19.86, 23.04), (23.16, 26.15)]):
+        m.col(xa_c, xb_c, 7.66, LCL - 0.26, -14.02, -13.94, COL_GLASS, label=f"ll_sw_clerestory_{idx_cl}")
     if not m.spec_only:
         # Bold dark-steel vertical mullions & horizontal transoms across Lower Lounge East, Diagonal & South glass walls!
         for mz in (-31.2, -28.6, -26.0, -23.4):
@@ -1965,49 +2357,47 @@ def build_concourse(spec_only=False):
     # 4 BLUE-LIT PAYPHONE BOOTHS + HUGE WALL "DEPARTURES" BOARD ABOVE THEM (Flight_Status_Room_Terminal_MW3.jpg!)
     _add_payphone_bank(m, 19.6, 24.2, -14.60, y0=0.0, face='N')
     if not m.spec_only:
-        # Restrained dark-navy Departures LCD Board mounted above payphones (legible multi-column rows, ZERO blowout!)
-        m.b.add_box(W(21.9, 4.50, -14.66), (2.35, 1.38, 0.10), (0.08, 0.09, 0.11), MAT_POLYMER, bevel=0.02)
-        m.b.add_box(W(21.9, 4.46, -14.74), (2.22, 1.24, 0.02), (0.04, 0.06, 0.10), MAT_POLYMER)
-        m.b.add_box(W(21.9, 5.62, -14.77), (2.12, 0.13, 0.012), (0.86, 0.64, 0.18), MAT_EMISS)
-        for r in range(9):
-            ry = 5.34 - r * 0.24
-            col_st = (0.24, 0.78, 0.36) if r in (1, 3, 6) else (0.84, 0.28, 0.18)
-            m.b.add_box(W(20.2, ry, -14.77), (0.38, 0.032, 0.010), (0.76, 0.78, 0.80), MAT_EMISS)
-            m.b.add_box(W(21.4, ry, -14.77), (0.64, 0.032, 0.010), (0.68, 0.72, 0.76), MAT_EMISS)
-            m.b.add_box(W(22.5, ry, -14.77), (0.24, 0.032, 0.010), (0.80, 0.66, 0.26), MAT_EMISS)
-            m.b.add_box(W(23.3, ry, -14.77), (0.42, 0.032, 0.010), col_st, MAT_EMISS)
-        # 2 HANGING TRICOLOUR BANNERS suspended cleanly from roof steel bracket rods flush with piers!
-        for (bx, bz, byaw) in [(37.6, -14.70, 0.0), (45.25, -22.2, math.pi * 0.5)]:
-            _add_rbox(m.b, bx, 8.98, bz, 0.84, 0.05, 0.05, C_CLAD_DARK, MAT_STEEL, yaw=byaw)
+        # Giant Crisp 2048x2048 "Departures / ВЫЛЕТ" FIDS Wall Board above payphones (Flight_Status_Room_MW3!)
+        m.b.add_box(W(21.9, 4.50, -14.66), (2.38, 1.40, 0.10), (0.08, 0.09, 0.11), MAT_POLYMER, bevel=0.02)
+        _add_sign_panel(m.b, 21.9, 4.50, -14.78, 4.56, 2.58, (0.0, -1.0), UV_FIDS_WALL, mat_id=MAT_SCREEN, boost=0.76)
+        # 2 Crisp Double-Sided Hanging "FLY MOSCOW" Vertical Concourse Banners suspended from roof rods!
+        for (bx, bz, nx_b, nz_b, byaw) in [(36.6, -15.65, 0.0, -1.0, 0.0), (43.80, -26.40, -1.0, 0.0, math.pi * 0.5)]:
+            _add_rbox(m.b, bx, 8.98, bz, 0.88, 0.05, 0.05, C_CLAD_DARK, MAT_STEEL, yaw=byaw)
             m.b.add_cyl(W(bx, 8.98, bz), W(bx, LCL - 0.25, bz), 0.03, 0.03, segs=6, color=C_CLAD_DARK, mat_id=MAT_STEEL)
-            _add_rbox(m.b, bx, 7.80, bz, 0.72, 1.15, 0.03, (0.90, 0.90, 0.92), MAT_CLOTH, yaw=byaw)
-            _add_rbox(m.b, bx, 6.20, bz, 0.72, 0.95, 0.03, (0.14, 0.24, 0.62), MAT_CLOTH, yaw=byaw)
-            _add_rbox(m.b, bx, 4.85, bz, 0.72, 0.95, 0.03, (0.68, 0.14, 0.14), MAT_CLOTH, yaw=byaw)
+            _add_sign_panel(m.b, bx, 6.38, bz, 1.56, 5.05, (nx_b, nz_b), UV_FLY_MOSCOW, mat_id=MAT_SIGN, boost=0.90, double_sided=True)
+        # Framed aviation & Moscow skyline art on Lower Lounge NE wall (X=38..45.5, Z=-33.5)
+        _add_sign_panel(m.b, 41.8, 2.55, -33.48, 2.20, 1.55, (0.0,  1.0), UV_MOSCOW_ART, mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b, 41.8, 5.55, -33.48, 2.30, 1.55, (0.0,  1.0), UV_TERM_MAP,   mat_id=MAT_SCREEN, boost=0.68, frame_col=(0.14, 0.15, 0.17))
 
     # ICONIC LOWER LOUNGE "ЛЕНИН" SNACK BAR IN THE 45-DEGREE CORNER (Flight_Status_Room_Terminal_MW3.jpg!)
-    _add_diag_wall(m, 37.8, -17.2, 42.4, -21.8, 0.0, 1.08, 0.72, C_OAK_LIGHT, MAT_WOOD_M, COL_WOOD, col_segs=2, label="ll_snackbar")
+    _add_diag_wall(m, 37.37, -17.63, 41.97, -22.23, 0.0, 1.08, 0.72, C_OAK_LIGHT, MAT_WOOD_M, COL_WOOD, col_segs=14, label="ll_snackbar")
+    _add_diag_wall(m, 39.04, -16.56, 43.44, -20.96, 0.0, 2.75, 0.42, (0.24, 0.18, 0.13), MAT_WOOD_M, COL_WOOD, col_segs=14, label="ll_snack_back")
+    for si_c in range(4):
+        sx_c = 37.22 + si_c * 1.15
+        sz_c = -18.28 - si_c * 1.15
+        m.col(sx_c - 0.24, sx_c + 0.24, 0.0, 1.05, sz_c - 0.24, sz_c + 0.24, COL_STEEL, label=f"ll_barstool_{si_c}")
     if not m.spec_only:
-        # Backlit dark-walnut liquor cubby wall + restrained warm amber fascia + varied bottles + wall TV + upholstered barstools!
-        _add_diag_wall(m, 39.2, -16.4, 43.6, -20.8, 0.0, 2.75, 0.42, (0.24, 0.18, 0.13), MAT_WOOD_M)
-        _add_rbox(m.b, 41.2, 2.62, -18.8, 2.35, 0.22, 0.07, (0.16, 0.14, 0.13), MAT_STRUCT, yaw=-0.785)
-        _add_rbox(m.b, 41.1, 2.62, -18.9, 2.05, 0.12, 0.025, (0.76, 0.56, 0.26), MAT_EMISS, yaw=-0.785)
-        # Wall-mounted bar TV above left corner of Snack Bar
-        _add_rbox(m.b, 39.8, 3.15, -17.3, 0.62, 0.38, 0.06, (0.10, 0.11, 0.13), MAT_POLYMER, yaw=-0.785)
-        _add_rbox(m.b, 39.75, 3.15, -17.35, 0.55, 0.32, 0.015, (0.18, 0.26, 0.34), MAT_GLASS, yaw=-0.785)
+        # Crisp backlit "★ ЛЕНИН ★ LOUNGE BAR" fascia + Moscow Sunset Art + live TV screen!
+        _add_rbox(m.b, 41.2, 2.62, -18.8, 2.38, 0.32, 0.07, (0.16, 0.14, 0.13), MAT_STRUCT, yaw=-0.785)
+        _add_sign_panel(m.b, 41.08, 2.62, -18.92, 4.40, 0.56, (-0.707, -0.707), UV_LENIN_BAR, mat_id=MAT_SCREEN, boost=0.78)
+        # Steel-bracketed bar TV mounted cleanly above left side of ЛЕНИН bar (zero awkward overhang!)
+        m.b.add_cyl(W(40.12, 2.86, -17.72), W(40.12, 3.26, -17.72), 0.045, 0.045, segs=8, color=C_CLAD_DARK, mat_id=MAT_STEEL)
+        _add_rbox(m.b, 40.12, 3.30, -17.72, 0.56, 0.34, 0.055, (0.10, 0.11, 0.13), MAT_POLYMER, yaw=-0.785)
+        _add_sign_panel(m.b, 40.05, 3.30, -17.79, 1.04, 0.60, (-0.707, -0.707), UV_FIDS_WALL, mat_id=MAT_SCREEN, boost=0.72)
         # Varied tall/short colored glass liquor bottles in walnut shelf cubbies
         btl_cols = [(0.16, 0.44, 0.20), (0.64, 0.34, 0.12), (0.56, 0.14, 0.14), (0.82, 0.78, 0.64), (0.20, 0.30, 0.52)]
         for sy in (1.28, 1.78):
-            _add_rbox(m.b, 41.2, sy, -18.8, 2.15, 0.03, 0.24, (0.34, 0.24, 0.16), MAT_WOOD_M, yaw=-0.785)
+            _add_rbox(m.b, 41.00, sy, -19.00, 2.15, 0.03, 0.22, (0.34, 0.24, 0.16), MAT_WOOD_M, yaw=-0.785)
             for bi in range(11):
                 u = (bi / 10.0) * 2.0 - 1.0
-                btx = 41.2 + u * 1.52
-                btz = -18.8 - u * 1.52
+                btx = 40.98 + u * 1.52
+                btz = -19.02 - u * 1.52
                 bh = 0.24 + (bi % 3) * 0.055
-                m.b.add_cyl(W(btx, sy + 0.03, btz), W(btx, sy + bh, btz), 0.042, 0.022, segs=8, color=btl_cols[bi % 5], mat_id=MAT_GLASS)
+                m.b.add_cyl(W(btx, sy + 0.03, btz), W(btx, sy + bh, btz), 0.042, 0.022, segs=8, color=btl_cols[bi % 5], mat_id=MAT_STEEL)
         # Upholstered back-rest barstools with footrest rings
         for si in range(4):
-            sx = 37.5 + si * 1.15
-            sz = -18.0 - si * 1.15
+            sx = 37.22 + si * 1.15
+            sz = -18.28 - si * 1.15
             m.b.add_cyl(W(sx, 0.0, sz), W(sx, 0.72, sz), 0.035, 0.035, segs=8, color=C_CLAD_DARK, mat_id=MAT_STEEL)
             m.b.add_cyl(W(sx, 0.24, sz), W(sx, 0.27, sz), 0.18, 0.18, segs=10, color=(0.68, 0.70, 0.74), mat_id=MAT_STEEL)
             _add_rbox(m.b, sx, 0.76, sz, 0.22, 0.05, 0.22, (0.44, 0.24, 0.18), MAT_CLOTH, yaw=-0.785, bevel=0.015)
@@ -2015,20 +2405,28 @@ def build_concourse(spec_only=False):
     # 2 ICONIC LOWER LOUNGE STONE PLANTER BENCHES WITH MOUNTED 5-SEAT CHAIR ROWS!
     _add_planter_bench(m, 33.4, -18.2, 5.2, 1.35, y0=0.0, yaw=0.0, seats_side=-1, label="ll_planter_s")
     _add_planter_bench(m, 37.5, -26.8, 4.8, 1.35, y0=0.0, yaw=math.pi * 0.5, seats_side=1, label="ll_planter_e")
-    # Authentic Lower Lounge North Wall: 2-Story Framed Glass Duty-Free Gallery Above + Recessed INFORMATION Counter & Stone Fern Planter Below (Terminal_Promo2_CODO.jpg!)
+    # Authentic Lower Lounge North Wall: 2-Story BREAKABLE Glass Duty-Free Gallery Above + SOLID INFORMATION Counter & Fern Planter Below!
+    m.col(23.75, 30.65, 0.0, 1.12, -38.92, -37.98, COL_WOOD, label="ll_info_desk")
+    m.col(31.60, 36.80, 0.0, 0.88, -39.02, -38.08, COL_CONC, label="ll_n_fern_planter")
+    for idx_df, (xa_df, xb_df) in enumerate([(18.32, 21.10), (21.30, 24.10), (24.30, 27.10), (27.30, 30.10), (30.30, 33.10), (33.30, 36.10)]):
+        m.col(xa_df, xb_df, 4.26, 7.52, -38.96, -38.88, COL_GLASS, label=f"ll_2f_df_gl_{idx_df}")
     if not m.spec_only:
         # 1F Recessed dark slate architectural surround + warm oak INFORMATION service counter desk
         m.b.add_box(W(27.2, 1.85, -39.15), (9.2, 1.85, 0.24), (0.28, 0.30, 0.33), MAT_STRUCT)
         m.b.add_box(W(27.2, 0.54, -38.45), (3.4, 0.54, 0.44), C_OAK_LIGHT, MAT_WOOD_M, bevel=0.02)
         m.b.add_box(W(27.2, 1.10, -38.45), (3.48, 0.04, 0.48), (0.86, 0.85, 0.82), MAT_ARCH)
-        # Restrained navy-blue INFORMATION header board above desk (zero neon cyan bar!)
-        m.b.add_box(W(27.2, 3.25, -38.88), (3.6, 0.32, 0.08), (0.12, 0.16, 0.22), MAT_STRUCT)
-        m.b.add_box(W(27.2, 3.25, -38.80), (2.8, 0.16, 0.015), (0.24, 0.56, 0.82), MAT_EMISS)
+        # Crisp backlit bilingual INFORMATION • ИНФОРМАЦИЯ header board above desk!
+        m.b.add_box(W(27.2, 3.25, -38.88), (3.6, 0.36, 0.08), (0.12, 0.16, 0.22), MAT_STRUCT)
+        _add_sign_panel(m.b, 27.2, 3.25, -38.79, 6.80, 0.62, (0.0, 1.0), UV_INFO_SIGN, mat_id=MAT_SCREEN, boost=0.78)
         # Concrete mezzanine slab fascia dividing 1F Information desk from 2F Framed Glass Duty-Free Gallery
         m.b.add_box(W(27.2, 3.92, -38.90), (9.6, 0.28, 0.56), C_CREAM_WALL, MAT_ARCH, bevel=0.02)
-        # 2F Glazed Duty-Free Mezzanine Gallery windows (Y=4.2..7.6) with dark steel mullions & warm interior backlit shelves
-        m.b.add_box(W(27.2, 5.95, -39.12), (9.2, 1.70, 0.18), (0.76, 0.72, 0.64), MAT_ARCH)
-        m.b.add_box(W(27.2, 5.95, -38.94), (9.1, 1.66, 0.04), C_GLASS_TINT, MAT_GLASS)
+        # 2F Glazed Duty-Free Mezzanine Gallery backing + luxury art & watch ads visible behind breakable COL_GLASS!
+        m.b.add_box(W(27.2, 5.95, -39.24), (9.2, 1.70, 0.14), (0.76, 0.72, 0.64), MAT_ARCH)
+        # 4 Gallery Posters centered STRICTLY inside the 3.0m glass mullion bays (21.2..24.2, 24.2..27.2, 27.2..30.2, 30.2..33.2 — ZERO mullion slicing!)
+        _add_sign_panel(m.b, 22.7, 5.95, -39.09, 2.30, 2.55, (0.0, 1.0), UV_KASIMIRA_AD, mat_id=MAT_SIGN, boost=0.88)
+        _add_sign_panel(m.b, 25.7, 5.95, -39.09, 2.48, 2.15, (0.0, 1.0), UV_MOSCOW_ART,  mat_id=MAT_SIGN, boost=0.88)
+        _add_sign_panel(m.b, 28.7, 5.95, -39.09, 2.15, 2.15, (0.0, 1.0), UV_PIC_JET,     mat_id=MAT_SIGN, boost=0.88)
+        _add_sign_panel(m.b, 31.7, 5.95, -39.09, 2.10, 2.60, (0.0, 1.0), UV_OREL_WATCH,  mat_id=MAT_SIGN, boost=0.88)
         m.b.add_box(W(27.2, 7.68, -38.88), (9.5, 0.18, 0.32), C_CLAD_DARK, MAT_STRUCT)
         for mx_g in (18.2, 21.2, 24.2, 27.2, 30.2, 33.2, 36.2):
             m.b.add_box(W(mx_g, 5.95, -38.88), (0.10, 1.76, 0.12), C_MULLION, MAT_STEEL)
@@ -2049,13 +2447,14 @@ def build_concourse(spec_only=False):
     # Continuous 30m East Glass Curtain Wall (X=6.38) WITH ICONIC BROKEN WINDOW JUMP-OUT BAY (Z=-13.0..-9.6)!
     # South of Broken Window (Z=-9.6..+17.42) is crystal-clear framed curtain glass
     m.box(6.24, 6.52, U, U + 0.85, -9.60, 17.42, C_CONC_EXT, MAT_CONC, COL_CONC, label="gh_e_curb")
-    # 8 Individual Framed BREAKABLE Glass Hallway East Curtain Windows (shoot ANY bay -> shatters open to shoot/vault!)
+    # 17 Individual Framed BREAKABLE Glass Hallway East Curtain Windows (ALL lower + upper transoms + broken header!)
     gh_bays = [(-9.52, -6.28), (-6.12, -2.88), (-2.72, 0.52), (0.68, 3.92), (4.08, 7.32), (7.48, 10.72), (10.88, 14.12), (14.28, 17.34)]
     for gi_h, (za_h, zb_h) in enumerate(gh_bays):
         m.col(6.34, 6.42, U + 0.88, U + 3.38, za_h, zb_h, COL_GLASS, label=f"gh_e_glass_{gi_h}")
-    m.box(6.28, 6.48, U + 3.45, CEIL, -9.60, 17.42, C_GLASS_TINT, MAT_GLASS, COL_PROP, label="gh_e_glass_hi")
+        m.col(6.34, 6.42, U + 3.55, CEIL - 0.14, za_h, zb_h, COL_GLASS, label=f"gh_e_glass_hi_{gi_h}")
     # Broken Window Bay (Z=-13.3..-9.6): OPEN from Y=U..U+3.4 so players sprint/vault cleanly onto Red Top West Awning!
-    m.box(6.28, 6.48, U + 3.45, CEIL, -13.78, -9.60, C_GLASS_TINT, MAT_GLASS, COL_PROP, label="gh_broken_header")
+    # Upper transom above Broken Window is ALSO breakable COL_GLASS!
+    m.col(6.34, 6.42, U + 3.55, CEIL - 0.14, -13.24, -9.66, COL_GLASS, label="gh_broken_header")
     if not m.spec_only:
         # Heavy dark steel structural mullions + horizontal mid transom along the Glass Hallway
         for mz in (-13.3, -9.6, -6.2, -2.8, 0.6, 4.0, 7.4, 10.8, 14.2, 17.4):
@@ -2089,6 +2488,13 @@ def build_concourse(spec_only=False):
             (6.85, -12.1, 1.7), (7.10, -10.8, 0.3), (6.72, -10.1, 2.5),
         ]):
             _add_rbox(m.b, dx_s, U + 0.015, dz_s, 0.11 + (di % 2) * 0.05, 0.008, 0.07, (0.58, 0.76, 0.84), MAT_GLASS, yaw=yaw_s)
+        # Crisp Glass Hallway GATE 6 JETBRIDGE header + directional hanging sign + framed aviation art on West wall!
+        _add_sign_panel(m.b, 6.26, U + 3.45, 22.00, 3.60, 0.92, (-1.0, 0.0), UV_GATE6_SIGN, mat_id=MAT_SCREEN, boost=0.78, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b, 3.50, U + 4.45,  4.00, 4.40, 0.72, (0.0, -1.0), UV_GATES_DIR,  mat_id=MAT_SCREEN, boost=0.76, double_sided=True)
+        for sx_gh in (1.8, 5.2):
+            m.b.add_cyl(W(sx_gh, U + 4.82, 4.00), W(sx_gh, CEIL, 4.00), 0.028, 0.028, segs=6, color=C_CLAD_DARK, mat_id=MAT_STEEL)
+        _add_sign_panel(m.b, 0.72, U + 2.40,  10.8, 1.65, 1.65, (1.0, 0.0), UV_PIC_JET,   mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b, 0.72, U + 2.40,  -0.8, 1.65, 1.65, (1.0, 0.0), UV_PIC_ALPS,  mat_id=MAT_SIGN, boost=0.90, frame_col=(0.14, 0.15, 0.17))
     # ==========================================================================
     #  9. ZONE 8: RED TOP ("Maintenance Shed" — 2-STORY WALK-IN BUILDING + ROOFTOP TANK!)
     #     Matches Terminal_Promo1_CODO.jpg, Bare_Load_Screen_Terminal_MW2.jpg & all 3 CAD slices!
@@ -2191,8 +2597,31 @@ def build_concourse(spec_only=False):
         m.b.add_box(W(16.6, MR + 0.56, -5.2), (0.95, 0.56, 0.78), (0.56, 0.58, 0.60), MAT_STRUCT, bevel=0.02)
         m.b.add_box(W(16.6, MR + 0.56, -4.40), (0.70, 0.34, 0.03), (0.18, 0.20, 0.22), MAT_STEEL)
         m.b.add_cyl(W(16.6, MR + 1.12, -5.2), W(16.6, MR + 1.24, -5.2), 0.36, 0.36, segs=12, color=C_CLAD_DARK, mat_id=MAT_STEEL)
-    # Walkable Red Top Roof Deck (Y=MR-0.30..MR=6.70)
+        # Second SE rooftop utility chiller box + safety rail along extended West Roof Catwalk!
+        m.b.add_box(W(23.2, MR + 0.48, -5.1), (0.85, 0.48, 0.68), (0.52, 0.54, 0.56), MAT_STRUCT, bevel=0.02)
+        m.b.add_box(W(23.2, MR + 0.48, -4.40), (0.62, 0.28, 0.03), (0.18, 0.20, 0.22), MAT_STEEL)
+        m.b.add_box(W(10.65, MR + 0.52, -11.65), (4.15, 0.035, 0.035), C_CLAD_DARK, MAT_STEEL)
+        m.b.add_box(W(10.65, MR + 1.00, -11.65), (4.15, 0.04, 0.04), C_YELLOW_RAIL, MAT_STEEL)
+        for rx_c in (6.65, 8.65, 10.65, 12.65, 14.65):
+            m.b.add_box(W(rx_c, MR + 0.52, -11.65), (0.04, 0.52, 0.04), C_CLAD_DARK, MAT_STEEL)
+        # Missing safety guardrails around Red Top SE Stair Landing (West & South sides — fixes bare drop-off!)
+        m.b.add_box(W(20.04, U + 1.00, -2.38), (0.04, 0.04, 0.84), C_CLAD_DARK, MAT_STEEL)
+        m.b.add_box(W(20.04, U + 0.52, -2.38), (0.03, 0.03, 0.84), C_CLAD_DARK, MAT_STEEL)
+        m.b.add_box(W(21.22, U + 1.00, -1.58), (1.20, 0.04, 0.04), C_CLAD_DARK, MAT_STEEL)
+        m.b.add_box(W(21.22, U + 0.52, -1.58), (1.20, 0.03, 0.03), C_CLAD_DARK, MAT_STEEL)
+        for (px_l, pz_l) in [(20.04, -3.18), (20.04, -1.58), (21.22, -1.58), (22.38, -1.58)]:
+            m.b.add_box(W(px_l, U + 0.52, pz_l), (0.045, 0.52, 0.045), C_CLAD_DARK, MAT_STEEL)
+    # Solid colliders for BOTH Red Top rooftop HVAC units + West Roof Catwalk guardrail + SE Stair Landing guardrails!
+    m.col(15.65, 17.55, MR, MR + 1.14, -5.98, -4.42, COL_STEEL, label="redtop_hvac_w")
+    m.col(22.35, 24.05, MR, MR + 0.96, -5.78, -4.42, COL_STEEL, label="redtop_hvac_e")
+    m.col( 6.44, 14.84, MR, MR + 1.04, -11.72, -11.58, COL_STEEL, label="redtop_catwalk_rail")
+    m.col(19.98, 20.12, U,  U  + 1.04, -3.22,  -1.52,  COL_STEEL, label="redtop_land_rail_w")
+    m.col(20.00, 22.42, U,  U  + 1.04, -1.64,  -1.52,  COL_STEEL, label="redtop_land_rail_s")
+    # Walkable Red Top Roof Deck (Y=MR-0.30..MR=6.70) + EXTENDED WEST OVERHANG CATWALK to Glass Hallway (X=6.44..14.80)!
+    # Bottom at Y=6.42 leaves 2.76m headroom over West Awning Broken Window jump (100% clear!), while letting
+    # players on Red Top Roof extend all the way West & snipe through breakable ll_sw_clerestory into Lower Lounge!
     m.box(14.80, 25.75, MR - 0.30, MR, -13.85, -3.12, (0.48, 0.49, 0.47), MAT_CONC, COL_CONC, label="redtop_roof_slab")
+    m.box( 6.44, 14.84, MR - 0.28, MR, -13.85, -11.60, (0.48, 0.49, 0.47), MAT_CONC, COL_CONC, label="redtop_roof_west_ext")
     # C. SE EXTERIOR METAL STAIRCASE (Y=0.0 -> U=3.66 into Red Top 2F South Doorway! EXACT CAD!)
     # Landing outside South 2F doorway (X=20.0..22.5, Z=-3.22..-1.55, Y=U) + stairs down East to X=26.2!
     m.box(20.0, 22.4, U - 0.22, U, -3.22, -1.55, (0.42, 0.44, 0.47), MAT_STEEL, COL_STEEL, label="redtop_stair_land")
@@ -2203,10 +2632,10 @@ def build_concourse(spec_only=False):
     # D. ICONIC WEATHERED WHITE HORIZONTAL ROOFTOP STORAGE TANK ON STEEL I-BEAM CRADLES!
     m.col(18.6, 21.4, MR, 10.95, -12.7, -8.1, COL_STEEL, label="redtop_tank_body")
     if not m.spec_only:
-        # 3 heavy precast concrete + steel I-beam saddle cradles supporting the tank barrel (replaces solid box!)
-        for tz in (-11.8, -10.4, -9.0):
-            m.b.add_box(W(20.0, MR + 0.68, tz), (1.38, 0.68, 0.22), C_CONC_EXT, MAT_CONC, bevel=0.02)
-            m.b.add_cyl(W(20.0, 9.48, tz - 0.06), W(20.0, 9.48, tz + 0.06), 1.44, 1.44, segs=22, color=C_CLAD_DARK, mat_id=MAT_STEEL)
+        # 2 heavy precast concrete + steel saddle cradles flanking DANGER JET A-1 stencil cleanly (ZERO strap slicing text!)
+        for tz in (-11.82, -8.98):
+            m.b.add_box(W(20.0, MR + 0.68, tz), (1.38, 0.68, 0.24), C_CONC_EXT, MAT_CONC, bevel=0.02)
+            m.b.add_cyl(W(20.0, 9.48, tz - 0.065), W(20.0, 9.48, tz + 0.065), 1.44, 1.44, segs=22, color=C_CLAD_DARK, mat_id=MAT_STEEL)
         # Domed weathered off-white horizontal pressure tank barrel + rounded endcaps + top valve & piping manifold!
         m.b.add_cyl(W(20.0, 9.48, -12.35), W(20.0, 9.48, -8.45), 1.38, 1.38, segs=24, color=(0.82, 0.83, 0.80), mat_id=MAT_STRUCT)
         m.b.add_cyl(W(20.0, 9.48, -12.35), W(20.0, 9.48, -12.88), 1.38, 0.72, segs=18, color=(0.79, 0.80, 0.78), mat_id=MAT_STRUCT)
@@ -2214,6 +2643,9 @@ def build_concourse(spec_only=False):
         m.b.add_cyl(W(20.0, 10.82, -10.4), W(20.0, 11.28, -10.4), 0.30, 0.26, segs=12, color=C_CLAD_DARK, mat_id=MAT_STEEL)
         m.b.add_cyl(W(20.0, 11.15, -10.4), W(20.0, 11.15, -8.8),  0.07, 0.07, segs=8,  color=(0.46, 0.48, 0.50), mat_id=MAT_STEEL)
         m.b.add_cyl(W(20.0, 11.15,  -8.8), W(20.0, MR,    -8.8),  0.07, 0.07, segs=8,  color=(0.46, 0.48, 0.50), mat_id=MAT_STEEL)
+        # Crisp DANGER JET A-1 AVIATION FUEL stencils hugged cleanly between the two straps on East & West flanks!
+        _add_sign_panel(m.b, 21.39, 9.48, -10.4, 2.24, 0.86, ( 1.0, 0.0), UV_DANGER_FUEL, mat_id=MAT_SIGN, boost=0.90)
+        _add_sign_panel(m.b, 18.61, 9.48, -10.4, 2.24, 0.86, (-1.0, 0.0), UV_DANGER_FUEL, mat_id=MAT_SIGN, boost=0.90)
 
     # E. RED TOP HIGH CLIMB LADDER tucked cleanly near north corner Z=-12.78 (1.0m clear of Lower Lounge wall, 100% climbable!)
     m.ladder(25.72, -12.78, 0.0, MR, face='E', width=0.62, label="redtop_high_ladder")
@@ -2248,6 +2680,11 @@ def build_concourse(spec_only=False):
     m.box(20.94, 21.18, U, JB_CEIL, 17.42, 20.55, (0.76, 0.77, 0.78), MAT_STRUCT, COL_STEEL, label="jb_elbow_w")
     # Pure physics collider for hydraulic bogie column (so sculpted twin chrome pistons + axle yoke shine cleanly!)
     m.col(19.65, 20.35, 0.0, U - 0.26, 21.35, 22.65, COL_STEEL, label="jb_stilt_col")
+    if not m.spec_only:
+        # Crisp illuminated GATE 6 JETBRIDGE BOARDING & directional signage inside Jetbridge tunnel (Shot 20!)
+        _add_sign_panel(m.b, 23.43, U + 1.85, 22.00, 1.95, 0.92, (-1.0, 0.0), UV_GATE6_SIGN, mat_id=MAT_SCREEN, boost=0.80, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b, 13.00, U + 1.85, 23.28, 1.44, 0.56, ( 0.0,-1.0), UV_GATES_DIR,  mat_id=MAT_SCREEN, boost=0.76, frame_col=(0.14, 0.15, 0.17))
+        _add_sign_panel(m.b, 19.40, U + 1.85, 23.28, 1.36, 0.88, ( 0.0,-1.0), UV_TERM_MAP,   mat_id=MAT_SCREEN, boost=0.72, frame_col=(0.14, 0.15, 0.17))
     if not m.spec_only:
         # HOLLOW 3-sided corrugated black rubber accordion docking canopy framing the OPEN Jetbridge -> 727 doorway!
         for bi in range(5):
@@ -2291,6 +2728,16 @@ def build_concourse(spec_only=False):
     m.stair(11.60, 16.05, 23.48, 25.06, 0.0, U, steps=10,
             tread_col=(0.44, 0.46, 0.49), tread_mat=MAT_STEEL,
             rail_col=C_YELLOW_RAIL, axis='X', label="jb_south_stairs", rails=True)
+    if not m.spec_only:
+        # Grounded steel support columns under jb_stair_land East corners + matching yellow landing guardrails (ZERO cantilever!)
+        for (px_j, pz_j) in [(18.18, 23.52), (18.18, 25.02)]:
+            m.b.add_cyl(W(px_j, 0.0, pz_j), W(px_j, U - 0.20, pz_j), 0.075, 0.075, segs=8, color=(0.20, 0.22, 0.25), mat_id=MAT_STEEL)
+        for ry_j in (U + 0.94, U + 0.48):
+            r_rad = 0.038 if ry_j > U + 0.7 else 0.026
+            m.b.add_cyl(W(16.05, ry_j, 25.02), W(18.20, ry_j, 25.02), r_rad, r_rad, segs=6, color=C_YELLOW_RAIL, mat_id=MAT_STEEL)
+            m.b.add_cyl(W(18.20, ry_j, 23.48), W(18.20, ry_j, 25.02), r_rad, r_rad, segs=6, color=C_YELLOW_RAIL, mat_id=MAT_STEEL)
+        for (gx_j, gz_j) in [(16.05, 25.02), (17.12, 25.02), (18.20, 25.02), (18.20, 23.48)]:
+            m.b.add_cyl(W(gx_j, U, gz_j), W(gx_j, U + 0.94, gz_j), 0.026, 0.026, segs=6, color=C_YELLOW_RAIL, mat_id=MAT_STEEL)
 
     # ==========================================================================
     #  11. HERO BOEING 727 TRI-JET ("FLUGRUGER") — HOLLOW WALKABLE + 3 EXITS!
@@ -2388,6 +2835,17 @@ def build_concourse(spec_only=False):
             _add_poly_prism(m.b, [(ix0, iz0), (ox0, oz0), (ox1, oz1), (ix1, iz1)], DOME, DOME + 0.08, C_GLASS_TINT, MAT_GLASS)
         # Solid roof surround over SW Gift Shop & South Atrium + closing end-cap beams of the quarter-circle drum!
         m.b.add_box(W(-32.5, CEIL + 0.25, 25.0), (12.0, 0.28, 8.5), c_roof, MAT_CONC)
+        # Authentic airport rooftop HVAC chillers, duct runs & exhaust stacks across flat upper roofs (adds skyline complexity!)
+        for (hx_r, hz_r, h_sx, h_sz, h_sy) in [
+            (-48.0,  -4.0, 2.4, 1.8, 1.35), (-48.0,   9.5, 2.2, 1.6, 1.20),
+            (-24.0, -32.0, 2.6, 1.8, 1.40), ( -3.5, -33.0, 2.2, 1.7, 1.25),
+            (  3.4,  28.5, 2.0, 1.6, 1.15), ( 22.0, -34.0, 2.4, 1.8, 1.30),
+        ]:
+            ry_base = LCL + 0.45 if hx_r > 14.0 else CEIL + 0.48
+            m.b.add_box(W(hx_r, ry_base + 0.5 * h_sy, hz_r), (0.5 * h_sx, 0.5 * h_sy, 0.5 * h_sz), (0.54, 0.56, 0.58), MAT_STRUCT, bevel=0.04)
+            m.b.add_box(W(hx_r, ry_base + 0.5 * h_sy, hz_r + 0.5 * h_sz + 0.02), (0.36 * h_sx, 0.32 * h_sy, 0.03), (0.20, 0.22, 0.25), MAT_STEEL)
+            m.b.add_cyl(W(hx_r - 0.35, ry_base + h_sy, hz_r), W(hx_r - 0.35, ry_base + h_sy + 0.22, hz_r), 0.38, 0.38, segs=12, color=C_CLAD_DARK, mat_id=MAT_STEEL)
+            m.b.add_cyl(W(hx_r + 0.35, ry_base + h_sy, hz_r), W(hx_r + 0.35, ry_base + h_sy + 0.22, hz_r), 0.38, 0.38, segs=12, color=C_CLAD_DARK, mat_id=MAT_STEEL)
         m.b.add_box(W(acx + R_out, 0.5 * (CEIL + DOME), acz), (0.32, 0.5 * (DOME - CEIL), 0.32), C_CLAD_DARK, MAT_STRUCT)
         # Recessed overhead LED fluorescent ceiling light fixtures (excluding Atrium dome & Bookstore!)
         for lx in (-51.0, -39.0, -26.0, -18.0, -9.0, 3.2):
@@ -2456,6 +2914,53 @@ def build_concourse(spec_only=False):
         if not enclosed:
             _col_rbox(m, cx, y0, cz, L, max(0.34, Wd), 0.92, yaw, COL_CONC, label=f"barricade_{i}")
 
+    # 32 extra realistic abandoned rolling suitcases & travel bags scattered across concourses, security & apron!
+    extra_bags = [
+        # Security Checkpoint
+        (-52.0, U, 4.2, 0.62, 0.30, 0.56, 0.4), (-50.5, U, 5.1, 0.54, 0.28, 0.44, 1.2),
+        (-47.2, U, -2.2, 0.68, 0.34, 0.52, -0.5), (-46.5, U, 12.6, 0.58, 0.30, 0.62, 0.8),
+        (-39.5, U, 4.8, 0.64, 0.32, 0.48, 2.1), (-37.2, U, 12.0, 0.56, 0.28, 0.58, -1.1),
+        # Atrium & SW Gift Shop
+        (-26.8, U, 2.2, 0.66, 0.32, 0.60, 0.3), (-25.9, U, 1.6, 0.52, 0.28, 0.36, 1.4),
+        (-18.6, U, 8.4, 0.62, 0.30, 0.54, -0.7), (-27.4, U, 12.5, 0.68, 0.34, 0.58, 0.9),
+        (-30.2, U, 27.5, 0.60, 0.30, 0.52, 0.6), (-24.5, U, 31.2, 0.64, 0.32, 0.46, -0.4),
+        # Burger Town & Upper Lounge
+        (-16.5, U, -25.2, 0.62, 0.30, 0.56, 0.2), (-13.8, U, -24.5, 0.56, 0.28, 0.44, 1.6),
+        ( -4.2, U, -23.0, 0.64, 0.32, 0.58, -0.8), (  2.2, U, -26.4, 0.60, 0.30, 0.52, 0.5),
+        (  5.4, U, -19.2, 0.66, 0.32, 0.48, 1.9), (  7.8, U, -32.6, 0.58, 0.28, 0.60, -0.3),
+        # Lower Lounge (by columns, payphones, snack bar & tarmac doors)
+        ( 22.8, 0.0, -21.5, 0.64, 0.32, 0.58, 0.7), ( 24.5, 0.0, -16.8, 0.56, 0.28, 0.42, 2.2),
+        ( 30.6, 0.0, -29.8, 0.66, 0.34, 0.62, -0.6), ( 31.4, 0.0, -30.5, 0.50, 0.26, 0.38, 1.1),
+        ( 35.8, 0.0, -22.2, 0.62, 0.30, 0.54, 0.4), ( 39.2, 0.0, -29.4, 0.68, 0.32, 0.56, -1.3),
+        ( 28.4, 0.0, -16.0, 0.58, 0.30, 0.48, 0.9), ( 35.2, 0.0, -15.4, 0.64, 0.32, 0.60, -0.2),
+        # Glass Hallway & Apron
+        (  1.6, U,  -6.4, 0.62, 0.30, 0.54, 0.3), (  4.8, U,  10.2, 0.58, 0.28, 0.46, 1.5),
+        ( 29.4, 0.0,  -4.8, 0.66, 0.34, 0.58, -0.9), ( 38.6, 0.0,   1.2, 0.62, 0.30, 0.52, 0.6),
+        ( 44.2, 0.0,  10.4, 0.64, 0.32, 0.56, 1.8), ( 24.5, 0.0,  22.8, 0.58, 0.30, 0.48, -0.5),
+    ]
+    # 100% SOLID COLLIDERS FOR ALL SUITCASES (auto-cluster pairs within 1.2m so every single bag is solid & steppable!)
+    all_bags = list(PLACEMENTS["suitcase"]) + extra_bags
+    bag_used = [False] * len(all_bags)
+    bag_cid = 0
+    for bi in range(len(all_bags)):
+        if bag_used[bi]:
+            continue
+        bag_used[bi] = True
+        grp = [all_bags[bi]]
+        for bj in range(bi + 1, len(all_bags)):
+            if not bag_used[bj]:
+                if abs(all_bags[bj][1] - all_bags[bi][1]) < 0.25 and math.hypot(all_bags[bj][0] - all_bags[bi][0], all_bags[bj][2] - all_bags[bi][2]) < 1.25:
+                    bag_used[bj] = True
+                    grp.append(all_bags[bj])
+        bx0 = min(g[0] - 0.5 * max(g[3], g[4]) for g in grp)
+        bx1 = max(g[0] + 0.5 * max(g[3], g[4]) for g in grp)
+        bz0 = min(g[2] - 0.5 * max(g[3], g[4]) for g in grp)
+        bz1 = max(g[2] + 0.5 * max(g[3], g[4]) for g in grp)
+        by0 = grp[0][1]
+        by1 = max(g[1] + min(0.56, max(0.36, g[5])) for g in grp)
+        m.col(bx0, bx1, by0, by1, bz0, bz1, COL_PROP, label=f"suitcase_grp_{bag_cid}")
+        bag_cid += 1
+
     if not m.spec_only:
         for (cx, y0, cz, L, Wd, H, yaw) in PLACEMENTS["chair_row"]:
             _add_chair_row_prop(m.b, cx, y0, cz, L, Wd, yaw)
@@ -2467,30 +2972,6 @@ def build_concourse(spec_only=False):
             _add_baggage_cart(m.b, cx, y0, cz, yaw)
         for i, (cx, y0, cz, L, Wd, H, yaw) in enumerate(PLACEMENTS["suitcase"]):
             _add_suitcase(m.b, cx, y0, cz, L, Wd, H, yaw, idx=i)
-        # 32 extra realistic abandoned rolling suitcases & travel bags scattered across concourses, security & apron!
-        extra_bags = [
-            # Security Checkpoint
-            (-52.0, U, 4.2, 0.62, 0.30, 0.56, 0.4), (-50.5, U, 5.1, 0.54, 0.28, 0.44, 1.2),
-            (-47.2, U, -2.2, 0.68, 0.34, 0.52, -0.5), (-46.5, U, 12.6, 0.58, 0.30, 0.62, 0.8),
-            (-39.5, U, 4.8, 0.64, 0.32, 0.48, 2.1), (-37.2, U, 12.0, 0.56, 0.28, 0.58, -1.1),
-            # Atrium & SW Gift Shop
-            (-26.8, U, 2.2, 0.66, 0.32, 0.60, 0.3), (-25.9, U, 1.6, 0.52, 0.28, 0.36, 1.4),
-            (-18.6, U, 8.4, 0.62, 0.30, 0.54, -0.7), (-27.4, U, 12.5, 0.68, 0.34, 0.58, 0.9),
-            (-30.2, U, 27.5, 0.60, 0.30, 0.52, 0.6), (-24.5, U, 31.2, 0.64, 0.32, 0.46, -0.4),
-            # Burger Town & Upper Lounge
-            (-16.5, U, -25.2, 0.62, 0.30, 0.56, 0.2), (-13.8, U, -24.5, 0.56, 0.28, 0.44, 1.6),
-            ( -4.2, U, -23.0, 0.64, 0.32, 0.58, -0.8), (  2.2, U, -26.4, 0.60, 0.30, 0.52, 0.5),
-            (  5.4, U, -19.2, 0.66, 0.32, 0.48, 1.9), (  7.8, U, -32.6, 0.58, 0.28, 0.60, -0.3),
-            # Lower Lounge (by columns, payphones, snack bar & tarmac doors)
-            ( 22.8, 0.0, -21.5, 0.64, 0.32, 0.58, 0.7), ( 24.5, 0.0, -16.8, 0.56, 0.28, 0.42, 2.2),
-            ( 30.6, 0.0, -29.8, 0.66, 0.34, 0.62, -0.6), ( 31.4, 0.0, -30.5, 0.50, 0.26, 0.38, 1.1),
-            ( 35.8, 0.0, -22.2, 0.62, 0.30, 0.54, 0.4), ( 39.2, 0.0, -29.4, 0.68, 0.32, 0.56, -1.3),
-            ( 28.4, 0.0, -16.0, 0.58, 0.30, 0.48, 0.9), ( 35.2, 0.0, -15.4, 0.64, 0.32, 0.60, -0.2),
-            # Glass Hallway & Apron
-            (  1.6, U,  -6.4, 0.62, 0.30, 0.54, 0.3), (  4.8, U,  10.2, 0.58, 0.28, 0.46, 1.5),
-            ( 29.4, 0.0,  -4.8, 0.66, 0.34, 0.58, -0.9), ( 38.6, 0.0,   1.2, 0.62, 0.30, 0.52, 0.6),
-            ( 44.2, 0.0,  10.4, 0.64, 0.32, 0.56, 1.8), ( 24.5, 0.0,  22.8, 0.58, 0.30, 0.48, -0.5),
-        ]
         for bi_e, (cx, y0, cz, L, Wd, H, yaw) in enumerate(extra_bags):
             _add_suitcase(m.b, cx, y0, cz, L, Wd, H, yaw, idx=bi_e + 11)
         for i, (cx, y0, cz, L, Wd, H, yaw) in enumerate(PLACEMENTS["vending"]):
@@ -2520,8 +3001,8 @@ def build_concourse(spec_only=False):
     # South Apron Perimeter Fence (Z=30.4, X=6.55..51.2)
     m.chainlink_perimeter(6.55, 51.2, 30.25, 30.65, curb_h=0.55, total_h=4.4, post_step=4.5, label="apron_s_fence")
     # Closed 45-DEGREE SE PERIMETER FENCE (61.3, 21.5) -> (51.2, 30.45) (matches slice_y1_2_lower.png!)
-    _add_diag_wall(m, 61.30, 21.50, 51.20, 30.45, 0.0, 0.55, 0.35, C_CONC_EXT, MAT_CONC, COL_CONC, col_segs=4, label="apron_se_curb")
-    _add_diag_wall(m, 61.30, 21.50, 51.20, 30.45, 0.55, 4.40, 0.14, (0.34, 0.37, 0.40), MAT_GLASS, COL_STEEL, col_segs=4, label="apron_se_fence")
+    _add_diag_wall(m, 61.30, 21.50, 51.20, 30.45, 0.0, 0.55, 0.35, C_CONC_EXT, MAT_CONC, COL_CONC, col_segs=24, label="apron_se_curb")
+    _add_diag_wall(m, 61.30, 21.50, 51.20, 30.45, 0.55, 4.40, 0.14, (0.34, 0.37, 0.40), MAT_GLASS, COL_STEEL, col_segs=24, label="apron_se_fence")
 
     # ==========================================================================
     #  15. RICH 360-DEGREE OUTER ZAKHAEV AIRPORT WORLD (m.ext)

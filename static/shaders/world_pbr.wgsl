@@ -28,6 +28,7 @@ struct Uniforms {
 @group(0) @binding(3) var texAlb : texture_2d_array<f32>;   // 11 layers (0..10)
 @group(0) @binding(4) var texNrm : texture_2d_array<f32>;   // 11 layers (0..10)
 @group(0) @binding(5) var pbrSamp : sampler;
+@group(0) @binding(6) var texAtlas : texture_2d<f32>;
 
 struct VSIn {
   @location(0) pos     : vec3<f32>,
@@ -550,6 +551,38 @@ fn shadePBR(inp : VSOut, useShadow : bool) -> vec4<f32> {
   let lp = inp.localPos;
   let dwp_dx = dpdx(wp); let dwp_dy = dpdy(wp);
   let dlp_dx = dpdx(lp); let dlp_dy = dpdy(lp);
+  let duv_dx = dpdx(inp.color.xy); let duv_dy = dpdy(inp.color.xy);
+
+  // High-resolution 2048x2048 Terminal Signage, Wall Art, FIDS, Retail & Livery Atlas (MAT_SIGN=22, MAT_SCREEN=23)
+  if (inp.matId >= 21.5) {
+    let atlasUV = clamp(inp.color.xy, vec2<f32>(0.0005), vec2<f32>(0.9995));
+    let sRGB = textureSampleGrad(texAtlas, pbrSamp, atlasUV, duv_dx, duv_dy).rgb;
+    let linCol = pow(max(sRGB, vec3<f32>(0.002)), vec3<f32>(2.15));
+    let Nsign = normalize(inp.worldNorm);
+    let Vsign = normalize(u.camPos.xyz - wp);
+    let Lsign = normalize(u.sunDir.xyz);
+    let ndvS = max(dot(Nsign, Vsign), 0.02);
+    let fresS = pow(1.0 - ndvS, 4.0);
+    if (inp.matId >= 22.5) {
+      // MAT_SCREEN (23): crisp backlit FIDS, Burger Town menus, X-ray & cockpit glass MFD displays (controlled radiance so text stays razor-sharp!)
+      let boost = 0.72 + 0.58 * clamp(inp.color.b, 0.0, 1.0);
+      let glassGlint = vec3<f32>(0.22, 0.28, 0.34) * (0.08 + 0.35 * fresS);
+      return vec4<f32>(linCol * boost + glassGlint, 1.0);
+    } else {
+      // MAT_SIGN (22): lit PBR satin wall posters, framed art, signage, FLUGRUGER livery & LD3 shipping stencils
+      let ndlS = max(dot(Nsign, Lsign), 0.0);
+      var shS = 1.0;
+      if (useShadow) {
+        shS = sampleShadowVogel(wp, Nsign, ndlS, inp.clipPos.xy);
+      }
+      let hemi = mix(vec3<f32>(0.34, 0.36, 0.40), vec3<f32>(0.68, 0.72, 0.78), Nsign.y * 0.5 + 0.5);
+      let sunTint = vec3<f32>(1.15, 1.10, 1.02) * ndlS * shS;
+      let Hsign = normalize(Lsign + Vsign);
+      let specS = pow(max(dot(Nsign, Hsign), 0.0), 36.0) * 0.16 * shS + fresS * 0.08;
+      let outSign = linCol * (hemi + sunTint) + vec3<f32>(specS);
+      return vec4<f32>(outSign, 1.0);
+    }
+  }
 
   // Emissive material (tracers, crimson EOTech, emerald UMP reflex, Deagle tritium dots, nav strobes)
   if (inp.matId >= 19.5) {
@@ -1165,7 +1198,7 @@ fn fs_glass(inp : VSOut) -> @location(0) vec4<f32> {
   // Subtle architectural diagonal sky-reflection band + micro-seam sheen so even head-on panes read clearly as glass
   let diagBand = smoothstep(0.62, 0.96, sin((wp.x + wp.z) * 0.55 + wp.y * 0.85) * 0.5 + 0.5) * 0.055;
   let paneSeam = 0.0;
-  var col = mix(glassTint * mix(0.68, 0.22, isTinted), envRefl, mix(0.46, 0.32, isTinted) + 0.42 * fresnel)
+  var col = mix(glassTint * mix(0.46, 0.20, isTinted), envRefl * 0.54, mix(0.24, 0.18, isTinted) + 0.28 * fresnel)
           + sunCol * sunSpec + vec3<f32>(diagBand);
 
   // Atmospheric distance fog matching opaque shadePBR
@@ -1178,10 +1211,10 @@ fn fs_glass(inp : VSOut) -> @location(0) vec4<f32> {
   let fogLin = pow(u.fogColor.rgb, vec3<f32>(2.2));
   col = mix(col, fogLin, fogT);
 
-  // Truly see-through head-on (~19% clear / ~34% dark-tinted cockpit glass) with crisp Fresnel reflectivity at grazing angles
-  let baseAlpha = mix(0.19, 0.34, isTinted);
-  let grazeAlpha = mix(0.58, 0.72, isTinted);
-  let alpha = clamp(mix(baseAlpha, grazeAlpha, fresnel) + sunSpec * 0.30 + paneSeam + diagBand * 0.65, 0.15, 0.86);
+  // Crystal-clear architectural plate glass head-on (~6% clear / ~14% dark-tinted) & crisp non-milky grazing sheen!
+  let baseAlpha = mix(0.05, 0.13, isTinted);
+  let grazeAlpha = mix(0.14, 0.24, isTinted);
+  let alpha = clamp(mix(baseAlpha, grazeAlpha, fresnel) + sunSpec * 0.20 + paneSeam + diagBand * 0.30, 0.04, 0.34);
   return vec4<f32>(col, alpha);
 }
 

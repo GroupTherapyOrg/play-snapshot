@@ -90,6 +90,38 @@ class SnapMeshBuilder:
         col = color if callable(color) else tuple(color)
         self.parts.append((bm, col, float(mat_id), float(smooth_deg), bool(is_terrain)))
 
+    def add_uv_quad(self, p00, p10, p11, p01, uv_rect, mat_id=22, boost=0.85, double_sided=False):
+        """Add a crisp UV-mapped quad sampling terminal_signage_atlas.png (u, v, boost encoded in vertex RGB).
+        Pass p00=W(bl), p10=W(br), p11=W(tr), p01=W(tl) where (bl, br, tr, tl) is CCW when viewed from the front
+        in WebGPU world space. Accounts for Z-mirroring in export_snapmesh so front normals point outward and text reads L->R."""
+        u0, v0, u1, v1 = uv_rect
+        b00, b10, b11, b01 = Vector(p00), Vector(p10), Vector(p11), Vector(p01)
+        # Reversed winding in Blender space becomes CCW front-facing with outward +N_w after Z-mirror export
+        sides = [([b00, b01, b11, b10], [(u0, v1), (u0, v0), (u1, v0), (u1, v1)])]
+        if double_sided:
+            # Back face faces -N_w with text also reading L->R when viewed from behind
+            sides.append(([b10, b11, b01, b00], [(u0, v1), (u0, v0), (u1, v0), (u1, v1)]))
+        for s_pts, s_uvs in sides:
+            bm = bmesh.new()
+            vs = [bm.verts.new(pt) for pt in s_pts]
+            f = bm.faces.new(vs)
+            # Match explicit winding normal (do not flip with recalc_face_normals)
+            f.normal_update()
+            bmesh.ops.triangulate(bm, faces=bm.faces)
+            bm.normal_update()
+            # Map each vertex co -> exact (u, v, boost)
+            lut = [(pt.copy(), uv[0], uv[1]) for pt, uv in zip(s_pts, s_uvs)]
+            def _uv_fn(co, n, _lut=lut, _b=boost):
+                best = _lut[0]
+                bd = (co - best[0]).length_squared
+                for item in _lut[1:]:
+                    d2 = (co - item[0]).length_squared
+                    if d2 < bd:
+                        bd = d2
+                        best = item
+                return (best[1], best[2], _b)
+            self._finalize_bm(bm, _uv_fn, mat_id, smooth_deg=1.0, skip_recalc=True)
+
     def add_box(self, center, half_size, color, mat_id=10, bevel=0.0, segments=2, rot_xyz=(0.0, 0.0, 0.0), smooth_deg=35.0):
         bm = bmesh.new()
         bmesh.ops.create_cube(bm, size=2.0)
@@ -583,9 +615,16 @@ class SnapMeshBuilder:
                 ex_nx = n.x
                 ex_ny = n.y
                 ex_nz = -n.z
-                ex_r = min(1.0, max(0.0, r0 * ao))
-                ex_g = min(1.0, max(0.0, g0 * ao))
-                ex_b = min(1.0, max(0.0, b0 * ao))
+                if mat_id >= 21.5:
+                    ex_r = min(1.0, max(0.0, r0))
+                    ex_g = min(1.0, max(0.0, g0))
+                    ex_b = min(1.0, max(0.0, b0))
+                    c_q = 4096.0
+                else:
+                    ex_r = min(1.0, max(0.0, r0 * ao))
+                    ex_g = min(1.0, max(0.0, g0 * ao))
+                    ex_b = min(1.0, max(0.0, b0 * ao))
+                    c_q = 255.0
 
                 wkey = (
                     int(round(ex_x * w_pos_q)),
@@ -594,9 +633,9 @@ class SnapMeshBuilder:
                     int(round(ex_nx * 200.0)),
                     int(round(ex_ny * 200.0)),
                     int(round(ex_nz * 200.0)),
-                    int(round(ex_r * 255.0)),
-                    int(round(ex_g * 255.0)),
-                    int(round(ex_b * 255.0)),
+                    int(round(ex_r * c_q)),
+                    int(round(ex_g * c_q)),
+                    int(round(ex_b * c_q)),
                     mat_key,
                 )
                 widx = weld_map.get(wkey)

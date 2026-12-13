@@ -450,7 +450,7 @@ end
     snap_init_map!(st, MAP_CONCOURSE, MODE_DOM)
     snap_start_match!(st, WEAP_CARBINE)
     @test st.map_id == MAP_CONCOURSE
-    @test st.brush_count == Int32(502) && st.brush_count <= SNAP_MAX_BRUSHES
+    @test st.brush_count == Int32(906) && st.brush_count <= SNAP_MAX_BRUSHES
     @test st.wp_count == Int32(60)
     @test isapprox(st.py, 3.66; atol=0.05) # Security Spawn sits on exact 3.66m Upper Concourse!
     @test !_collides_world(st, st.px, st.py, st.pz, PLR_RADIUS, PLR_STAND_H)

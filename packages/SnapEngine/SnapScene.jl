@@ -536,9 +536,9 @@ function snap_spawn_glass_shatter!(
     gx::Float32, gy::Float32, gz::Float32,
 )::Nothing
     k = Int32(0)
-    while k < Int32(20)
+    while k < Int32(28)
         ang = _rs_rand01!(rs) * 6.2831855f0
-        spd = 1.6f0 + _rs_rand01!(rs) * 3.8f0
+        spd = 1.9f0 + _rs_rand01!(rs) * 4.2f0
         r_vy = _rs_rand01!(rs)
         r_pit = _rs_rand01!(rs)
         r_sz = _rs_rand01!(rs)
@@ -546,25 +546,26 @@ function snap_spawn_glass_shatter!(
         @inbounds begin
             rs.p_active[idx]  = Int32(1)
             rs.p_kind[idx]    = PARTICLE_SPARK
-            rs.p_x[idx]       = gx + cos(ang) * (0.08f0 + r_sz * 0.25f0)
-            rs.p_y[idx]       = gy + (r_vy - 0.5f0) * 0.65f0
-            rs.p_z[idx]       = gz + sin(ang) * (0.08f0 + r_sz * 0.25f0)
+            rs.p_x[idx]       = gx + cos(ang) * (0.05f0 + r_sz * 0.32f0)
+            rs.p_y[idx]       = gy + (r_vy - 0.5f0) * 0.85f0
+            rs.p_z[idx]       = gz + sin(ang) * (0.05f0 + r_sz * 0.32f0)
             rs.p_vx[idx]      = cos(ang) * spd
-            rs.p_vy[idx]      = 0.8f0 + r_vy * 2.8f0
+            rs.p_vy[idx]      = 0.9f0 + r_vy * 3.1f0
             rs.p_vz[idx]      = sin(ang) * spd
             rs.p_yaw[idx]     = ang
             rs.p_pitch[idx]   = r_pit * 3.1415927f0
-            rs.p_vyaw[idx]    = (r_sz - 0.5f0) * 14.0f0
-            rs.p_vpitch[idx]  = (r_vy - 0.5f0) * 16.0f0
-            rs.p_sx[idx]      = 0.018f0 + r_sz * 0.028f0
-            rs.p_sy[idx]      = 0.004f0
-            rs.p_sz[idx]      = 0.022f0 + r_vy * 0.032f0
-            rs.p_r[idx]       = 0.72f0
-            rs.p_g[idx]       = 0.86f0
-            rs.p_b[idx]       = 0.92f0
-            rs.p_mat[idx]     = 17.0f0
-            rs.p_ttl[idx]     = 0.55f0 + r_sz * 0.35f0
-            rs.p_max_ttl[idx] = 0.90f0
+            rs.p_vyaw[idx]    = (r_sz - 0.5f0) * 18.0f0
+            rs.p_vpitch[idx]  = (r_vy - 0.5f0) * 22.0f0
+            # Narrow razor-thin sparkling crystalline shards (not blocky square tiles!)
+            rs.p_sx[idx]      = 0.006f0 + r_sz * 0.011f0
+            rs.p_sy[idx]      = 0.002f0
+            rs.p_sz[idx]      = 0.024f0 + r_vy * 0.044f0
+            rs.p_r[idx]       = 0.86f0
+            rs.p_g[idx]       = 0.94f0
+            rs.p_b[idx]       = 0.99f0
+            rs.p_mat[idx]     = 12.0f0
+            rs.p_ttl[idx]     = 0.48f0 + r_sz * 0.38f0
+            rs.p_max_ttl[idx] = 0.86f0
         end
         k += Int32(1)
     end
@@ -734,7 +735,7 @@ function snap_spawn_decal!(
         while bi <= bcnt
             @inbounds begin
                 bm = st.b_mat[bi]
-                if bm != Int32(7)
+                if bm != Int32(7) && bm != MAT_GLASS && bm != MAT_GLASS_BROKEN
                     cx = Float32(st.b_cx[bi]); cy = Float32(st.b_cy[bi]); cz = Float32(st.b_cz[bi])
                     hx = Float32(st.b_hx[bi]); hy = Float32(st.b_hy[bi]); hz = Float32(st.b_hz[bi])
                     if ix >= cx - hx - 0.12f0 && ix <= cx + hx + 0.12f0 &&
@@ -3228,13 +3229,52 @@ function snap_build_render_frame!(
     gi_b = Int32(1)
     nb_g = st.brush_count
     while gi_b <= nb_g
-        @inbounds if st.b_mat[gi_b] == MAT_GLASS
-            _push_inst!(
-                rs,
-                Float32(st.b_cx[gi_b]), Float32(st.b_cy[gi_b]), Float32(st.b_cz[gi_b]), 0.0f0,
-                Float32(st.b_hx[gi_b]), Float32(st.b_hy[gi_b]), Float32(st.b_hz[gi_b]), 0.0f0,
-                0.44f0, 0.58f0, 0.68f0, 13.0f0,
-            )
+        @inbounds begin
+            bm_g = st.b_mat[gi_b]
+            if bm_g == MAT_GLASS || bm_g == MAT_GLASS_BROKEN
+                gcx = Float32(st.b_cx[gi_b]); gcy = Float32(st.b_cy[gi_b]); gcz = Float32(st.b_cz[gi_b])
+                ghx = Float32(st.b_hx[gi_b]); ghy = Float32(st.b_hy[gi_b]); ghz = Float32(st.b_hz[gi_b])
+                is_diag = (ghx > 0.35f0) && (ghz > 0.35f0)
+                if bm_g == MAT_GLASS
+                    if is_diag
+                        yaw_d = gcz < 0.0f0 ? 0.785398f0 : -0.772500f0
+                        hl_d = sqrt(ghx * ghx + ghz * ghz)
+                        _push_inst!(rs, gcx, gcy, gcz, yaw_d, hl_d, ghy, 0.045f0, 0.0f0, 0.42f0, 0.58f0, 0.70f0, 13.0f0)
+                    else
+                        _push_inst!(rs, gcx, gcy, gcz, 0.0f0, ghx, ghy, ghz, 0.0f0, 0.42f0, 0.58f0, 0.70f0, 13.0f0)
+                    end
+                else
+                    # MAT_GLASS_BROKEN: Razor-sharp 45-deg pitched diagonal crystal glass splinters tucked into frame corners!
+                    # (Local Y-Z rotated in-plane via pitch = +/-0.72 rad -> jagged diagonal edge teeth, ZERO boxy squares!)
+                    sl = min(0.058f0, ghy * 0.16f0)
+                    sw = min(0.018f0, sl * 0.34f0)
+                    th = 0.008f0
+                    off_y = ghy - sl * 0.65f0
+                    if is_diag
+                        yaw_d = gcz < 0.0f0 ? 0.785398f0 : -0.772500f0
+                        yaw_p = yaw_d + 1.5707963f0
+                        hl_d = sqrt(ghx * ghx + ghz * ghz)
+                        cy_d = cos(yaw_d); sy_d = sin(yaw_d)
+                        off_h = hl_d - sl * 0.65f0
+                        _push_inst!(rs, gcx - off_h * cy_d, gcy + off_y, gcz + off_h * sy_d, yaw_p, th, sl, sw,  0.72f0, 0.62f0, 0.78f0, 0.88f0, 13.0f0)
+                        _push_inst!(rs, gcx + off_h * cy_d, gcy + off_y, gcz - off_h * sy_d, yaw_p, th, sl * 0.88f0, sw, -0.68f0, 0.62f0, 0.78f0, 0.88f0, 13.0f0)
+                        _push_inst!(rs, gcx - off_h * cy_d, gcy - off_y, gcz + off_h * sy_d, yaw_p, th, sl * 0.92f0, sw, -0.76f0, 0.64f0, 0.80f0, 0.90f0, 13.0f0)
+                        _push_inst!(rs, gcx + off_h * cy_d, gcy - off_y, gcz - off_h * sy_d, yaw_p, th, sl * 0.82f0, sw,  0.65f0, 0.64f0, 0.80f0, 0.90f0, 13.0f0)
+                    elseif ghx < ghz
+                        off_z = ghz - sl * 0.65f0
+                        _push_inst!(rs, gcx, gcy + off_y, gcz - off_z, 0.0f0, th, sl, sw,  0.72f0, 0.62f0, 0.78f0, 0.88f0, 13.0f0)
+                        _push_inst!(rs, gcx, gcy + off_y, gcz + off_z, 0.0f0, th, sl * 0.88f0, sw, -0.68f0, 0.62f0, 0.78f0, 0.88f0, 13.0f0)
+                        _push_inst!(rs, gcx, gcy - off_y, gcz - off_z, 0.0f0, th, sl * 0.92f0, sw, -0.76f0, 0.64f0, 0.80f0, 0.90f0, 13.0f0)
+                        _push_inst!(rs, gcx, gcy - off_y, gcz + off_z, 0.0f0, th, sl * 0.82f0, sw,  0.65f0, 0.64f0, 0.80f0, 0.90f0, 13.0f0)
+                    else
+                        off_x = ghx - sl * 0.65f0
+                        _push_inst!(rs, gcx - off_x, gcy + off_y, gcz, 1.5707963f0, th, sl, sw,  0.72f0, 0.62f0, 0.78f0, 0.88f0, 13.0f0)
+                        _push_inst!(rs, gcx + off_x, gcy + off_y, gcz, 1.5707963f0, th, sl * 0.88f0, sw, -0.68f0, 0.62f0, 0.78f0, 0.88f0, 13.0f0)
+                        _push_inst!(rs, gcx - off_x, gcy - off_y, gcz, 1.5707963f0, th, sl * 0.92f0, sw, -0.76f0, 0.64f0, 0.80f0, 0.90f0, 13.0f0)
+                        _push_inst!(rs, gcx + off_x, gcy - off_y, gcz, 1.5707963f0, th, sl * 0.82f0, sw,  0.65f0, 0.64f0, 0.80f0, 0.90f0, 13.0f0)
+                    end
+                end
+            end
         end
         gi_b += Int32(1)
     end

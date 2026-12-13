@@ -462,7 +462,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                         bmat = st.b_mat[bi]
                         bhx = st.b_hx[bi]
                         bhz = st.b_hz[bi]
-                        if bbot <= 4.3 && bcy <= 7.8 && st.b_hy[bi] >= 0.36 && bmat != Int32(7) && (bmat != Int32(9) || bhx >= 0.45 || bhz >= 0.45)
+                        if bbot <= 4.3 && bcy <= 7.8 && st.b_hy[bi] >= 0.36 && bmat != Int32(7) && bmat != Int32(11) && !(bmat == Int32(10) && bhx > 0.35 && bhz > 0.35) && (bmat != Int32(9) || bhx >= 0.45 || bhz >= 0.45)
                             rx = Float32(st.b_cx[bi] - bhx) * sc
                             ry = Float32(st.b_cz[bi] - bhz) * sc
                             rw = Float32(bhx * 2.0) * sc
@@ -519,14 +519,14 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 n = st.brush_count
                 rc = Int32(0)
                 i = Int32(2)
-                while i <= n && rc < Main.SNAP_MAX_BRUSHES
+                while i <= n && rc < Int32(512)
                     @inbounds cy = st.b_cy[i]
                     @inbounds bbot = cy - st.b_hy[i]
                     @inbounds mat = st.b_mat[i]
                     @inbounds hx = st.b_hx[i]
                     @inbounds hz = st.b_hz[i]
                     # Include architectural brushes AND structural MAT_PROP cover (fuselages, turbines, jetbridge)
-                    if bbot <= 4.3 && cy <= 7.8 && st.b_hy[i] >= 0.36 && mat != Int32(7) && (mat != Int32(9) || hx >= 0.45 || hz >= 0.45)
+                    if bbot <= 4.3 && cy <= 7.8 && st.b_hy[i] >= 0.36 && mat != Int32(7) && mat != Int32(11) && (mat != Int32(9) || hx >= 0.45 || hz >= 0.45)
                         base = rc * Int32(5)
                         @inbounds _lm_f32!(_MEM_BRUSH_OFF, base,            Float32(st.b_cx[i]))
                         @inbounds _lm_f32!(_MEM_BRUSH_OFF, base + Int32(1), Float32(st.b_cz[i]))
@@ -702,8 +702,36 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
                 st.px = x; st.py = y; st.pz = z
                 st.yaw = yaw; st.pitch = pitch
                 st.vx = 0.0; st.vy = 0.0; st.vz = 0.0
-                st.grounded = Int32(1); st.on_ladder = Int32(0); st.mantle_t = 0.0
+                st.grounded = Int32(1); st.on_ladder = Int32(0); st.mantle_t = 0.0; st.stance = Int32(0)
                 return Int32(1)
+            end
+
+            Base.@ccallable "snap_brush_count" function _snap_brush_count()::Int32
+                @noinline
+                st = _SNAP_STATE
+                cnt = Int32(0)
+                i = Int32(1)
+                n = st.brush_count
+                while i <= n
+                    cnt += Int32(1)
+                    i += Int32(1)
+                end
+                return cnt
+            end
+
+            Base.@ccallable "snap_broken_glass_count" function _snap_broken_glass_count()::Int32
+                @noinline
+                st = _SNAP_STATE
+                cnt = Int32(0)
+                i = Int32(1)
+                n = st.brush_count
+                while i <= n
+                    @inbounds if st.b_mat[i] == Int32(11)
+                        cnt += Int32(1)
+                    end
+                    i += Int32(1)
+                end
+                return cnt
             end
 
             Base.@ccallable "snap_key_event" function _snap_key_event(kid::Int32, down::Int32, locked::Int32)::Int32
@@ -1140,6 +1168,8 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
         :(_snap_key_event(Int32(1), Int32(0), Int32(0))),
         :(_snap_play_sfx_export(Int32(0))),
         :(_snap_set_pose(0.0, 0.0, 0.0, 0.0, 0.0)),
+        :(_snap_broken_glass_count()),
+        :(_snap_brush_count()),
     ]
 
     return (p2, keep)
@@ -1428,7 +1458,7 @@ function _snap_runtime_js()::String
         const mkBG = (layout, res) => device.createBindGroup({ layout, entries: res.map((resource, i) => ({ binding: i, resource })) });
         const [shB, mnB, mshB, sknB, mipB, cmbB] = [
           [{ visibility: VF, buffer: { type: 'uniform' } }],
-          [{ visibility: VF, buffer: { type: 'uniform' } }, { visibility: F, texture: { sampleType: 'depth' } }, { visibility: F, sampler: { type: 'comparison' } }, { visibility: F, texture: { viewDimension: '2d-array' } }, { visibility: F, texture: { viewDimension: '2d-array' } }, { visibility: F, sampler: { type: 'filtering' } }],
+          [{ visibility: VF, buffer: { type: 'uniform' } }, { visibility: F, texture: { sampleType: 'depth' } }, { visibility: F, sampler: { type: 'comparison' } }, { visibility: F, texture: { viewDimension: '2d-array' } }, { visibility: F, texture: { viewDimension: '2d-array' } }, { visibility: F, sampler: { type: 'filtering' } }, { visibility: F, texture: {} }],
           [{ visibility: VF, buffer: { type: 'uniform', hasDynamicOffset: true } }],
           [{ visibility: VF, buffer: { type: 'uniform', hasDynamicOffset: true } }, { visibility: V, buffer: { type: 'read-only-storage' } }],
           [{ visibility: F, texture: {} }, { visibility: F, sampler: {} }],
@@ -1470,16 +1500,20 @@ function _snap_runtime_js()::String
         const shadowTex = device.createTexture({ size: [SHADOW, SHADOW], format: 'depth32float', usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING }), shadowV = shadowTex.createView();
         const mkArr = () => device.createTexture({ size: [TSIZE, TSIZE, LAYERS], mipLevelCount: MIPS, format: 'rgba8unorm', usage: TU.TEXTURE_BINDING | TU.COPY_DST | TU.RENDER_ATTACHMENT });
         const [pbrAlb, pbrNrm] = [mkArr(), mkArr()];
+        const ATLAS_SZ = 2048, ATLAS_MIPS = 11;
+        const signAtlas = device.createTexture({ size: [ATLAS_SZ, ATLAS_SZ], mipLevelCount: ATLAS_MIPS, format: 'rgba8unorm', usage: TU.TEXTURE_BINDING | TU.COPY_DST | TU.RENDER_ATTACHMENT });
         const [shadowSamp, pbrSamp, linSamp] = [
           { compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' },
           { addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 16 },
           { addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' },
         ].map(d => device.createSampler(d));
         const fAlb = new Uint32Array(TSIZE * TSIZE).fill(0xFFB2B2B2), fNrm = new Uint32Array(TSIZE * TSIZE).fill(0x0CBE8080);
-        const genMips = (tex, ly) => {
+        const genMips = (tex, ly, mipsCount = MIPS, is2d = false) => {
           const enc = device.createCommandEncoder();
-          for (let lv = 1; lv < MIPS; lv++) {
-            const vw = m => tex.createView({ dimension: '2d', baseArrayLayer: ly, arrayLayerCount: 1, baseMipLevel: m, mipLevelCount: 1 });
+          for (let lv = 1; lv < mipsCount; lv++) {
+            const vw = m => is2d
+              ? tex.createView({ dimension: '2d', baseMipLevel: m, mipLevelCount: 1 })
+              : tex.createView({ dimension: '2d', baseArrayLayer: ly, arrayLayerCount: 1, baseMipLevel: m, mipLevelCount: 1 });
             const p = enc.beginRenderPass({ colorAttachments: [{ view: vw(lv), loadOp: 'clear', storeOp: 'store' }] });
             p.setPipeline(pipes.mip);
             p.setBindGroup(0, mkBG(mipB, [vw(lv - 1), linSamp]));
@@ -1492,10 +1526,11 @@ function _snap_runtime_js()::String
           [[pbrAlb, fAlb], [pbrNrm, fNrm]].forEach(([t, d]) => device.queue.writeTexture({ texture: t, origin: [0, 0, ly] }, d, { bytesPerRow: TSIZE * 4, rowsPerImage: TSIZE }, [TSIZE, TSIZE, 1]));
           ['alb', 'nrm'].forEach(k => fetch(`assets/textures/layer_${ly}_${k}.png`).then(r => (r.ok ? r.blob() : null)).then(b => b && createImageBitmap(b)).then(bm => bm && texQueue.push({ bm, ly, tex: k === 'alb' ? pbrAlb : pbrNrm })).catch(() => {}));
         }
+        fetch('assets/textures/terminal_signage_atlas.png').then(r => (r.ok ? r.blob() : null)).then(b => b && createImageBitmap(b)).then(bm => bm && texQueue.push({ bm, ly: 0, tex: signAtlas, sz: ATLAS_SZ, mips: ATLAS_MIPS, is2d: true })).catch(() => {});
         gpu = {
           device, ctx, pipes, bufs, shadowTex, shadowV, mipB, cmbB, linSamp, mkBG, genMips,
           shadowBg: mkBG(shB, [{ buffer: bufs.uni }]),
-          mainBg: mkBG(mnB, [{ buffer: bufs.uni }, shadowV, shadowSamp, pbrAlb.createView({ dimension: '2d-array' }), pbrNrm.createView({ dimension: '2d-array' }), pbrSamp]),
+          mainBg: mkBG(mnB, [{ buffer: bufs.uni }, shadowV, shadowSamp, pbrAlb.createView({ dimension: '2d-array' }), pbrNrm.createView({ dimension: '2d-array' }), pbrSamp, signAtlas.createView()]),
           meshBg: mkBG(mshB, [{ buffer: bufs.mUni, size: 256 }]),
           skinBg: mkBG(sknB, [{ buffer: bufs.skinUni, size: 256 }, { buffer: bufs.skinBones }]),
           tsQuery: hasTS ? device.createQuerySet({ type: 'timestamp', count: 2 }) : null,
@@ -1940,9 +1975,10 @@ function _snap_runtime_js()::String
       const dt = Math.min(0.05, Math.max(0.001, rawMs / 1000));
       for (let n = 0; gpu && n < 2 && texQueue.length > 0; n++) {
         const it = texQueue.shift();
-        gpu.device.queue.copyExternalImageToTexture({ source: it.bm }, { texture: it.tex, origin: [0, 0, it.ly] }, [TSIZE, TSIZE]);
+        const tsz = it.sz || TSIZE;
+        gpu.device.queue.copyExternalImageToTexture({ source: it.bm }, { texture: it.tex, origin: it.is2d ? [0, 0, 0] : [0, 0, it.ly] }, [tsz, tsz]);
         it.bm.close();
-        gpu.genMips(it.tex, it.ly);
+        gpu.genMips(it.tex, it.ly, it.mips || MIPS, !!it.is2d);
         window.__snapTexturesLoaded = (window.__snapTexturesLoaded || 0) + 1;
       }
       if (!wasmEx?.snap_frame_tick) return;
@@ -2002,6 +2038,8 @@ function _snap_runtime_js()::String
     function bindExports(ex) {
       wasmEx = ex;
       window.__snapSetPose = (x, y, z, yaw, pitch = 0) => ex.snap_set_pose ? ex.snap_set_pose(x, y, z, yaw, pitch) : 0;
+      window.__snapBrokenGlassCount = () => ex.snap_broken_glass_count ? ex.snap_broken_glass_count() : 0;
+      window.__snapBrushCount = () => ex.snap_brush_count ? ex.snap_brush_count() : 0;
       window.__snapGetPose = () => {
         const [, f32] = memViews();
         return { x: f32[77], y: f32[78], z: f32[79], yaw: f32[80], pitch: f32[81] };

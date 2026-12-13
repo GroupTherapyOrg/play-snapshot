@@ -34,6 +34,8 @@ MAT_POLYMER = 16
 MAT_ARCH    = 17
 MAT_STRUCT  = 18
 MAT_EMISS   = 20
+MAT_SIGN    = 22  # Lit textured wall art / signage / livery (terminal_signage_atlas.png)
+MAT_SCREEN  = 23  # Backlit emissive FIDS / menu / X-ray / cockpit display (terminal_signage_atlas.png)
 
 # SnapSim collider material IDs (penetrable when <= 0.45m thick: 3, 5, 6, 8)
 COL_SAND      = 1
@@ -49,6 +51,18 @@ COL_GLASS     = 10  # Breakable shoot-through architectural glass
 
 # World (x, y, z) -> SnapMeshBuilder Z-mirrored coordinate
 W = lambda x, y, z: (x, y, -z)
+
+def atlas_uv(col, row, sx0=0.0, sy0=0.0, sx1=1.0, sy1=1.0, pad_px=8.0):
+    """Return (u0, v0, u1, v1) inside 4x4 2048x2048 terminal_signage_atlas.png with safe mip bleed margin."""
+    tile_x0 = col * 512.0 + pad_px
+    tile_y0 = row * 512.0 + pad_px
+    span = 512.0 - 2.0 * pad_px
+    u0 = (tile_x0 + sx0 * span) / 2048.0
+    v0 = (tile_y0 + sy0 * span) / 2048.0
+    u1 = (tile_x0 + sx1 * span) / 2048.0
+    v1 = (tile_y0 + sy1 * span) / 2048.0
+    return (u0, v0, u1, v1)
+
 
 
 def smoothstep(e0, e1, x):
