@@ -74,6 +74,7 @@
       email: String(row.email || ''),
       gamertag: String(row.gamertag || 'OPERATOR'),
       clan_tag: sanitizeClan(row.clan_tag || 'TF141'),
+      email_verified: Boolean(row.email_verified && row.email_verified !== '0' && row.email_verified !== 0),
       rank_xp: toNum(row.rank_xp, 0),
       kills: toNum(row.kills, 0),
       deaths: toNum(row.deaths, 0),
@@ -257,6 +258,92 @@
         return { ok: true, ts: db.version, result: row };
       }
     }
+    if (kind === 'action') {
+      if (!Array.isArray(db.challenges)) db.challenges = [];
+      if (udfPath === 'request_email_code') {
+        const email = sanitizeEmail(args[0]);
+        const purpose = String(args[1] || '').trim().toLowerCase();
+        if (!isValidEmail(email)) throw { code: 'invalid_email', message: 'Enter a valid email address.' };
+        if (purpose !== 'register' && purpose !== 'signin') throw { code: 'invalid_purpose', message: 'Invalid verification purpose.' };
+        let gt = '';
+        let clan = 'TF141';
+        if (purpose === 'register') {
+          gt = sanitizeGamertag((kwargs && kwargs.gamertag) || args[2] || '');
+          clan = sanitizeClan((kwargs && kwargs.clan_tag) || args[3] || 'TF141');
+          if (gt.length < 2) throw { code: 'invalid_gamertag', message: 'Gamertag must be 2 to 16 letters, digits, _ or -.' };
+          if (gt.startsWith('GUEST-')) throw { code: 'reserved_gamertag', message: 'GUEST- prefix is reserved for guest sessions.' };
+          if (db.profiles.some(x => x.email === email)) throw { code: 'email_taken', message: 'That email is already registered. Switch to Sign In.' };
+          if (db.profiles.some(x => x.gamertag === gt)) throw { code: 'gamertag_taken', message: 'Gamertag is already taken. Pick another callsign.' };
+        } else {
+          const ex = db.profiles.find(x => x.email === email);
+          if (!ex) throw { code: 'not_found', message: 'No operator found for that email. Create a gamertag first.' };
+          gt = ex.gamertag;
+          clan = ex.clan_tag || 'TF141';
+        }
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        db.challenges = db.challenges.filter(c => !(c.email === email && c.purpose === purpose));
+        db.challenges.push({ email, purpose, code, gamertag: gt, clan_tag: clan, expires_at: Date.now() + 600000 });
+        saveFallbackDb(db);
+        return {
+          ok: true,
+          ts: db.version,
+          result: {
+            email,
+            purpose,
+            gamertag: gt,
+            clan_tag: clan,
+            expires_in_sec: 600,
+            delivery: 'local_fallback',
+            provider: 'local_cache',
+            dev_code: code,
+          },
+        };
+      }
+      if (udfPath === 'verify_and_complete_auth') {
+        const email = sanitizeEmail(args[0]);
+        const digits = String(args[1] || '').replace(/[^0-9]/g, '');
+        const purpose = String(args[2] || '').trim().toLowerCase();
+        const ch = (db.challenges || []).find(c => c.email === email && c.purpose === purpose);
+        if (!ch || Date.now() > ch.expires_at) throw { code: 'no_challenge', message: 'No active verification code found. Request a new code.' };
+        if (ch.code !== digits) throw { code: 'invalid_code', message: 'Incorrect verification code.' };
+        db.challenges = db.challenges.filter(c => c !== ch);
+        let prof = null;
+        let isNew = false;
+        if (purpose === 'register') {
+          prof = {
+            id: 'loc_' + Date.now().toString(36),
+            email,
+            gamertag: ch.gamertag,
+            clan_tag: ch.clan_tag,
+            email_verified: true,
+            rank_xp: 0,
+            kills: 0,
+            deaths: 0,
+            wins: 0,
+            matches_played: 0,
+            best_streak: 0,
+            loadout_json: '[0,0,0,0,0]',
+            options_json: '[2,0,0,1,8,0]',
+            created_at: Date.now(),
+            last_seen_at: Date.now(),
+          };
+          db.profiles.push(prof);
+          isNew = true;
+        } else {
+          prof = db.profiles.find(x => x.email === email);
+          if (!prof) throw { code: 'not_found', message: 'No operator found for that email.' };
+          prof.email_verified = true;
+          prof.last_seen_at = Date.now();
+        }
+        db.version += 1;
+        saveFallbackDb(db);
+        return {
+          ok: true,
+          ts: db.version,
+          result: { profile: prof, is_new: isNew, welcome_delivery: 'local_fallback' },
+        };
+      }
+    }
     throw { code: 'unknown_function', message: 'Unknown RPC: ' + udfPath };
   }
 
@@ -273,6 +360,9 @@
     recentMatches: [],
     activeTab: 'signin', // 'signin' | 'register'
     authOpen: false,
+    pendingVerify: null,
+    welcomeNotice: null,
+    submitting: false,
     lbTab: 'leaders', // 'leaders' | 'history'
     callbacks: {},
     prefsTimer: null,
@@ -505,14 +595,49 @@
       }
     }
 
+    const tabsRow = el('.rc-tabs');
     const tabSign = el('[data-rc-tab="signin"]');
     const tabReg = el('[data-rc-tab="register"]');
     const formSign = el('[data-rc-form="signin"]');
     const formReg = el('[data-rc-form="register"]');
+    const formVer = el('[data-rc-form="verify"]');
+    const pv = state.pendingVerify;
+
+    if (tabsRow) tabsRow.classList.toggle('is-hidden', Boolean(pv));
     if (tabSign) tabSign.classList.toggle('is-active', state.activeTab === 'signin');
     if (tabReg) tabReg.classList.toggle('is-active', state.activeTab === 'register');
-    if (formSign) formSign.classList.toggle('is-hidden', state.activeTab !== 'signin');
-    if (formReg) formReg.classList.toggle('is-hidden', state.activeTab !== 'register');
+    if (formSign) formSign.classList.toggle('is-hidden', Boolean(pv) || state.activeTab !== 'signin');
+    if (formReg) formReg.classList.toggle('is-hidden', Boolean(pv) || state.activeTab !== 'register');
+    if (formVer) formVer.classList.toggle('is-hidden', !pv);
+
+    if (pv) {
+      const isReg = pv.purpose === 'register';
+      setText(el('[data-rc-verify-kicker]'), isReg ? 'VERIFY NEW GAMERTAG' : 'CONFIRM SIGN-IN');
+      const callsignPart = pv.gamertag ? ('[' + (pv.clan_tag || 'TF141') + '] ' + pv.gamertag) : '';
+      if (pv.delivery === 'sent') {
+        const suffix = isReg && callsignPart ? (' to claim ' + callsignPart) : '';
+        setText(el('[data-rc-verify-target]'), 'We emailed a 6-digit code to ' + pv.email + suffix + '. Enter it below to continue.');
+      } else {
+        const suffix = isReg && callsignPart ? (' to claim ' + callsignPart) : '';
+        setText(el('[data-rc-verify-target]'), 'Enter the 6-digit code sent to ' + pv.email + suffix + '.');
+      }
+      const devNotice = el('[data-rc-dev-notice]');
+      const devTxt = el('[data-rc-dev-notice-txt]');
+      const devLink = el('[data-rc-dev-outbox-link]');
+      if (devNotice) {
+        const showDev = Boolean(pv.dev_code && pv.delivery !== 'sent');
+        devNotice.classList.toggle('is-hidden', !showDev);
+        if (showDev) {
+          const prefix = pv.delivery === 'local_fallback' ? 'LOCAL FALLBACK CODE: ' : 'DEV OUTBOX CODE: ';
+          setText(devTxt, prefix + pv.dev_code);
+          if (devLink) {
+            const hasUrl = Boolean(pv.outbox_url);
+            devLink.classList.toggle('is-hidden', !hasUrl);
+            if (hasUrl) devLink.setAttribute('href', pv.outbox_url);
+          }
+        }
+      }
+    }
   }
 
   function renderProfileCard() {
@@ -523,6 +648,23 @@
 
     setText(el('[data-rc-card-tag]'), isAcct ? ('[' + clan + '] ' + cs) : cs);
     setText(el('[data-rc-card-email]'), isAcct ? state.profile.email : 'GUEST SESSION (UNSAVED)');
+    const verBadge = el('[data-rc-verified-badge]');
+    if (verBadge) verBadge.classList.toggle('is-hidden', !(isAcct && state.profile.email_verified));
+
+    const wBanner = el('[data-rc-welcome-banner]');
+    if (wBanner) {
+      const wn = isAcct ? state.welcomeNotice : null;
+      wBanner.classList.toggle('is-hidden', !wn);
+      if (wn) {
+        setText(el('[data-rc-welcome-txt]'), wn.text || '');
+        const wLink = el('[data-rc-welcome-link]');
+        if (wLink) {
+          const hasLink = Boolean(wn.url);
+          wLink.classList.toggle('is-hidden', !hasLink);
+          if (hasLink) wLink.setAttribute('href', wn.url);
+        }
+      }
+    }
     setText(el('[data-rc-card-rank]'), 'LV ' + rk.level + ' • ' + rk.title);
     setText(el('[data-rc-stat-kills]'), isAcct ? state.profile.kills : 0);
     setText(el('[data-rc-stat-kd]'), isAcct ? formatKd(state.profile.kills, state.profile.deaths) : '0.00');
@@ -734,6 +876,7 @@
 
   function openAccountGate(preferredTab) {
     state.authOpen = true;
+    state.pendingVerify = null;
     if (preferredTab) state.activeTab = preferredTab;
     setAuthMessage('', '');
     renderTitleGate();
@@ -752,6 +895,8 @@
     state.guestTag = '';
     state.recentMatches = [];
     state.authOpen = true;
+    state.pendingVerify = null;
+    state.welcomeNotice = null;
     state.activeTab = 'signin';
     saveStoredSession(null);
     setSignInPreview(null);
@@ -764,8 +909,34 @@
     }
   }
 
+  function startVerificationStep(payload) {
+    state.pendingVerify = {
+      email: String(payload.email || ''),
+      purpose: String(payload.purpose || 'signin'),
+      gamertag: String(payload.gamertag || ''),
+      clan_tag: String(payload.clan_tag || 'TF141'),
+      delivery: String(payload.delivery || 'sent'),
+      dev_code: payload.dev_code ? String(payload.dev_code) : '',
+      outbox_url: payload.outbox_url ? String(payload.outbox_url) : '',
+      sentAt: Date.now(),
+    };
+    const codeIn = el('[data-rc-verify-code]');
+    if (codeIn) codeIn.value = '';
+    renderTitleGate();
+    if (state.pendingVerify.delivery === 'sent') {
+      setAuthMessage('Verification code sent to ' + state.pendingVerify.email + '.', 'ok');
+    } else {
+      setAuthMessage('Dev outbox captured email (set RESEND_API_KEY to send live).', '');
+    }
+    setTimeout(() => {
+      const inp = el('[data-rc-verify-code]');
+      if (inp) inp.focus();
+    }, 30);
+  }
+
   async function handleSignInSubmit(ev) {
     ev.preventDefault();
+    if (state.submitting) return;
     const emailIn = el('[data-rc-signin-email]');
     const email = sanitizeEmail(emailIn ? emailIn.value : '');
     if (!isValidEmail(email)) {
@@ -773,14 +944,13 @@
       if (emailIn) emailIn.focus();
       return;
     }
-    setAuthMessage('Checking Recollect SQLite...', '');
+    state.submitting = true;
+    setAuthMessage('Sending 6-digit sign-in code...', '');
     try {
-      const res = await rpc('mutation', 'sign_in_operator', [email], {});
-      setAuthMessage('', '');
-      applySignedInProfile(res.result, true);
+      const res = await rpc('action', 'request_email_code', [email, 'signin'], {});
+      startVerificationStep(res.result || { email, purpose: 'signin' });
     } catch (err) {
       if (err && err.code === 'not_found') {
-        // Smooth handoff to Create Gamertag with email pre-filled
         state.activeTab = 'register';
         renderTitleGate();
         const regEmail = el('[data-rc-reg-email]');
@@ -790,12 +960,15 @@
         if (regTag) regTag.focus();
         return;
       }
-      setAuthMessage((err && err.message) || 'Sign in failed.', 'err');
+      setAuthMessage((err && err.message) || 'Could not send sign-in code.', 'err');
+    } finally {
+      state.submitting = false;
     }
   }
 
   async function handleRegisterSubmit(ev) {
     ev.preventDefault();
+    if (state.submitting) return;
     const emailIn = el('[data-rc-reg-email]');
     const tagIn = el('[data-rc-reg-tag]');
     const clanIn = el('[data-rc-reg-clan]');
@@ -813,29 +986,105 @@
       if (tagIn) tagIn.focus();
       return;
     }
-    setAuthMessage('Creating operator in Recollect SQLite...', '');
+    state.submitting = true;
+    setAuthMessage('Sending verification code to ' + email + '...', '');
     try {
-      const res = await rpc('mutation', 'register_operator', [email, gt], { clan_tag: clan });
-      setAuthMessage('', '');
-      applySignedInProfile(res.result, true);
+      const res = await rpc('action', 'request_email_code', [email, 'register'], { gamertag: gt, clan_tag: clan });
+      startVerificationStep(res.result || { email, purpose: 'register', gamertag: gt, clan_tag: clan });
     } catch (err) {
       if (err && err.code === 'email_taken') {
         state.activeTab = 'signin';
         renderTitleGate();
         const sIn = el('[data-rc-signin-email]');
         if (sIn) sIn.value = email;
-        setAuthMessage('That email already has an operator. Click Sign In to resume.', 'err');
+        setAuthMessage('That email already has an operator. Send a sign-in code instead.', 'err');
         return;
       }
-      setAuthMessage((err && err.message) || 'Registration failed.', 'err');
+      setAuthMessage((err && err.message) || 'Could not send verification code.', 'err');
+    } finally {
+      state.submitting = false;
     }
+  }
+
+  async function handleVerifySubmit(ev) {
+    ev.preventDefault();
+    if (state.submitting || !state.pendingVerify) return;
+    const codeIn = el('[data-rc-verify-code]');
+    const digits = String(codeIn ? codeIn.value : '').replace(/[^0-9]/g, '');
+    if (digits.length !== 6) {
+      setAuthMessage('Enter all 6 digits from your verification email.', 'err');
+      if (codeIn) codeIn.focus();
+      return;
+    }
+    const pv = state.pendingVerify;
+    state.submitting = true;
+    setAuthMessage('Verifying code in Recollect SQLite...', '');
+    try {
+      const res = await rpc('action', 'verify_and_complete_auth', [pv.email, digits, pv.purpose], {});
+      const out = res.result || {};
+      const prof = out.profile || out;
+      state.pendingVerify = null;
+      if (out.is_new) {
+        if (out.welcome_delivery === 'sent') {
+          state.welcomeNotice = { text: 'WELCOME EMAIL SENT TO ' + String(prof.email || pv.email).toUpperCase(), url: '' };
+        } else if (out.welcome_delivery === 'dev_outbox') {
+          state.welcomeNotice = { text: 'WELCOME EMAIL CAPTURED IN DEV OUTBOX', url: out.welcome_outbox_url || '/api/dev/outbox' };
+        } else {
+          state.welcomeNotice = null;
+        }
+      } else {
+        state.welcomeNotice = null;
+      }
+      setAuthMessage('', '');
+      applySignedInProfile(prof, true);
+    } catch (err) {
+      setAuthMessage((err && err.message) || 'Verification failed.', 'err');
+      if (codeIn) codeIn.focus();
+    } finally {
+      state.submitting = false;
+    }
+  }
+
+  async function handleResendCode() {
+    if (state.submitting || !state.pendingVerify) return;
+    const pv = state.pendingVerify;
+    state.submitting = true;
+    setAuthMessage('Resending verification code...', '');
+    try {
+      const kw = pv.purpose === 'register' ? { gamertag: pv.gamertag, clan_tag: pv.clan_tag } : {};
+      const res = await rpc('action', 'request_email_code', [pv.email, pv.purpose], kw);
+      startVerificationStep(res.result || pv);
+    } catch (err) {
+      setAuthMessage((err && err.message) || 'Could not resend code.', 'err');
+    } finally {
+      state.submitting = false;
+    }
+  }
+
+  function handleCancelVerify() {
+    if (!state.pendingVerify) return;
+    const prevTab = state.pendingVerify.purpose === 'register' ? 'register' : 'signin';
+    state.pendingVerify = null;
+    state.activeTab = prevTab;
+    setAuthMessage('', '');
+    renderTitleGate();
   }
 
   function wireDomEvents() {
     const signForm = el('[data-rc-form="signin"]');
     const regForm = el('[data-rc-form="register"]');
+    const verForm = el('[data-rc-form="verify"]');
     if (signForm) signForm.addEventListener('submit', handleSignInSubmit);
     if (regForm) regForm.addEventListener('submit', handleRegisterSubmit);
+    if (verForm) verForm.addEventListener('submit', handleVerifySubmit);
+
+    const verInput = el('[data-rc-verify-code]');
+    if (verInput) {
+      verInput.addEventListener('input', () => {
+        const d = verInput.value.replace(/[^0-9]/g, '').slice(0, 6);
+        verInput.value = d.length > 3 ? (d.slice(0, 3) + ' ' + d.slice(3)) : d;
+      });
+    }
 
     const signEmail = el('[data-rc-signin-email]');
     if (signEmail) {
@@ -928,6 +1177,10 @@
       } else if (name === 'refresh-lb') {
         refreshLeaderboard();
         refreshRecentMatches();
+      } else if (name === 'resend-code') {
+        handleResendCode();
+      } else if (name === 'cancel-verify') {
+        handleCancelVerify();
       }
     });
   }

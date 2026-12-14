@@ -20,6 +20,7 @@ include("packages/SnapWebGPU/SnapWebGPU.jl")
 register_snap_host_extension!()
 
 include("src/Multiplayer.jl")
+include("src/Mailer.jl")
 include("src/ProfileDB.jl")
 
 const IS_BUILD_CMD = !isempty(ARGS) && ARGS[1] == "build"
@@ -27,6 +28,58 @@ init_multiplayer!(; start_ticker = !isempty(ARGS) && (ARGS[1] == "dev" || ARGS[1
 
 const BASE_PATH = String(rstrip(get(ENV, "SNAPSHOT_BASE_PATH", ""), '/'))
 const ASSET_PREFIX = isempty(BASE_PATH) ? "" : BASE_PATH
+
+function _parse_query_params(target::AbstractString)::Dict{String, String}
+    out = Dict{String, String}()
+    idx = findfirst('?', target)
+    idx === nothing && return out
+    q = target[(idx + 1):end]
+    for pair in split(q, '&'; keepempty = false)
+        kv = split(pair, '='; limit = 2)
+        k = String(kv[1])
+        v = length(kv) == 2 ? String(kv[2]) : ""
+        out[k] = v
+    end
+    return out
+end
+
+function _handle_dev_outbox(req, _params)
+    if !isempty(strip(get(ENV, "RESEND_API_KEY", "")))
+        return Therapy.json_response(
+            Dict("ok" => false, "error" => "Dev outbox is disabled when live email delivery is configured.");
+            status = 404,
+            headers = ["Cache-Control" => "no-store"],
+        )
+    end
+    qp = _parse_query_params(String(req.target))
+    msg_id = get(qp, "id", "")
+    fmt = get(qp, "format", "json")
+    if !isempty(msg_id)
+        item = dev_outbox_get(msg_id)
+        if item === nothing
+            return Therapy.json_response(
+                Dict("ok" => false, "error" => "Message not found");
+                status = 404,
+                headers = ["Cache-Control" => "no-store"],
+            )
+        end
+        if fmt == "html"
+            return Therapy.HTTP.Response(
+                200,
+                ["Content-Type" => "text/html; charset=utf-8", "Cache-Control" => "no-store"],
+                String(get(item, "html", "")),
+            )
+        end
+        return Therapy.json_response(
+            Dict("ok" => true, "message" => item);
+            headers = ["Cache-Control" => "no-store"],
+        )
+    end
+    return Therapy.json_response(
+        Dict("ok" => true, "status" => mailer_status(), "messages" => dev_outbox_list());
+        headers = ["Cache-Control" => "no-store"],
+    )
+end
 
 const HEAD_EXTRA = """<meta name="description" content="play.snapshot.show - Browser arena FPS powered by pure Julia WasmGC simulation, Therapy.jl reactive UI, Recollect.jl SQLite profiles, and WebGPU HDR rendering.">
     <meta name="theme-color" content="#1c1814">
@@ -57,6 +110,15 @@ app = App(
                 mp_rooms_summary();
                 headers = ["Cache-Control" => "no-store"],
             ),
+        ),
+        "/api/email/status" => Dict(
+            "GET" => (req, params) -> Therapy.json_response(
+                mailer_status();
+                headers = ["Cache-Control" => "no-store"],
+            ),
+        ),
+        "/api/dev/outbox" => Dict(
+            "GET" => _handle_dev_outbox,
         ),
     ],
 )

@@ -3015,3 +3015,89 @@ body.has-gamepad .mw2-dpad-ring {
     width: min(340px, 92vw);
   }
 }
+
+.rc-verify-kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--snap-gold);
+}
+
+.rc-verify-target {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: rgba(242, 236, 225, 0.86);
+}
+
+.rc-input-otp {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-align: center;
+  padding: 10px 12px;
+}
+
+.rc-verify-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.rc-dev-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: #f3d296;
+  background: rgba(207, 159, 86, 0.12);
+  border: 1px solid rgba(207, 159, 86, 0.36);
+}
+
+.rc-dev-link {
+  color: #f7e1b5;
+  font-weight: 700;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.rc-dossier-email-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rc-verified-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #bbf7d0;
+  background: rgba(74, 222, 128, 0.12);
+  border: 1px solid rgba(74, 222, 128, 0.36);
+  flex-shrink: 0;
+}
+
+.rc-welcome-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.4;
+  color: #bbf7d0;
+  background: rgba(74, 222, 128, 0.09);
+  border: 1px solid rgba(74, 222, 128, 0.28);
+}

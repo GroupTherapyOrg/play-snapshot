@@ -866,6 +866,7 @@ end
     for rel in [
         "app.jl",
         "src/Multiplayer.jl",
+        "src/Mailer.jl",
         "src/ProfileDB.jl",
         "static/recollect-client.js",
         "src/components/PlayArena.jl",
@@ -1111,7 +1112,128 @@ println("ALL Multiplayer binary WebSocket room server tests PASSED!")
         @test isfile(bp)
         bdoc = JSON.parse(read(bp, String))
         @test bdoc["format_version"] == 1
-        @test length(bdoc["schema"]["tables"]) == 2
-        @test length(bdoc["functions"]) == 10
+        @test length(bdoc["schema"]["tables"]) == 3
+        @test length(bdoc["functions"]) == 12
+        @test any(f -> f["name"] == "request_email_code" && f["kind"] == "action", bdoc["functions"])
+        @test any(f -> f["name"] == "verify_and_complete_auth" && f["kind"] == "action", bdoc["functions"])
+
+        # Transactional email verification + welcome flow (dev outbox mode)
+        old_quiet = get(ENV, "SNAP_QUIET_MAILER", nothing)
+        old_key = get(ENV, "RESEND_API_KEY", nothing)
+        old_cooldown = _OTP_COOLDOWN_MS_REF[]
+        ENV["SNAP_QUIET_MAILER"] = "1"
+        delete!(ENV, "RESEND_API_KEY")
+        _MAILER_TRANSPORT[] = nothing
+        dev_outbox_clear!()
+        try
+            # Request 6-digit registration code
+            sc1, bc1 = Recollect.handle_rpc_request(rapp, Dict(
+                "kind" => "action",
+                "udfPath" => "request_email_code",
+                "args" => ["Soap@TF141.dev", "register"],
+                "kwargs" => Dict("gamertag" => "SOAP_MAC", "clan_tag" => "TF141"),
+            ))
+            @test sc1 == 200 && bc1["ok"] == true
+            @test bc1["result"]["delivery"] == "dev_outbox"
+            @test length(bc1["result"]["dev_code"]) == 6
+            code1 = bc1["result"]["dev_code"]
+
+            # Immediate resend rejected by cooldown (429)
+            sc_rl, bc_rl = Recollect.handle_rpc_request(rapp, Dict(
+                "kind" => "action",
+                "udfPath" => "request_email_code",
+                "args" => ["soap@tf141.dev", "register"],
+                "kwargs" => Dict("gamertag" => "SOAP_MAC", "clan_tag" => "TF141"),
+            ))
+            @test sc_rl == 429 && bc_rl["errorCode"] == "rate_limited"
+
+            # Wrong code rejected and attempt persisted
+            wrong_code = code1 == "000000" ? "111111" : "000000"
+            sw, bw = Recollect.handle_rpc_request(rapp, Dict(
+                "kind" => "action",
+                "udfPath" => "verify_and_complete_auth",
+                "args" => ["soap@tf141.dev", wrong_code, "register"],
+            ))
+            @test sw == 400 && bw["errorCode"] == "invalid_code"
+            @test occursin("4 attempt", bw["errorMessage"])
+
+            # Correct code creates verified operator and triggers welcome email
+            sv, bv = Recollect.handle_rpc_request(rapp, Dict(
+                "kind" => "action",
+                "udfPath" => "verify_and_complete_auth",
+                "args" => ["soap@tf141.dev", code1, "register"],
+            ))
+            @test sv == 200 && bv["ok"] == true
+            @test bv["result"]["is_new"] == true
+            @test bv["result"]["profile"]["gamertag"] == "SOAP_MAC"
+            @test bv["result"]["profile"]["email_verified"] == true
+            @test bv["result"]["welcome_delivery"] == "dev_outbox"
+
+            # Dev outbox contains both verification and welcome emails
+            outbox = dev_outbox_list()
+            @test length(outbox) >= 2
+            @test outbox[1]["kind"] == "welcome"
+            @test occursin("[TF141] SOAP_MAC", outbox[1]["subject"])
+            @test occursin("play.snapshot.show", outbox[1]["html"])
+
+            # Replay of consumed code is rejected
+            srp, brp = Recollect.handle_rpc_request(rapp, Dict(
+                "kind" => "action",
+                "udfPath" => "verify_and_complete_auth",
+                "args" => ["soap@tf141.dev", code1, "register"],
+            ))
+            @test srp == 400 && brp["errorCode"] == "no_challenge"
+
+            # Live Resend API transport test: verifies Authorization header, payload, and zero dev_code leak
+            _OTP_COOLDOWN_MS_REF[] = Int64(0)
+            captured_calls = Any[]
+            _MAILER_TRANSPORT[] = (url, headers, payload) -> begin
+                push!(captured_calls, (url, headers, JSON.parse(payload)))
+                return (200, JSON.json(Dict("id" => "re_test_msg_001")))
+            end
+            ENV["RESEND_API_KEY"] = "re_unit_test_dummy"
+
+            s_live, b_live = Recollect.handle_rpc_request(rapp, Dict(
+                "kind" => "action",
+                "udfPath" => "request_email_code",
+                "args" => ["soap@tf141.dev", "signin"],
+            ))
+            @test s_live == 200 && b_live["ok"] == true
+            @test b_live["result"]["delivery"] == "sent"
+            @test b_live["result"]["provider"] == "resend"
+            @test b_live["result"]["message_id"] == "re_test_msg_001"
+            @test !haskey(b_live["result"], "dev_code")
+            @test length(captured_calls) == 1
+            @test captured_calls[1][1] == "https://api.resend.com/emails"
+            @test captured_calls[1][3]["to"] == ["soap@tf141.dev"]
+            @test occursin("sign-in code", captured_calls[1][3]["subject"])
+
+            # Extract the 6-digit code from the sent email text and complete live sign-in
+            m = match(r"Verification code: (\d{6})", captured_calls[1][3]["text"])
+            @test m !== nothing
+            live_code = String(m.captures[1])
+            s_li, b_li = Recollect.handle_rpc_request(rapp, Dict(
+                "kind" => "action",
+                "udfPath" => "verify_and_complete_auth",
+                "args" => ["soap@tf141.dev", live_code, "signin"],
+            ))
+            @test s_li == 200 && b_li["ok"] == true
+            @test b_li["result"]["is_new"] == false
+            @test b_li["result"]["profile"]["gamertag"] == "SOAP_MAC"
+            @test b_li["result"]["profile"]["email_verified"] == true
+        finally
+            _MAILER_TRANSPORT[] = nothing
+            _OTP_COOLDOWN_MS_REF[] = old_cooldown
+            if old_quiet === nothing
+                delete!(ENV, "SNAP_QUIET_MAILER")
+            else
+                ENV["SNAP_QUIET_MAILER"] = old_quiet
+            end
+            if old_key === nothing
+                delete!(ENV, "RESEND_API_KEY")
+            else
+                ENV["RESEND_API_KEY"] = old_key
+            end
+        end
     end
 end

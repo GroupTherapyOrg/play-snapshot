@@ -1,33 +1,34 @@
-# ProfileDB.jl - Recollect.jl + SQLite Operator Profiles, Loadouts & Match Ledger
-#
-# Defines strongly typed Recollect @table schemas, STRICT SQLite DDL migrations,
-# and @query / @mutation RPC handlers for play.snapshot.show. Runs locally against
-# SQLite.jl (WAL mode) and compiles a declarative recollect.bundle.json manifest
-# for Cloudflare SQLite Durable Object deployment on snapshot.show.
+# src/ProfileDB.jl
+# Recollect.jl + SQLite operator profile, email verification, and match history schema.
+# Local dev runs against WAL SQLite via Recollect.sqlite_backend; production builds emit
+# dist/recollect.bundle.json for Snapshot.jl edge SQLite Durable Object hosting.
 
 using Recollect
 using SQLite
 using JSON
+
+@isdefined(send_verification_email) || include(joinpath(@__DIR__, "Mailer.jl"))
 
 @table struct OperatorProfile
     id::Id{OperatorProfile}
     email::String
     gamertag::String
     clan_tag::String = "TF141"
-    rank_xp::Int64 = Int64(0)
-    kills::Int64 = Int64(0)
-    deaths::Int64 = Int64(0)
-    wins::Int64 = Int64(0)
-    matches_played::Int64 = Int64(0)
-    best_streak::Int64 = Int64(0)
+    email_verified::Bool = false
+    rank_xp::Int64 = 0
+    kills::Int64 = 0
+    deaths::Int64 = 0
+    wins::Int64 = 0
+    matches_played::Int64 = 0
+    best_streak::Int64 = 0
     loadout_json::String = "[0,0,0,0,0]"
     options_json::String = "[2,0,0,1,8,0]"
-    created_at::EpochMs = now_utc_ms()
-    last_seen_at::EpochMs = now_utc_ms()
+    created_at::EpochMs
+    last_seen_at::EpochMs
 
-    @unique by_email (email)
-    @unique by_gamertag (gamertag)
-    @index by_xp (rank_xp, kills)
+    @index by_email (email)
+    @index by_gamertag (gamertag)
+    @index by_xp (rank_xp)
 end
 
 @table struct MatchRecord
@@ -36,21 +37,38 @@ end
     gamertag::String
     map_name::String
     mode_name::String
-    kills::Int64 = Int64(0)
-    deaths::Int64 = Int64(0)
-    score::Int64 = Int64(0)
+    kills::Int64 = 0
+    deaths::Int64 = 0
+    score::Int64 = 0
     won::Bool = false
-    played_at::EpochMs = now_utc_ms()
+    played_at::EpochMs
 
     @index by_operator (operator_id, played_at)
-    @index by_played (played_at)
 end
 
-const PROFILE_SCHEMA = Recollect.Schema(OperatorProfile, MatchRecord)
+@table struct EmailChallenge
+    id::Id{EmailChallenge}
+    email::String
+    purpose::String
+    code_hash::String
+    gamertag_pending::String = ""
+    clan_pending::String = "TF141"
+    attempts::Int64 = 0
+    expires_at::EpochMs
+    consumed::Bool = false
+    created_at::EpochMs
 
-const _EMAIL_RE = r"^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,24}$"
+    @index by_email (email, created_at)
+end
+
+const PROFILE_SCHEMA = Recollect.Schema(OperatorProfile, MatchRecord, EmailChallenge)
+
+const _EMAIL_RE = r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$"
 const _GAMERTAG_RE = r"^[A-Z0-9][A-Z0-9_\-]{1,15}$"
 const _CLAN_RE = r"^[A-Z0-9]{2,5}$"
+const _OTP_EXPIRY_MS = Int64(10 * 60 * 1000)
+const _OTP_MAX_ATTEMPTS = Int64(5)
+const _OTP_COOLDOWN_MS_REF = Ref{Int64}(15_000)
 
 function _normalize_email(raw::AbstractString)::String
     s = lowercase(strip(String(raw)))
@@ -76,6 +94,13 @@ function _normalize_clan_tag(raw::AbstractString)::String
     length(s) < 2 && return "TF141"
     occursin(_CLAN_RE, s) || return "TF141"
     return s
+end
+
+function _normalize_purpose(raw::AbstractString)::String
+    p = lowercase(strip(String(raw)))
+    require(p == "register" || p == "signin",
+        :invalid_purpose, "Verification purpose must be register or signin.")
+    return p
 end
 
 function _sanitize_json_blob(raw::AbstractString, fallback::String, max_bytes::Int)::String
@@ -134,6 +159,254 @@ end
     return query(ctx, MatchRecord, :by_operator; eq = (operator_id,), order = :desc, limit = 10)
 end
 
+@mutation auth = :internal function _create_email_challenge(
+    ctx::MutationCtx,
+    email::String,
+    purpose::String,
+    code_hash::String;
+    gamertag::String = "",
+    clan_tag::String = "TF141",
+)::EmailChallenge
+    clean_email = _normalize_email(email)
+    clean_purpose = _normalize_purpose(purpose)
+    clean_tag = ""
+    clean_clan = "TF141"
+
+    if clean_purpose == "register"
+        clean_tag = _normalize_gamertag(gamertag)
+        clean_clan = _normalize_clan_tag(clan_tag)
+        existing_email = query(ctx, OperatorProfile, :by_email; eq = (clean_email,), limit = 1)
+        require(isempty(existing_email), :email_taken, "That email is already registered. Switch to Sign In.")
+        existing_tag = query(ctx, OperatorProfile, :by_gamertag; eq = (clean_tag,), limit = 1)
+        require(isempty(existing_tag), :gamertag_taken, "Gamertag is already taken. Pick another callsign.")
+    else
+        existing_email = query(ctx, OperatorProfile, :by_email; eq = (clean_email,), limit = 1)
+        require(!isempty(existing_email), :not_found, "No operator found for that email. Create a gamertag first.")
+        clean_tag = existing_email[1].gamertag
+        clean_clan = existing_email[1].clan_tag
+    end
+
+    now_ms = now_utc_ms()
+    cooldown = _OTP_COOLDOWN_MS_REF[]
+    if cooldown > 0
+        recent = query(ctx, EmailChallenge, :by_email; eq = (clean_email,), order = :desc, limit = 1)
+        if !isempty(recent) && !recent[1].consumed
+            elapsed = now_ms.ms - recent[1].created_at.ms
+            if elapsed >= 0 && elapsed < cooldown
+                wait_sec = Int(cld(cooldown - elapsed, 1000))
+                throw(RecollectError(:rate_limited, "Code already sent. Wait $(wait_sec)s before requesting another."; status = 429))
+            end
+        end
+    end
+
+    return insert!(
+        ctx,
+        EmailChallenge;
+        email = clean_email,
+        purpose = clean_purpose,
+        code_hash = code_hash,
+        gamertag_pending = clean_tag,
+        clan_pending = clean_clan,
+        attempts = Int64(0),
+        expires_at = EpochMs(now_ms.ms + _OTP_EXPIRY_MS),
+        consumed = false,
+        created_at = now_ms,
+    )
+end
+
+@mutation auth = :internal function _complete_email_challenge(
+    ctx::MutationCtx,
+    email::String,
+    purpose::String,
+    code_hash::String,
+)::Dict{String, Any}
+    clean_email = _normalize_email(email)
+    clean_purpose = _normalize_purpose(purpose)
+    now_ms = now_utc_ms()
+
+    recent = query(ctx, EmailChallenge, :by_email; eq = (clean_email,), order = :desc, limit = 6)
+    ch = nothing
+    for row in recent
+        if row.purpose == clean_purpose && !row.consumed
+            ch = row
+            break
+        end
+    end
+    require(ch !== nothing, :no_challenge, "No active verification code found. Request a new code.")
+
+    if now_ms.ms > ch.expires_at.ms
+        patch!(ctx, ch; consumed = true)
+        return Dict{String, Any}(
+            "verified" => false,
+            "error_code" => "code_expired",
+            "error_message" => "Verification code expired. Request a new code.",
+        )
+    end
+
+    if ch.attempts >= _OTP_MAX_ATTEMPTS
+        patch!(ctx, ch; consumed = true)
+        return Dict{String, Any}(
+            "verified" => false,
+            "error_code" => "too_many_attempts",
+            "error_message" => "Too many incorrect attempts. Request a new code.",
+        )
+    end
+
+    if !constant_time_equal(ch.code_hash, code_hash)
+        next_attempts = ch.attempts + Int64(1)
+        remaining = max(Int64(0), _OTP_MAX_ATTEMPTS - next_attempts)
+        patch!(ctx, ch; attempts = next_attempts, consumed = remaining == 0)
+        return Dict{String, Any}(
+            "verified" => false,
+            "error_code" => remaining == 0 ? "too_many_attempts" : "invalid_code",
+            "error_message" => remaining == 0 ?
+                "Too many incorrect attempts. Request a new code." :
+                "Incorrect verification code. $(remaining) attempt(s) left.",
+            "remaining_attempts" => remaining,
+        )
+    end
+
+    patch!(ctx, ch; consumed = true)
+
+    if clean_purpose == "register"
+        existing_email = query(ctx, OperatorProfile, :by_email; eq = (clean_email,), limit = 1)
+        require(isempty(existing_email), :email_taken, "That email is already registered. Switch to Sign In.")
+        existing_tag = query(ctx, OperatorProfile, :by_gamertag; eq = (ch.gamertag_pending,), limit = 1)
+        require(isempty(existing_tag), :gamertag_taken, "Gamertag was claimed while verifying. Pick another callsign.")
+
+        op = insert!(
+            ctx,
+            OperatorProfile;
+            email = clean_email,
+            gamertag = ch.gamertag_pending,
+            clan_tag = ch.clan_pending,
+            email_verified = true,
+            created_at = now_ms,
+            last_seen_at = now_ms,
+        )
+        return Dict{String, Any}(
+            "verified" => true,
+            "is_new" => true,
+            "profile" => op,
+        )
+    end
+
+    found = query(ctx, OperatorProfile, :by_email; eq = (clean_email,), limit = 1)
+    require(!isempty(found), :not_found, "No operator found for that email. Create a gamertag first.")
+    op = patch!(ctx, found[1]; email_verified = true, last_seen_at = now_ms)
+    return Dict{String, Any}(
+        "verified" => true,
+        "is_new" => false,
+        "profile" => op,
+    )
+end
+
+@action auth = :public function request_email_code(
+    ctx::ActionCtx,
+    email::String,
+    purpose::String;
+    gamertag::String = "",
+    clan_tag::String = "TF141",
+)::Dict{String, Any}
+    clean_email = _normalize_email(email)
+    clean_purpose = _normalize_purpose(purpose)
+    code = generate_otp_code()
+    code_hash = hash_otp_code(clean_email, clean_purpose, code)
+
+    ch = run_mutation(
+        ctx,
+        _create_email_challenge,
+        clean_email,
+        clean_purpose,
+        code_hash;
+        gamertag = gamertag,
+        clan_tag = clan_tag,
+    )
+
+    delivery = send_verification_email(
+        to = clean_email,
+        code = code,
+        purpose = clean_purpose,
+        gamertag = ch.gamertag_pending,
+        clan_tag = ch.clan_pending,
+    )
+    if !Bool(get(delivery, "ok", false))
+        err_msg = String(get(delivery, "error", "Failed to send verification email."))
+        throw(RecollectError(:email_send_failed, "Unable to send verification email: $err_msg"; status = 502))
+    end
+
+    out = Dict{String, Any}(
+        "email" => clean_email,
+        "purpose" => clean_purpose,
+        "gamertag" => ch.gamertag_pending,
+        "clan_tag" => ch.clan_pending,
+        "expires_in_sec" => Int(_OTP_EXPIRY_MS ÷ 1000),
+        "delivery" => String(get(delivery, "delivery", "sent")),
+        "provider" => String(get(delivery, "provider", "resend")),
+        "from" => String(get(delivery, "from", "")),
+        "message_id" => String(get(delivery, "message_id", "")),
+    )
+    if out["delivery"] == "dev_outbox"
+        out["dev_code"] = code
+        out["outbox_url"] = String(get(delivery, "outbox_url", "/api/dev/outbox"))
+    end
+    return out
+end
+
+@action auth = :public function verify_and_complete_auth(
+    ctx::ActionCtx,
+    email::String,
+    code::String,
+    purpose::String,
+)::Dict{String, Any}
+    clean_email = _normalize_email(email)
+    clean_purpose = _normalize_purpose(purpose)
+    digits = replace(strip(String(code)), r"[^0-9]" => "")
+    require(length(digits) == 6, :invalid_code, "Enter the 6-digit verification code from your email.")
+
+    code_hash = hash_otp_code(clean_email, clean_purpose, digits)
+    res = run_mutation(ctx, _complete_email_challenge, clean_email, clean_purpose, code_hash)
+
+    if !Bool(get(res, "verified", false))
+        ec = Symbol(String(get(res, "error_code", "invalid_code")))
+        em = String(get(res, "error_message", "Invalid verification code."))
+        throw(RecollectError(ec, em; status = 400))
+    end
+
+    profile = res["profile"]::OperatorProfile
+    is_new = Bool(get(res, "is_new", false))
+    welcome_delivery = "skipped"
+    welcome_message_id = ""
+    welcome_outbox_url = ""
+    welcome_error = ""
+
+    if is_new
+        w = send_welcome_email(
+            to = profile.email,
+            gamertag = profile.gamertag,
+            clan_tag = profile.clan_tag,
+        )
+        if Bool(get(w, "ok", false))
+            welcome_delivery = String(get(w, "delivery", "sent"))
+            welcome_message_id = String(get(w, "message_id", ""))
+            welcome_outbox_url = String(get(w, "outbox_url", ""))
+        else
+            welcome_delivery = "failed"
+            welcome_error = String(get(w, "error", "Welcome email failed."))
+        end
+    end
+
+    out = Dict{String, Any}(
+        "profile" => profile,
+        "is_new" => is_new,
+        "welcome_delivery" => welcome_delivery,
+        "welcome_message_id" => welcome_message_id,
+    )
+    !isempty(welcome_outbox_url) && (out["welcome_outbox_url"] = welcome_outbox_url)
+    !isempty(welcome_error) && (out["welcome_error"] = welcome_error)
+    return out
+end
+
 @mutation auth = :public function register_operator(
     ctx::MutationCtx,
     email::String,
@@ -157,6 +430,7 @@ end
         email = clean_email,
         gamertag = clean_tag,
         clan_tag = clean_clan,
+        email_verified = false,
         created_at = now_ms,
         last_seen_at = now_ms,
     )
@@ -222,7 +496,7 @@ end
     d = clamp(deaths, Int64(0), Int64(500))
     sc = clamp(score, Int64(0), Int64(100_000))
     st = clamp(best_streak, Int64(0), Int64(500))
-    clean_map = _sanitize_label(map_name, "TERMINAL", 32)
+    clean_map = _sanitize_label(map_name, "CONCOURSE", 32)
     clean_mode = _sanitize_label(mode_name, "FREE-FOR-ALL", 32)
     now_ms = now_utc_ms()
 
@@ -305,6 +579,18 @@ function write_recollect_edge_bundle!(out_dir::AbstractString)
         Dict{String, Any}(
             "name" => "list_recent_matches",
             "kind" => "query",
+            "auth" => "public",
+            "mode" => "play_snapshot_profiles",
+        ),
+        Dict{String, Any}(
+            "name" => "request_email_code",
+            "kind" => "action",
+            "auth" => "public",
+            "mode" => "play_snapshot_profiles",
+        ),
+        Dict{String, Any}(
+            "name" => "verify_and_complete_auth",
+            "kind" => "action",
             "auth" => "public",
             "mode" => "play_snapshot_profiles",
         ),
