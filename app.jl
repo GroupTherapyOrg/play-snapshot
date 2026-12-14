@@ -23,6 +23,24 @@ include("src/Multiplayer.jl")
 include("src/Mailer.jl")
 include("src/ProfileDB.jl")
 
+# Load local gitignored .env.local secrets (e.g. RESEND_API_KEY, EMAIL_FROM) when running locally
+let env_local = joinpath(@__DIR__, ".env.local")
+    if isfile(env_local)
+        for raw_line in eachline(env_local)
+            line = strip(raw_line)
+            (isempty(line) || startswith(line, '#')) && continue
+            eq = findfirst('=', line)
+            eq === nothing && continue
+            k = String(strip(line[1:(eq - 1)]))
+            v = String(strip(line[(eq + 1):end]))
+            if length(v) >= 2 && ((startswith(v, '"') && endswith(v, '"')) || (startswith(v, '\'') && endswith(v, '\'')))
+                v = v[2:(end - 1)]
+            end
+            !isempty(k) && !haskey(ENV, k) && (ENV[k] = v)
+        end
+    end
+end
+
 const IS_BUILD_CMD = !isempty(ARGS) && ARGS[1] == "build"
 init_multiplayer!(; start_ticker = !isempty(ARGS) && (ARGS[1] == "dev" || ARGS[1] == "run"))
 
