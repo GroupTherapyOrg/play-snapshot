@@ -408,7 +408,7 @@ end
         @test MP_ROOMS["PUBLIC"].countdown == 6.0
 
         info1 = mp_handle_vote_skip!(c1)
-        @test info1["mapId"] == 0
+        @test info1["mapId"] == 1
         @test info1["voteSkips"] == 1
         @test info1["voteNeeded"] == 2
 
@@ -419,7 +419,7 @@ end
 
         # Second vote triggers map rotation 0 -> 1, clears votes, resets countdown to 10.0
         info2 = mp_handle_vote_skip!(c2)
-        @test info2["mapId"] == 1
+        @test info2["mapId"] == 2
         @test info2["voteSkips"] == 0
         @test info2["countdown"] == 10.0
 
@@ -450,7 +450,7 @@ end
 
             # Non-host set_rules rejected
             @test mp_handle_set_rules!(c5, Dict("mapId" => 2, "modeId" => 1)) === nothing
-            @test MP_ROOMS[pcode].map_id == Int32(0)
+            @test MP_ROOMS[pcode].map_id == Int32(1)
 
             # Host set_rules updates map, mode, and default/explicit score limit
             rinfo = mp_handle_set_rules!(c4, Dict("mapId" => 2, "modeId" => 1))
@@ -866,6 +866,8 @@ end
     for rel in [
         "app.jl",
         "src/Multiplayer.jl",
+        "src/ProfileDB.jl",
+        "static/recollect-client.js",
         "src/components/PlayArena.jl",
         "packages/SnapWebGPU/SnapWebGPU.jl",
         "packages/SnapSim/SnapSim.jl",
@@ -1013,3 +1015,103 @@ end
 end
 
 println("ALL Multiplayer binary WebSocket room server tests PASSED!")
+
+
+@testset "Recollect.jl SQLite Operator ProfileDB & Edge Bundle" begin
+    include(joinpath(@__DIR__, "..", "src", "ProfileDB.jl"))
+    mktempdir() do d
+        rapp = init_profile_db!(; db_path = joinpath(d, "operators.sqlite"))
+        st = Recollect.status_payload(rapp)
+        @test st["ok"] == true
+        @test st["engine"] == "SQLiteBackend"
+
+        # Register operator with email + gamertag + clan tag
+        s1, b1 = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "mutation",
+            "udfPath" => "register_operator",
+            "args" => ["Dale@UCI.edu", "Ghost_01"],
+            "kwargs" => Dict("clan_tag" => "JL"),
+        ))
+        @test s1 == 200 && b1["ok"] == true
+        @test b1["result"]["email"] == "dale@uci.edu"
+        @test b1["result"]["gamertag"] == "GHOST_01"
+        @test b1["result"]["clan_tag"] == "JL"
+        op_id = b1["result"]["id"]
+
+        # Duplicate email and duplicate gamertag rejected
+        s_dup_e, b_dup_e = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "mutation",
+            "udfPath" => "register_operator",
+            "args" => ["DALE@uci.edu", "OTHER_TAG"],
+        ))
+        @test s_dup_e == 400 && b_dup_e["errorCode"] == "email_taken"
+
+        s_dup_g, b_dup_g = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "mutation",
+            "udfPath" => "register_operator",
+            "args" => ["other@uci.edu", "ghost_01"],
+        ))
+        @test s_dup_g == 400 && b_dup_g["errorCode"] == "gamertag_taken"
+
+        # Reserved GUEST- gamertag rejected
+        s_guest, b_guest = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "mutation",
+            "udfPath" => "register_operator",
+            "args" => ["g@uci.edu", "GUEST-1234"],
+        ))
+        @test s_guest == 400 && b_guest["errorCode"] == "reserved_gamertag"
+
+        # Sign in and lookup by email
+        s_in, b_in = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "mutation",
+            "udfPath" => "sign_in_operator",
+            "args" => ["dale@uci.edu"],
+        ))
+        @test s_in == 200 && b_in["result"]["id"] == op_id
+
+        # Save loadout & options preferences
+        s_pr, b_pr = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "mutation",
+            "udfPath" => "save_operator_prefs",
+            "args" => [op_id, "[1,2,1,0,1]", "[4,0,0,1,9,1]"],
+        ))
+        @test s_pr == 200 && b_pr["result"]["loadout_json"] == "[1,2,1,0,1]"
+        @test b_pr["result"]["options_json"] == "[4,0,0,1,9,1]"
+
+        # Record match result -> updates career stats + writes MatchRecord
+        s_mr, b_mr = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "mutation",
+            "udfPath" => "record_match_result",
+            "args" => [op_id, "CONCOURSE", "FREE-FOR-ALL", 18, 6, 1800, true, 7],
+        ))
+        @test s_mr == 200
+        @test parse(Int64, string(b_mr["result"]["kills"])) == 18
+        @test parse(Int64, string(b_mr["result"]["deaths"])) == 6
+        @test parse(Int64, string(b_mr["result"]["wins"])) == 1
+        @test parse(Int64, string(b_mr["result"]["matches_played"])) == 1
+        @test parse(Int64, string(b_mr["result"]["rank_xp"])) > 0
+
+        # Leaderboard + recent match history queries
+        s_lb, b_lb = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "query",
+            "udfPath" => "list_leaderboard",
+            "args" => Any[],
+        ))
+        @test s_lb == 200 && length(b_lb["result"]) == 1 && b_lb["result"][1]["gamertag"] == "GHOST_01"
+
+        s_hm, b_hm = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "query",
+            "udfPath" => "list_recent_matches",
+            "args" => [op_id],
+        ))
+        @test s_hm == 200 && length(b_hm["result"]) == 1 && b_hm["result"][1]["map_name"] == "CONCOURSE"
+
+        # Declarative edge bundle compiles cleanly for snapshot.show RecallStore
+        bp = write_recollect_edge_bundle!(d)
+        @test isfile(bp)
+        bdoc = JSON.parse(read(bp, String))
+        @test bdoc["format_version"] == 1
+        @test length(bdoc["schema"]["tables"]) == 2
+        @test length(bdoc["functions"]) == 10
+    end
+end

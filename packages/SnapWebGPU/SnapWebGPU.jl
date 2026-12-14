@@ -1157,7 +1157,7 @@ function _snap_phase2_exprs(analysis, _sig_idx, _island_mod)
     ]
 
     keep = Expr[
-        :(_snap_init_map(Int32(0), Int32(0))),
+        :(_snap_init_map(Int32(1), Int32(0))),
         :(_snap_ui_action(Int32(1), Int32(0))),
         :(_snap_set_meshes(Int32(0))),
         :(_snap_frame_tick(0.016, 1.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Int32(0), Int32(0), Int32(0), Int32(0))),
@@ -1212,6 +1212,9 @@ function _snap_runtime_js()::String
       savedName = localStorage.getItem('snap_callsign') || '';
     } catch {}
     let mpSelfName = (urlP.get('name') || savedName || 'OPERATOR').toUpperCase().replace(/[^A-Z0-9_ -]/g, '').slice(0, 16) || 'OPERATOR';
+    let mpSelfClan = 'TF141';
+    let mpSelfRank = '1';
+    let mpSelfTitle = 'OPERATOR';
     let mpVotes = 0, mpVoteNeed = 1;
     const meshes = { weap: [null, null, null, null], weapParts: [0, 1, 2, 3].map(() => [null, null, null, null, null]), vmProps: [null, null, null], sk: SK_NAMES.map(() => null), opTorso: null, opLeg: null, opSkinned: null }, mapCache = [0, 1, 2].map(() => ({ props: null, exterior: null, req: false }));
     const rafSamples = [], dom = {};
@@ -1705,15 +1708,8 @@ function _snap_runtime_js()::String
       for (let s = 1; s <= 8; s++) wasmEx.snap_mp_set_remote(s, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0);
       wasmEx.snap_mp_sync_room?.(-1, -1, -1, 1, -1, -1, -1, -1);
     };
-    const savePrefs = i32 => {
+    const applyPrefs = (opts, cac) => {
       try {
-        localStorage.setItem('snap_opts', JSON.stringify(Array.from(i32.subarray(M.UI + 9, M.UI + 15))));
-        localStorage.setItem('snap_cac', JSON.stringify([i32[M.UI + 67], i32[M.UI + 5], i32[M.UI + 6], i32[M.UI + 7], i32[M.UI + 8]]));
-      } catch {}
-    };
-    const loadPrefs = () => {
-      try {
-        const opts = JSON.parse(localStorage.getItem('snap_opts') || 'null');
         if (Array.isArray(opts) && opts.length === 6) {
           opts.forEach((v, idx) => {
             for (let k = 0; k < 12; k++) {
@@ -1723,7 +1719,6 @@ function _snap_runtime_js()::String
             }
           });
         }
-        const cac = JSON.parse(localStorage.getItem('snap_cac') || 'null');
         if (Array.isArray(cac) && cac.length === 5) {
           wasmEx.snap_ui_action(36, cac[0]);
           wasmEx.snap_ui_action(5, cac[1]);
@@ -1731,6 +1726,22 @@ function _snap_runtime_js()::String
           wasmEx.snap_ui_action(7, cac[3]);
           wasmEx.snap_ui_action(8, cac[4]);
         }
+      } catch {}
+    };
+    const savePrefs = i32 => {
+      try {
+        const opts = Array.from(i32.subarray(M.UI + 9, M.UI + 15));
+        const cac = [i32[M.UI + 67], i32[M.UI + 5], i32[M.UI + 6], i32[M.UI + 7], i32[M.UI + 8]];
+        localStorage.setItem('snap_opts', JSON.stringify(opts));
+        localStorage.setItem('snap_cac', JSON.stringify(cac));
+        window.SnapRecollect?.savePrefs(cac, opts);
+      } catch {}
+    };
+    const loadPrefs = () => {
+      try {
+        const opts = JSON.parse(localStorage.getItem('snap_opts') || 'null');
+        const cac = JSON.parse(localStorage.getItem('snap_cac') || 'null');
+        applyPrefs(opts, cac);
       } catch {}
     };
 
@@ -1858,9 +1869,20 @@ function _snap_runtime_js()::String
           setTxt(dom.victoryStats, `${i32[M.HDR + 8]} KILLS • ${i32[M.HDR + 9]} DEATHS • ${kdTxt} K/D • SCORE ${i32[M.HDR + 10]}`);
           patchSB(dom.victorySbRows, i32);
           wsSend({ type: 'match_end' });
+          const mapNames = ['OIL YARD', 'CONCOURSE', 'BONEYARD'];
+          const modeNames = ['FREE-FOR-ALL', 'TEAM DEATHMATCH', 'DOMINATION', '1V1 DUEL'];
+          window.SnapRecollect?.recordMatch({
+            mapName: mapNames[mapId] || 'CONCOURSE',
+            modeName: modeNames[modeId] || 'FREE-FOR-ALL',
+            kills: i32[M.HDR + 8],
+            deaths: i32[M.HDR + 9],
+            score: i32[M.HDR + 10],
+            won: i32[M.UI + 74] > 0,
+            bestStreak: i32[M.HDR + 11],
+          });
         }
       }
-      const uiKey = `${scr}|${w}|${p1}|${p2}|${p3}|${selR}|${mapId}|${modeId}|${isPriv}|${scoreLim}|${botLim}|${mFocus}|${cdSec}|${mpRoom}|${mpIsHost}|${mpVotes}|${mpVoteNeed}|${mpSelfName}|${mpPlayers.map(p => p.callsign).join(',')}`;
+      const uiKey = `${scr}|${w}|${p1}|${p2}|${p3}|${selR}|${mapId}|${modeId}|${isPriv}|${scoreLim}|${botLim}|${mFocus}|${cdSec}|${mpRoom}|${mpIsHost}|${mpVotes}|${mpVoteNeed}|${mpSelfName}|${mpSelfClan}|${mpSelfRank}|${mpPlayers.map(p => p.callsign).join(',')}`;
       if (uiKey === lastUiKey) return;
       lastUiKey = uiKey;
       const nh = Math.max(1, mpPlayers.length);
@@ -1868,8 +1890,8 @@ function _snap_runtime_js()::String
       [[dom.lobbyCd, cdTxt], [dom.roomCode, mpRoom], [dom.rosterSub, `${nh} ${nh === 1 ? 'human' : 'humans'} • ${botLim === 0 ? 'bots off' : `${botLim} bots`}`]].forEach(([n, v]) => setTxt(n, v));
       if (dom.prBotsVal) setTxt(dom.prBotsVal, botLim === 0 ? 'OFF (0)' : String(botLim));
       if (dom.voteTxt && !isPriv) setTxt(dom.voteTxt, i32[M.UI + 22] ? `MAP VOTED (${mpVotes}/${mpVoteNeed})` : (mpVotes > 0 ? `VOTE TO SKIP (${mpVotes}/${mpVoteNeed})` : 'VOTE TO SKIP'));
-      const roster = mpPlayers.map(p => ({ tag: p.isHost ? 'HOST' : 'LIVE', name: p.callsign, rank: '70', motto: p.slot === mpSlot ? 'SQUAD LEADER' : 'ONLINE PLAYER', self: p.slot === mpSlot, isBot: false }));
-      if (!roster.length) roster.push({ tag: 'HOST', name: mpSelfName, rank: '70', motto: 'SQUAD LEADER', self: true, isBot: false });
+      const roster = mpPlayers.map(p => ({ tag: p.slot === mpSlot ? mpSelfClan : (p.isHost ? 'HOST' : 'LIVE'), name: p.callsign, rank: p.slot === mpSlot ? mpSelfRank : '70', motto: p.slot === mpSlot ? mpSelfTitle : 'ONLINE PLAYER', self: p.slot === mpSlot, isBot: false }));
+      if (!roster.length) roster.push({ tag: mpSelfClan, name: mpSelfName, rank: mpSelfRank, motto: mpSelfTitle, self: true, isBot: false });
       const cap = Math.min(8, roster.length + botLim);
       (COPY.roster || []).slice(1).forEach(r => roster.length < cap && roster.push({ ...r, tag: 'BOT', isBot: true }));
       setTxt(dom.rosterCount, `${roster.length} PLAYERS (8 MAX)`);
@@ -2048,19 +2070,8 @@ function _snap_runtime_js()::String
       Object.entries(COPY.domAll || {}).forEach(([k, s]) => (dom[k] = qa(s)));
       dom.radarCtx = dom.radar?.getContext('2d');
       dom.statBars = ['dmg', 'rng', 'acc', 'mob', 'rof'].map(k => [q(`[data-stat-${k}]`), q(`[data-stat-${k}-bonus]`)]);
-      ex.snap_init_map(0, 0);
+      ex.snap_init_map(1, 0);
       loadPrefs();
-      if (dom.callsignIn) {
-        dom.callsignIn.value = mpSelfName;
-        dom.callsignIn.addEventListener('change', () => {
-          const clean = (dom.callsignIn.value || '').toUpperCase().replace(/[^A-Z0-9_ -]/g, '').slice(0, 16) || 'OPERATOR';
-          mpSelfName = clean;
-          dom.callsignIn.value = clean;
-          try { localStorage.setItem('snap_callsign', clean); } catch {}
-          wsSend({ type: 'set_callsign', callsign: clean });
-          syncUI(...memViews());
-        });
-      }
       initGPU();
       initWS();
       const act = (id, arg = 0) => {
@@ -2069,6 +2080,25 @@ function _snap_runtime_js()::String
         if (id >= 5 && id <= 10 || id === 36) savePrefs(views[0]);
         syncUI(...views);
       };
+      window.SnapRecollect?.init({
+        onIdentity: info => {
+          mpSelfName = info.callsign || 'OPERATOR';
+          mpSelfClan = info.clanTag || 'TF141';
+          mpSelfRank = String(info.rank?.level || 1);
+          mpSelfTitle = String(info.rank?.title || 'OPERATOR');
+          if (info.applySavedPrefs && info.profile) {
+            try {
+              const opts = JSON.parse(info.profile.options_json || 'null');
+              const cac = JSON.parse(info.profile.loadout_json || 'null');
+              applyPrefs(opts, cac);
+            } catch {}
+          }
+          wsSend({ type: 'set_callsign', callsign: mpSelfName });
+          syncUI(...memViews());
+        },
+        onEnterMain: () => act(1, 1),
+        onShowTitle: () => act(1, 0),
+      });
       const exitPL = () => document.pointerLockElement && document.exitPointerLock();
       const SIMPLE = COPY.simpleActs || {}, DS_ACT = COPY.dsActs || [];
       el.addEventListener('click', ev => {

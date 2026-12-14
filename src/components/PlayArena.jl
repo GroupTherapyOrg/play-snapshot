@@ -293,7 +293,7 @@ end
     perk1, set_perk1                     = create_signal(Int32(0))
     perk2, set_perk2                     = create_signal(Int32(0))
     perk3, set_perk3                     = create_signal(Int32(0))
-    map_id, set_map_id                   = create_signal(Int32(0))
+    map_id, set_map_id                   = create_signal(Int32(1))
     mode_id, set_mode_id                 = create_signal(Int32(0))
     is_private, set_is_private           = create_signal(Int32(0))
     sens, set_sens                       = create_signal(Int32(2))
@@ -562,17 +562,154 @@ end
         ),
 
         # =====================================================================
-        # SCREEN 0: TITLE SCREEN (PRESS START)
+        # SCREEN 0: TITLE SCREEN + RECOLLECT.JL OPERATOR ACCESS GATE
         # =====================================================================
         Div(
             :class => cls_title,
             Symbol("data-screen") => "TITLE",
-            Symbol("data-act") => "enter-main",
-            :on_click => () -> set_screen(Int32(1)),
             Div(
-                :class => "title-center",
+                :class => "title-center rc-title-stack",
                 _snap_brand_lockup(; large=true),
-                Div(:class => "press-start", "PRESS START  /  CLICK TO ENTER"),
+                Div(
+                    :class => "rc-stack-strip",
+                    Span(:class => "rc-stack-chip", "WasmTarget.jl"),
+                    Span(:class => "rc-stack-chip", "Therapy.jl"),
+                    Span(:class => "rc-stack-chip", "Snapshot.jl"),
+                    Span(
+                        :class => "rc-stack-chip rc-sync-pill",
+                        Symbol("data-rc-sync-pill") => "1",
+                        Span(:class => "rc-sync-dot"),
+                        Span(Symbol("data-rc-sync-txt") => "1", "CONNECTING SQLITE..."),
+                    ),
+                ),
+                Div(
+                    :class => "rc-gate-card",
+                    Div(
+                        :class => "rc-returning is-hidden",
+                        Symbol("data-rc-returning") => "1",
+                        Div(:class => "rc-ret-kicker", "OPERATOR SESSION READY"),
+                        Div(:class => "rc-ret-tag", Symbol("data-rc-ret-tag") => "1", "[TF141] OPERATOR"),
+                        Div(:class => "rc-ret-sub", Symbol("data-rc-ret-sub") => "1", "Persisted in Recollect.jl SQLite"),
+                        Div(
+                            :class => "rc-ret-actions",
+                            Button(
+                                :type => "button",
+                                :class => "rc-btn rc-btn-primary",
+                                Symbol("data-rc-act") => "enter-arena",
+                                "ENTER ARENA",
+                            ),
+                            Button(
+                                :type => "button",
+                                :class => "rc-btn rc-btn-ghost",
+                                Symbol("data-rc-act") => "switch-account",
+                                "SWITCH ACCOUNT",
+                            ),
+                        ),
+                    ),
+                    Div(
+                        :class => "rc-auth-box",
+                        Symbol("data-rc-auth-box") => "1",
+                        Div(
+                            :class => "rc-tabs",
+                            Button(
+                                :type => "button",
+                                :class => "rc-tab is-active",
+                                Symbol("data-rc-tab") => "signin",
+                                "SIGN IN",
+                            ),
+                            Button(
+                                :type => "button",
+                                :class => "rc-tab",
+                                Symbol("data-rc-tab") => "register",
+                                "CREATE GAMERTAG",
+                            ),
+                        ),
+                        Div(:class => "rc-auth-msg is-hidden", Symbol("data-rc-auth-msg") => "1", ""),
+                        Form(
+                            :class => "rc-form",
+                            :autocomplete => "on",
+                            Symbol("data-rc-form") => "signin",
+                            Div(
+                                :class => "rc-field",
+                                Label(:class => "rc-label", :for => "rc-signin-email", "OPERATOR EMAIL"),
+                                Input(
+                                    :id => "rc-signin-email",
+                                    :type => "email",
+                                    :name => "email",
+                                    :autocomplete => "email",
+                                    :inputmode => "email",
+                                    :class => "rc-input",
+                                    :placeholder => "operator@domain.com",
+                                    :required => true,
+                                    Symbol("data-rc-signin-email") => "1",
+                                ),
+                            ),
+                            Div(:class => "rc-signin-preview is-hidden", Symbol("data-rc-signin-preview") => "1", ""),
+                            Button(:type => "submit", :class => "rc-btn rc-btn-primary", "SIGN IN & ENTER"),
+                        ),
+                        Form(
+                            :class => "rc-form is-hidden",
+                            :autocomplete => "on",
+                            Symbol("data-rc-form") => "register",
+                            Div(
+                                :class => "rc-field",
+                                Label(:class => "rc-label", :for => "rc-reg-email", "EMAIL"),
+                                Input(
+                                    :id => "rc-reg-email",
+                                    :type => "email",
+                                    :name => "email",
+                                    :autocomplete => "email",
+                                    :inputmode => "email",
+                                    :class => "rc-input",
+                                    :placeholder => "operator@domain.com",
+                                    :required => true,
+                                    Symbol("data-rc-reg-email") => "1",
+                                ),
+                            ),
+                            Div(
+                                :class => "rc-field-row",
+                                Div(
+                                    :class => "rc-field rc-field-grow",
+                                    Label(:class => "rc-label", :for => "rc-reg-tag", "GAMERTAG"),
+                                    Input(
+                                        :id => "rc-reg-tag",
+                                        :type => "text",
+                                        :name => "username",
+                                        :autocomplete => "username",
+                                        :maxlength => "16",
+                                        :class => "rc-input rc-input-upper",
+                                        :placeholder => "GHOST_01",
+                                        :required => true,
+                                        Symbol("data-rc-reg-tag") => "1",
+                                    ),
+                                ),
+                                Div(
+                                    :class => "rc-field rc-field-clan",
+                                    Label(:class => "rc-label", :for => "rc-reg-clan", "CLAN"),
+                                    Input(
+                                        :id => "rc-reg-clan",
+                                        :type => "text",
+                                        :name => "clan",
+                                        :maxlength => "5",
+                                        :value => "TF141",
+                                        :class => "rc-input rc-input-upper",
+                                        :placeholder => "TF141",
+                                        Symbol("data-rc-reg-clan") => "1",
+                                    ),
+                                ),
+                            ),
+                            Div(:class => "rc-tag-hint", Symbol("data-rc-tag-hint") => "1", "2 to 16 chars (A-Z, 0-9, _ -)"),
+                            Button(:type => "submit", :class => "rc-btn rc-btn-primary", "CREATE GAMERTAG & ENTER"),
+                        ),
+                        Div(:class => "rc-divider", Span("OR")),
+                        Button(
+                            :type => "button",
+                            :class => "rc-btn rc-btn-guest",
+                            Symbol("data-rc-act") => "continue-guest",
+                            "CONTINUE AS GUEST",
+                        ),
+                    ),
+                ),
             ),
             Div(:class => "mw2-esrb", "play.snapshot.show"),
         ),
@@ -598,7 +735,7 @@ end
                     Div(:class => "mw2-hr"),
                     _mw2_item("main-options", "OPTIONS";
                         on_click = () -> set_screen(Int32(4))),
-                    _mw2_item("back-title", "TITLE SCREEN";
+                    _mw2_item("back-title", "OPERATOR ACCESS";
                         on_click = () -> set_screen(Int32(0))),
                 ),
                 Div(:class => "mw2-esrb-left", "play.snapshot.show"),
@@ -607,16 +744,47 @@ end
                 :class => "mw2-main-right",
                 _snap_brand_lockup(),
                 Div(
-                    :class => "mw2-identity-card",
-                    Div(:class => "id-eyebrow", "OPERATOR CALLSIGN"),
-                    Input(
-                        :type => "text",
-                        :class => "id-input",
-                        :value => "OPERATOR",
-                        :maxlength => "16",
-                        :placeholder => "CALLSIGN",
-                        Symbol("data-callsign-input") => "1",
-                        Symbol("aria-label") => "Operator Callsign",
+                    :class => "mw2-identity-card rc-dossier-card",
+                    Div(
+                        :class => "rc-dossier-top",
+                        Div(
+                            :class => "rc-dossier-id",
+                            Div(:class => "rc-dossier-tag", Symbol("data-rc-card-tag") => "1", "[TF141] OPERATOR"),
+                            Div(:class => "rc-dossier-email", Symbol("data-rc-card-email") => "1", "GUEST SESSION (UNSAVED)"),
+                        ),
+                        Span(
+                            :class => "rc-sync-pill",
+                            Symbol("data-rc-sync-pill") => "1",
+                            Span(:class => "rc-sync-dot"),
+                            Span(Symbol("data-rc-sync-txt") => "1", "SQLITE"),
+                        ),
+                    ),
+                    Div(
+                        :class => "rc-rank-row",
+                        Span(:class => "rc-rank-lbl", Symbol("data-rc-card-rank") => "1", "LV 1 • PRIVATE"),
+                        Div(:class => "rc-xp-track", Div(:class => "rc-xp-fill", Symbol("data-rc-xp-fill") => "1")),
+                    ),
+                    Div(
+                        :class => "rc-stats-grid",
+                        Div(:class => "rc-stat-cell", Span(:class => "rc-stat-val", Symbol("data-rc-stat-kills") => "1", "0"), Span(:class => "rc-stat-lbl", "KILLS")),
+                        Div(:class => "rc-stat-cell", Span(:class => "rc-stat-val", Symbol("data-rc-stat-kd") => "1", "0.00"), Span(:class => "rc-stat-lbl", "K/D")),
+                        Div(:class => "rc-stat-cell", Span(:class => "rc-stat-val", Symbol("data-rc-stat-wins") => "1", "0"), Span(:class => "rc-stat-lbl", "WINS")),
+                        Div(:class => "rc-stat-cell", Span(:class => "rc-stat-val", Symbol("data-rc-stat-matches") => "1", "0"), Span(:class => "rc-stat-lbl", "MATCHES")),
+                    ),
+                    Div(
+                        :class => "rc-card-actions",
+                        Button(
+                            :type => "button",
+                            :class => "rc-mini-btn rc-mini-gold",
+                            Symbol("data-rc-act") => "upgrade-guest",
+                            "CLAIM GAMERTAG",
+                        ),
+                        Button(
+                            :type => "button",
+                            :class => "rc-mini-btn",
+                            Symbol("data-rc-act") => "switch-account",
+                            "SWITCH ACCOUNT",
+                        ),
                     ),
                     Div(:class => "id-eyebrow id-eyebrow-gap", "JOIN ROOM CODE"),
                     Div(
@@ -636,6 +804,19 @@ end
                             "JOIN",
                         ),
                     ),
+                ),
+                Div(
+                    :class => "rc-lb-card",
+                    Div(
+                        :class => "rc-lb-head",
+                        Div(
+                            :class => "rc-lb-tabs",
+                            Button(:type => "button", :class => "rc-lb-tab is-active", Symbol("data-rc-lbtab") => "leaders", "LEADERBOARD"),
+                            Button(:type => "button", :class => "rc-lb-tab", Symbol("data-rc-lbtab") => "history", "MY MATCHES"),
+                        ),
+                        Span(:class => "rc-engine-meta", Symbol("data-rc-engine-meta") => "1", "SQLite WAL"),
+                    ),
+                    Div(:class => "rc-lb-rows", Symbol("data-rc-lb-rows") => "1"),
                 ),
             ),
         ),
@@ -1379,6 +1560,7 @@ end
                 Div(:class => cls_victory_hdr, Symbol("data-victory-hdr") => "1", txt_victory_hdr),
                 Div(:class => "mw2-sub-bar", Symbol("data-victory-sub") => "1", txt_map_mode),
                 P(:class => "victory-stats", Symbol("data-snap-victory-stats") => "1", "30 KILLS"),
+                Div(:class => "victory-rc-sync is-hidden", Symbol("data-rc-aar-sync") => "1", ""),
                 Div(
                     :class => "mw2-menu-list",
                     Button(:type => "button", :class => "mw2-item is-active", Symbol("data-snap-redeploy") => "1", Symbol("data-act") => "victory-redeploy",

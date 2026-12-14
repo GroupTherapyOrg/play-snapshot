@@ -734,7 +734,7 @@ function mp_handle_join!(conn::Therapy.WSConnection, payload::AbstractDict)
                 target_code,
                 room_is_priv,
                 conn.id,
-                Int32(0),
+                Int32(1),
                 init_mode,
                 _mp_default_score_limit(init_mode),
                 init_bots,

@@ -335,7 +335,7 @@ function create_snap_ui_state()::SnapUIState
         Int32(18), Int32(0), Int32(8), Int32(0), Int32(6),
         sb_ord, sb_sc,
         # Round 2 Lobby, Map/Mode, Perf, Focus, Timers, Stance
-        MAP_OILYARD, MODE_FFA, Int32(0), Int32(30), SNAP_NUM_BOTS,
+        MAP_CONCOURSE, MODE_FFA, Int32(0), Int32(30), SNAP_NUM_BOTS,
         10.0f0, Int32(0), Int32(0), Int32(0), Int32(0),
         0.0f0, Int32(0), 0.0f0, Int32(0), STANCE_STAND,
         # Round 2 Computed HUD outputs

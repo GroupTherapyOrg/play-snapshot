@@ -7,3 +7,7 @@ Manifest.toml
 .therapy-dev.log
 __pycache__/
 *.pyc
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
