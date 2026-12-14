@@ -120,42 +120,82 @@ function _sanitize_label(raw::AbstractString, fallback::String, max_len::Int)::S
     return length(s) > max_len ? s[1:max_len] : s
 end
 
+const _MATCH_COOLDOWN_MS_REF = Ref{Int64}(15_000)
+
+function _public_profile_dto(op::OperatorProfile)::Dict{String, Any}
+    return Dict{String, Any}(
+        "gamertag" => op.gamertag,
+        "clan_tag" => op.clan_tag,
+        "email_verified" => op.email_verified,
+        "rank_xp" => op.rank_xp,
+        "kills" => op.kills,
+        "deaths" => op.deaths,
+        "wins" => op.wins,
+        "matches_played" => op.matches_played,
+        "best_streak" => op.best_streak,
+        "created_at" => op.created_at.ms,
+        "last_seen_at" => op.last_seen_at.ms,
+    )
+end
+
+function _require_operator_owner(ctx, target_id::Id{OperatorProfile})
+    auth = ctx.auth
+    auth === nothing && throw(RecollectError(:unauthenticated, "Sign in with email verification to modify your operator profile."; status = 401))
+    if !auth.is_owner && auth.uid != target_id.val
+        throw(RecollectError(:forbidden, "You can only access or modify your own operator profile."; status = 403))
+    end
+    return auth
+end
+
 @query auth = :public function lookup_operator_by_email(
     ctx::QueryCtx,
     email::String,
-)::Vector{OperatorProfile}
+)::Vector{Dict{String, Any}}
     clean = lowercase(strip(email))
-    (isempty(clean) || ncodeunits(clean) > 120 || !occursin(_EMAIL_RE, clean)) && return OperatorProfile[]
-    return query(ctx, OperatorProfile, :by_email; eq = (clean,), limit = 1)
+    (isempty(clean) || ncodeunits(clean) > 120 || !occursin(_EMAIL_RE, clean)) && return Dict{String, Any}[]
+    rows = query(ctx, OperatorProfile, :by_email; eq = (clean,), limit = 1)
+    return [_public_profile_dto(r) for r in rows]
 end
 
 @query auth = :public function check_gamertag(
     ctx::QueryCtx,
     gamertag::String,
-)::Vector{OperatorProfile}
+)::Vector{Dict{String, Any}}
     clean = uppercase(replace(strip(gamertag), r"\s+" => "_"))
-    (length(clean) < 2 || length(clean) > 16) && return OperatorProfile[]
-    return query(ctx, OperatorProfile, :by_gamertag; eq = (clean,), limit = 1)
+    (length(clean) < 2 || length(clean) > 16) && return Dict{String, Any}[]
+    rows = query(ctx, OperatorProfile, :by_gamertag; eq = (clean,), limit = 1)
+    return [_public_profile_dto(r) for r in rows]
+end
+
+@query auth = :public function get_current_operator(
+    ctx::QueryCtx,
+)::Union{Nothing, OperatorProfile}
+    auth = ctx.auth
+    (auth === nothing || isempty(auth.uid)) && return nothing
+    return Base.get(ctx, OperatorProfile, Id{OperatorProfile}(auth.uid))
 end
 
 @query auth = :public function get_operator_profile(
     ctx::QueryCtx,
     operator_id::Id{OperatorProfile},
 )::Vector{OperatorProfile}
+    _require_operator_owner(ctx, operator_id)
     row = Base.get(ctx, OperatorProfile, operator_id)
     return row === nothing ? OperatorProfile[] : OperatorProfile[row]
 end
 
 @query auth = :public function list_leaderboard(
     ctx::QueryCtx,
-)::Vector{OperatorProfile}
-    return query(ctx, OperatorProfile, :by_xp; order = :desc, limit = 12)
+)::Vector{Dict{String, Any}}
+    rows = query(ctx, OperatorProfile, :by_xp; order = :desc, limit = 12)
+    return [_public_profile_dto(r) for r in rows]
 end
 
 @query auth = :public function list_recent_matches(
     ctx::QueryCtx,
     operator_id::Id{OperatorProfile},
 )::Vector{MatchRecord}
+    _require_operator_owner(ctx, operator_id)
     return query(ctx, MatchRecord, :by_operator; eq = (operator_id,), order = :desc, limit = 10)
 end
 
@@ -218,7 +258,7 @@ end
     ctx::MutationCtx,
     email::String,
     purpose::String,
-    code_hash::String,
+    digits::String,
 )::Dict{String, Any}
     clean_email = _normalize_email(email)
     clean_purpose = _normalize_purpose(purpose)
@@ -252,7 +292,7 @@ end
         )
     end
 
-    if !constant_time_equal(ch.code_hash, code_hash)
+    if !verify_otp_code(ch.code_hash, clean_email, clean_purpose, digits)
         next_attempts = ch.attempts + Int64(1)
         remaining = max(Int64(0), _OTP_MAX_ATTEMPTS - next_attempts)
         patch!(ctx, ch; attempts = next_attempts, consumed = remaining == 0)
@@ -364,8 +404,7 @@ end
     digits = replace(strip(String(code)), r"[^0-9]" => "")
     require(length(digits) == 6, :invalid_code, "Enter the 6-digit verification code from your email.")
 
-    code_hash = hash_otp_code(clean_email, clean_purpose, digits)
-    res = run_mutation(ctx, _complete_email_challenge, clean_email, clean_purpose, code_hash)
+    res = run_mutation(ctx, _complete_email_challenge, clean_email, clean_purpose, digits)
 
     if !Bool(get(res, "verified", false))
         ec = Symbol(String(get(res, "error_code", "invalid_code")))
@@ -413,38 +452,14 @@ end
     gamertag::String;
     clan_tag::String = "TF141",
 )::OperatorProfile
-    clean_email = _normalize_email(email)
-    clean_tag = _normalize_gamertag(gamertag)
-    clean_clan = _normalize_clan_tag(clan_tag)
-
-    existing_email = query(ctx, OperatorProfile, :by_email; eq = (clean_email,), limit = 1)
-    require(isempty(existing_email), :email_taken, "That email is already registered. Switch to Sign In.")
-
-    existing_tag = query(ctx, OperatorProfile, :by_gamertag; eq = (clean_tag,), limit = 1)
-    require(isempty(existing_tag), :gamertag_taken, "Gamertag is already taken. Pick another callsign.")
-
-    now_ms = now_utc_ms()
-    return insert!(
-        ctx,
-        OperatorProfile;
-        email = clean_email,
-        gamertag = clean_tag,
-        clan_tag = clean_clan,
-        email_verified = false,
-        created_at = now_ms,
-        last_seen_at = now_ms,
-    )
+    throw(RecollectError(:otp_required, "Email verification is required to create an operator profile."; status = 403))
 end
 
 @mutation auth = :public function sign_in_operator(
     ctx::MutationCtx,
     email::String,
 )::OperatorProfile
-    clean_email = _normalize_email(email)
-    found = query(ctx, OperatorProfile, :by_email; eq = (clean_email,), limit = 1)
-    require(!isempty(found), :not_found, "No operator found for that email. Create a gamertag first.")
-    op = found[1]
-    return patch!(ctx, op; last_seen_at = now_utc_ms())
+    throw(RecollectError(:otp_required, "Email verification is required to sign in."; status = 403))
 end
 
 @mutation auth = :public function update_operator_identity(
@@ -453,6 +468,7 @@ end
     gamertag::String;
     clan_tag::String = "TF141",
 )::OperatorProfile
+    _require_operator_owner(ctx, operator_id)
     op = Base.get(ctx, OperatorProfile, operator_id)
     require(op !== nothing, :not_found, "Operator profile not found.")
     clean_tag = _normalize_gamertag(gamertag)
@@ -471,6 +487,7 @@ end
     loadout_json::String,
     options_json::String,
 )::OperatorProfile
+    _require_operator_owner(ctx, operator_id)
     op = Base.get(ctx, OperatorProfile, operator_id)
     require(op !== nothing, :not_found, "Operator profile not found.")
     clean_loadout = _sanitize_json_blob(loadout_json, op.loadout_json, 512)
@@ -489,16 +506,26 @@ end
     won::Bool,
     best_streak::Int64,
 )::OperatorProfile
+    _require_operator_owner(ctx, operator_id)
     op = Base.get(ctx, OperatorProfile, operator_id)
     require(op !== nothing, :not_found, "Operator profile not found.")
 
-    k = clamp(kills, Int64(0), Int64(500))
-    d = clamp(deaths, Int64(0), Int64(500))
-    sc = clamp(score, Int64(0), Int64(100_000))
-    st = clamp(best_streak, Int64(0), Int64(500))
+    now_ms = now_utc_ms()
+    cooldown = _MATCH_COOLDOWN_MS_REF[]
+    recent = query(ctx, MatchRecord, :by_operator; eq = (operator_id,), order = :desc, limit = 60)
+    if cooldown > 0 && !isempty(recent)
+        elapsed = now_ms.ms - recent[1].played_at.ms
+        if elapsed >= 0 && elapsed < cooldown
+            throw(RecollectError(:rate_limited, "Match already recorded recently."; status = 429))
+        end
+    end
+
+    k = clamp(kills, Int64(0), Int64(100))
+    d = clamp(deaths, Int64(0), Int64(100))
+    sc = clamp(score, Int64(0), Int64(25_000))
+    st = clamp(best_streak, Int64(0), Int64(50))
     clean_map = _sanitize_label(map_name, "CONCOURSE", 32)
     clean_mode = _sanitize_label(mode_name, "FREE-FOR-ALL", 32)
-    now_ms = now_utc_ms()
 
     insert!(
         ctx,
@@ -513,6 +540,12 @@ end
         won = won,
         played_at = now_ms,
     )
+
+    if length(recent) >= 50
+        for old_m in recent[50:end]
+            delete!(ctx, old_m)
+        end
+    end
 
     xp_gain = k * Int64(100) + (won ? Int64(500) : Int64(150)) + min(st, Int64(25)) * Int64(40)
     return patch!(
@@ -558,6 +591,12 @@ function write_recollect_edge_bundle!(out_dir::AbstractString)
             "mode" => "play_snapshot_profiles",
         ),
         Dict{String, Any}(
+            "name" => "get_current_operator",
+            "kind" => "query",
+            "auth" => "public",
+            "mode" => "play_snapshot_profiles",
+        ),
+        Dict{String, Any}(
             "name" => "get_operator_profile",
             "kind" => "query",
             "auth" => "public",
@@ -594,18 +633,7 @@ function write_recollect_edge_bundle!(out_dir::AbstractString)
             "auth" => "public",
             "mode" => "play_snapshot_profiles",
         ),
-        Dict{String, Any}(
-            "name" => "register_operator",
-            "kind" => "mutation",
-            "auth" => "public",
-            "mode" => "play_snapshot_profiles",
-        ),
-        Dict{String, Any}(
-            "name" => "sign_in_operator",
-            "kind" => "mutation",
-            "auth" => "public",
-            "mode" => "play_snapshot_profiles",
-        ),
+
         Dict{String, Any}(
             "name" => "update_operator_identity",
             "kind" => "mutation",

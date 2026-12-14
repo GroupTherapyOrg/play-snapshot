@@ -407,7 +407,7 @@
     for (let i = 0; i < candidates.length; i++) {
       const base = candidates[i];
       try {
-        const res = await fetch(base + '/status', { cache: 'no-store' });
+        const res = await fetch(base + '/status', { cache: 'no-store', credentials: 'same-origin' });
         if (!res.ok) continue;
         const data = await res.json();
         if (data && (data.ok === true || typeof data.commit_version === 'number' || typeof data.schema_sha256 === 'string')) {
@@ -433,6 +433,7 @@
       try {
         const res = await fetch(state.endpointBase + '/rpc', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             kind,
@@ -750,13 +751,13 @@
       return;
     }
 
-    const selfId = state.profile ? state.profile.id : '';
+    const selfTag = state.profile ? state.profile.gamertag : '';
     const count = Math.min(state.leaderboard.length, 8);
     for (let i = 0; i < count; i++) {
       const op = state.leaderboard[i];
       const rk = rankFromXp(op.rank_xp);
       const row = document.createElement('div');
-      row.className = 'rc-lb-row' + (selfId && op.id === selfId ? ' is-self' : '');
+      row.className = 'rc-lb-row' + (selfTag && op.gamertag === selfTag ? ' is-self' : '');
 
       const c1 = document.createElement('span');
       c1.className = 'rc-lb-rank';
@@ -890,6 +891,12 @@
   }
 
   function signOut() {
+    if (state.mode === 'live' && state.endpointBase) {
+      fetch(state.endpointBase + '/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+      }).catch(() => {});
+    }
     state.sessionMode = 'none';
     state.profile = null;
     state.guestTag = '';
@@ -1248,7 +1255,16 @@
     renderSyncStatus();
     connectSyncWs();
 
-    if (stored && stored.mode === 'account' && (stored.id || stored.email)) {
+    if (state.mode === 'live') {
+      try {
+        const cur = await rpc('query', 'get_current_operator', [], {});
+        if (cur && cur.result && cur.result.id) {
+          applySignedInProfile(cur.result, false);
+          return;
+        }
+      } catch {}
+    }
+    if (state.mode === 'local' && stored && stored.mode === 'account' && (stored.id || stored.email)) {
       try {
         let found = null;
         if (stored.id) {
@@ -1264,9 +1280,11 @@
           return;
         }
       } catch {}
-      // Stored session email no longer exists (e.g. fresh DB): prefill sign-in input
+    }
+    if (stored && stored.mode === 'account' && stored.email) {
+      // Cookie expired or not yet verified on this device: prefill email for quick 6-digit OTP sign-in
       const sIn = el('[data-rc-signin-email]');
-      if (sIn && stored.email) sIn.value = stored.email;
+      if (sIn) sIn.value = stored.email;
     } else if (stored && stored.mode === 'guest' && stored.gamertag) {
       state.sessionMode = 'guest';
       state.guestTag = stored.gamertag;

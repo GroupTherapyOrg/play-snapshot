@@ -102,9 +102,56 @@ function generate_otp_code()::String
     return lpad(string(n), 6, '0')
 end
 
-function hash_otp_code(email::AbstractString, purpose::AbstractString, code::AbstractString)::String
-    material = "play.snapshot:v1:" * lowercase(strip(String(email))) * ":" * lowercase(strip(String(purpose))) * ":" * strip(String(code))
+function _otp_pepper()::String
+    p = strip(get(ENV, "OTP_PEPPER", ""))
+    !isempty(p) && return String(p)
+    return String(strip(get(ENV, "SESSION_SECRET", "")))
+end
+
+function generate_otp_salt()::String
+    rng = Random.RandomDevice()
+    return bytes2hex(rand(rng, UInt8, 16))
+end
+
+function hash_otp_code(
+    email::AbstractString,
+    purpose::AbstractString,
+    code::AbstractString;
+    secret::AbstractString = _otp_pepper(),
+    salt::AbstractString = "",
+)::String
+    clean_email = lowercase(strip(String(email)))
+    clean_purpose = lowercase(strip(String(purpose)))
+    clean_code = strip(String(code))
+    sec = String(secret)
+    if !isempty(sec)
+        s = isempty(salt) ? generate_otp_salt() : String(salt)
+        msg = "play.snapshot:v2:" * s * ":" * clean_email * ":" * clean_purpose * ":" * clean_code
+        mac = SHA.hmac_sha256(Vector{UInt8}(codeunits(sec)), Vector{UInt8}(codeunits(msg)))
+        return "v2:" * s * ":" * bytes2hex(mac)
+    end
+    material = "play.snapshot:v1:" * clean_email * ":" * clean_purpose * ":" * clean_code
     return bytes2hex(SHA.sha256(material))
+end
+
+function verify_otp_code(
+    stored_hash::AbstractString,
+    email::AbstractString,
+    purpose::AbstractString,
+    code::AbstractString;
+    secret::AbstractString = _otp_pepper(),
+)::Bool
+    stored = String(stored_hash)
+    isempty(stored) && return false
+    if startswith(stored, "v2:")
+        parts = split(stored, ':')
+        (length(parts) == 3 && !isempty(parts[2]) && !isempty(parts[3])) || return false
+        isempty(secret) && return false
+        expected = hash_otp_code(email, purpose, code; secret = secret, salt = parts[2])
+        return constant_time_equal(stored, expected)
+    end
+    expected_v1 = hash_otp_code(email, purpose, code; secret = "")
+    return constant_time_equal(stored, expected_v1)
 end
 
 function constant_time_equal(a::AbstractString, b::AbstractString)::Bool

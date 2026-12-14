@@ -1026,65 +1026,118 @@ println("ALL Multiplayer binary WebSocket room server tests PASSED!")
         @test st["ok"] == true
         @test st["engine"] == "SQLiteBackend"
 
-        # Register operator with email + gamertag + clan tag
-        s1, b1 = Recollect.handle_rpc_request(rapp, Dict(
+        # Legacy unverified register_operator & sign_in_operator are blocked (403 otp_required)
+        s_reg_block, b_reg_block = Recollect.handle_rpc_request(rapp, Dict(
             "kind" => "mutation",
             "udfPath" => "register_operator",
             "args" => ["Dale@UCI.edu", "Ghost_01"],
-            "kwargs" => Dict("clan_tag" => "JL"),
         ))
-        @test s1 == 200 && b1["ok"] == true
-        @test b1["result"]["email"] == "dale@uci.edu"
-        @test b1["result"]["gamertag"] == "GHOST_01"
-        @test b1["result"]["clan_tag"] == "JL"
-        op_id = b1["result"]["id"]
+        @test s_reg_block == 403 && b_reg_block["errorCode"] == "otp_required"
 
-        # Duplicate email and duplicate gamertag rejected
-        s_dup_e, b_dup_e = Recollect.handle_rpc_request(rapp, Dict(
-            "kind" => "mutation",
-            "udfPath" => "register_operator",
-            "args" => ["DALE@uci.edu", "OTHER_TAG"],
-        ))
-        @test s_dup_e == 400 && b_dup_e["errorCode"] == "email_taken"
-
-        s_dup_g, b_dup_g = Recollect.handle_rpc_request(rapp, Dict(
-            "kind" => "mutation",
-            "udfPath" => "register_operator",
-            "args" => ["other@uci.edu", "ghost_01"],
-        ))
-        @test s_dup_g == 400 && b_dup_g["errorCode"] == "gamertag_taken"
-
-        # Reserved GUEST- gamertag rejected
-        s_guest, b_guest = Recollect.handle_rpc_request(rapp, Dict(
-            "kind" => "mutation",
-            "udfPath" => "register_operator",
-            "args" => ["g@uci.edu", "GUEST-1234"],
-        ))
-        @test s_guest == 400 && b_guest["errorCode"] == "reserved_gamertag"
-
-        # Sign in and lookup by email
-        s_in, b_in = Recollect.handle_rpc_request(rapp, Dict(
+        s_si_block, b_si_block = Recollect.handle_rpc_request(rapp, Dict(
             "kind" => "mutation",
             "udfPath" => "sign_in_operator",
-            "args" => ["dale@uci.edu"],
+            "args" => ["Dale@UCI.edu"],
         ))
-        @test s_in == 200 && b_in["result"]["id"] == op_id
+        @test s_si_block == 403 && b_si_block["errorCode"] == "otp_required"
 
-        # Save loadout & options preferences
-        s_pr, b_pr = Recollect.handle_rpc_request(rapp, Dict(
+        # Salted + peppered v2 OTP hashing verifies cleanly and rejects wrong secrets
+        h_v2 = hash_otp_code("Dale@UCI.edu", "register", "482913"; secret = "unit-pepper-secret")
+        @test startswith(h_v2, "v2:")
+        @test verify_otp_code(h_v2, "dale@uci.edu", "register", "482913"; secret = "unit-pepper-secret")
+        @test !verify_otp_code(h_v2, "dale@uci.edu", "register", "482913"; secret = "wrong-pepper")
+        @test !verify_otp_code(h_v2, "dale@uci.edu", "register", "000000"; secret = "unit-pepper-secret")
+
+        # Complete verified OTP registration for GHOST_01
+        old_q0 = get(ENV, "SNAP_QUIET_MAILER", nothing)
+        old_k0 = get(ENV, "RESEND_API_KEY", nothing)
+        ENV["SNAP_QUIET_MAILER"] = "1"
+        delete!(ENV, "RESEND_API_KEY")
+        _MAILER_TRANSPORT[] = nothing
+        dev_outbox_clear!()
+        op_id = ""
+        try
+            # Reserved GUEST- gamertag rejected during OTP request
+            s_guest, b_guest = Recollect.handle_rpc_request(rapp, Dict(
+                "kind" => "action",
+                "udfPath" => "request_email_code",
+                "args" => ["g@uci.edu", "register"],
+                "kwargs" => Dict("gamertag" => "GUEST-1234"),
+            ))
+            @test s_guest == 400 && b_guest["errorCode"] == "reserved_gamertag"
+
+            s1, b1 = Recollect.handle_rpc_request(rapp, Dict(
+                "kind" => "action",
+                "udfPath" => "request_email_code",
+                "args" => ["Dale@UCI.edu", "register"],
+                "kwargs" => Dict("gamertag" => "Ghost_01", "clan_tag" => "JL"),
+            ))
+            @test s1 == 200 && b1["ok"] == true
+            sv0, bv0 = Recollect.handle_rpc_request(rapp, Dict(
+                "kind" => "action",
+                "udfPath" => "verify_and_complete_auth",
+                "args" => ["Dale@UCI.edu", b1["result"]["dev_code"], "register"],
+            ))
+            @test sv0 == 200 && bv0["ok"] == true
+            @test bv0["result"]["profile"]["email"] == "dale@uci.edu"
+            @test bv0["result"]["profile"]["gamertag"] == "GHOST_01"
+            @test bv0["result"]["profile"]["clan_tag"] == "JL"
+            op_id = bv0["result"]["profile"]["id"]
+
+            # Duplicate email and duplicate gamertag rejected
+            s_dup_e, b_dup_e = Recollect.handle_rpc_request(rapp, Dict(
+                "kind" => "action",
+                "udfPath" => "request_email_code",
+                "args" => ["DALE@uci.edu", "register"],
+                "kwargs" => Dict("gamertag" => "OTHER_TAG"),
+            ))
+            @test s_dup_e == 400 && b_dup_e["errorCode"] == "email_taken"
+
+            s_dup_g, b_dup_g = Recollect.handle_rpc_request(rapp, Dict(
+                "kind" => "action",
+                "udfPath" => "request_email_code",
+                "args" => ["other@uci.edu", "register"],
+                "kwargs" => Dict("gamertag" => "ghost_01"),
+            ))
+            @test s_dup_g == 400 && b_dup_g["errorCode"] == "gamertag_taken"
+        finally
+            old_q0 === nothing ? delete!(ENV, "SNAP_QUIET_MAILER") : (ENV["SNAP_QUIET_MAILER"] = old_q0)
+            old_k0 === nothing ? delete!(ENV, "RESEND_API_KEY") : (ENV["RESEND_API_KEY"] = old_k0)
+        end
+
+        # Unauthenticated & cross-operator mutations rejected (anti-IDOR)
+        s_unauth, b_unauth = Recollect.handle_rpc_request(rapp, Dict(
             "kind" => "mutation",
             "udfPath" => "save_operator_prefs",
             "args" => [op_id, "[1,2,1,0,1]", "[4,0,0,1,9,1]"],
         ))
+        @test s_unauth == 401 && b_unauth["errorCode"] == "unauthenticated"
+
+        wrong_auth = Recollect.AuthContext(uid = "01OTHEROPERATORID0000000000")
+        s_forb, b_forb = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "mutation",
+            "udfPath" => "save_operator_prefs",
+            "args" => [op_id, "[1,2,1,0,1]", "[4,0,0,1,9,1]"],
+        ); auth = wrong_auth)
+        @test s_forb == 403 && b_forb["errorCode"] == "forbidden"
+
+        owner_auth = Recollect.AuthContext(uid = op_id)
+
+        # Save loadout & options preferences with verified operator session
+        s_pr, b_pr = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "mutation",
+            "udfPath" => "save_operator_prefs",
+            "args" => [op_id, "[1,2,1,0,1]", "[4,0,0,1,9,1]"],
+        ); auth = owner_auth)
         @test s_pr == 200 && b_pr["result"]["loadout_json"] == "[1,2,1,0,1]"
         @test b_pr["result"]["options_json"] == "[4,0,0,1,9,1]"
 
-        # Record match result -> updates career stats + writes MatchRecord
+        # Record match result -> updates career stats + writes MatchRecord, then cooldown blocks immediate spam
         s_mr, b_mr = Recollect.handle_rpc_request(rapp, Dict(
             "kind" => "mutation",
             "udfPath" => "record_match_result",
             "args" => [op_id, "CONCOURSE", "FREE-FOR-ALL", 18, 6, 1800, true, 7],
-        ))
+        ); auth = owner_auth)
         @test s_mr == 200
         @test parse(Int64, string(b_mr["result"]["kills"])) == 18
         @test parse(Int64, string(b_mr["result"]["deaths"])) == 6
@@ -1092,19 +1145,44 @@ println("ALL Multiplayer binary WebSocket room server tests PASSED!")
         @test parse(Int64, string(b_mr["result"]["matches_played"])) == 1
         @test parse(Int64, string(b_mr["result"]["rank_xp"])) > 0
 
-        # Leaderboard + recent match history queries
+        s_mr2, b_mr2 = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "mutation",
+            "udfPath" => "record_match_result",
+            "args" => [op_id, "CONCOURSE", "FREE-FOR-ALL", 10, 2, 1000, true, 4],
+        ); auth = owner_auth)
+        @test s_mr2 == 429 && b_mr2["errorCode"] == "rate_limited"
+
+        # Leaderboard & lookup strip PII (no email or internal id)
         s_lb, b_lb = Recollect.handle_rpc_request(rapp, Dict(
             "kind" => "query",
             "udfPath" => "list_leaderboard",
             "args" => Any[],
         ))
         @test s_lb == 200 && length(b_lb["result"]) == 1 && b_lb["result"][1]["gamertag"] == "GHOST_01"
+        @test !haskey(b_lb["result"][1], "email")
+        @test !haskey(b_lb["result"][1], "id")
+
+        s_lk, b_lk = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "query",
+            "udfPath" => "lookup_operator_by_email",
+            "args" => ["dale@uci.edu"],
+        ))
+        @test s_lk == 200 && length(b_lk["result"]) == 1
+        @test !haskey(b_lk["result"][1], "email")
+        @test !haskey(b_lk["result"][1], "id")
+
+        s_cur, b_cur = Recollect.handle_rpc_request(rapp, Dict(
+            "kind" => "query",
+            "udfPath" => "get_current_operator",
+            "args" => Any[],
+        ); auth = owner_auth)
+        @test s_cur == 200 && b_cur["result"]["id"] == op_id && b_cur["result"]["email"] == "dale@uci.edu"
 
         s_hm, b_hm = Recollect.handle_rpc_request(rapp, Dict(
             "kind" => "query",
             "udfPath" => "list_recent_matches",
             "args" => [op_id],
-        ))
+        ); auth = owner_auth)
         @test s_hm == 200 && length(b_hm["result"]) == 1 && b_hm["result"][1]["map_name"] == "CONCOURSE"
 
         # Declarative edge bundle compiles cleanly for snapshot.show RecallStore
@@ -1113,7 +1191,9 @@ println("ALL Multiplayer binary WebSocket room server tests PASSED!")
         bdoc = JSON.parse(read(bp, String))
         @test bdoc["format_version"] == 1
         @test length(bdoc["schema"]["tables"]) == 3
-        @test length(bdoc["functions"]) == 12
+        @test length(bdoc["functions"]) == 11
+        @test any(f -> f["name"] == "get_current_operator" && f["kind"] == "query", bdoc["functions"])
+        @test !any(f -> f["name"] == "register_operator" || f["name"] == "sign_in_operator", bdoc["functions"])
         @test any(f -> f["name"] == "request_email_code" && f["kind"] == "action", bdoc["functions"])
         @test any(f -> f["name"] == "verify_and_complete_auth" && f["kind"] == "action", bdoc["functions"])
 

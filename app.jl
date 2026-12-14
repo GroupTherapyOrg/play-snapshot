@@ -143,7 +143,7 @@ app = App(
 
 if !IS_BUILD_CMD
     recollect_app = init_profile_db!(; db_path = get(ENV, "SNAP_PROFILE_DB", joinpath(@__DIR__, "data", "play_snapshot.sqlite")))
-    Recollect.mount!(app, recollect_app; dev_mode = true)
+    Recollect.mount!(app, recollect_app; dev_mode = get(ENV, "SNAP_DEV_MODE", "0") == "1")
 end
 
 Therapy.dynamicfiles(app, "static", "")
